@@ -192,6 +192,12 @@ internal class OfficialNeteaseClient(
                 .put("offset", value("offset", "0")).put("limit", value("limit", "30")).put("order", true), authenticated)
             "likelist" -> call("/api/song/like/get", JSONObject().put("uid", value("uid")), authenticated)
             "like" -> call("/api/radio/like", JSONObject().put("trackId", value("id")).put("like", value("like") == "true").put("alg", "itembased").put("time", "3"), authenticated)
+            "playlist/create" -> call("/api/playlist/create", JSONObject()
+                .put("name", value("name")).put("privacy", value("privacy", "10")).put("type", "NORMAL"), authenticated)
+            "playlist/name/update" -> call("/api/playlist/update/name", JSONObject()
+                .put("id", value("id")).put("name", value("name")), authenticated, eapi = true)
+            "playlist/delete" -> call("/api/playlist/remove", JSONObject()
+                .put("ids", JSONArray().put(value("id").toLong()).toString()), authenticated)
             "playlist/tracks" -> {
                 val op = value("op", "add")
                 val tracks = value("tracks").split(',').filter(String::isNotBlank)

@@ -210,6 +210,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     private var likesJob: Job? = null
     private val liking = mutableSetOf<Long>()
     private val playlistWrites = mutableSetOf<Long>()
+    private var playlistManagementJob: Job? = null
     var followedArtistStates by mutableStateOf<Map<Long, Boolean>>(emptyMap()); private set
     private val followingArtists = mutableSetOf<Long>()
     var subscribedAlbums by mutableStateOf<List<CatalogAlbum>>(emptyList()); private set
@@ -1784,6 +1785,99 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         return preview
     }
 
+    internal fun canManageNeteasePlaylist(content: CloudPlaylistContent?): Boolean {
+        if (!cloudEnabled || content == null || !isOwnedNeteasePlaylist(content)) return false
+        val listed = cloudPlaylists.firstOrNull { it.id == content.playlist.id }
+        return content.playlist.specialType == 0 && (listed == null || listed.specialType == 0)
+    }
+
+    internal fun createNeteasePlaylist(
+        accountId: Long, name: String, isPrivate: Boolean, complete: (Result<Unit>) -> Unit,
+    ) = manageNeteasePlaylist(accountId, null, complete) { createOfficialPlaylist(accountId, name, isPrivate) }
+
+    internal fun renameNeteasePlaylist(
+        accountId: Long, content: CloudPlaylistContent, name: String, complete: (Result<Unit>) -> Unit,
+    ) = manageNeteasePlaylist(accountId, content, complete) { renameOfficialPlaylist(accountId, content.playlist.id, name) }
+
+    internal fun deleteNeteasePlaylist(
+        accountId: Long, content: CloudPlaylistContent, complete: (Result<Unit>) -> Unit,
+    ) = manageNeteasePlaylist(accountId, content, complete) {
+        deleteOfficialPlaylist(accountId, content.playlist.id)
+        null
+    }
+
+    private fun manageNeteasePlaylist(
+        accountId: Long,
+        content: CloudPlaylistContent?,
+        complete: (Result<Unit>) -> Unit,
+        write: suspend NeteaseApi.() -> CloudPlaylist?,
+    ) {
+        if (!cloudEnabled || accountId <= 0 || account?.userId != accountId ||
+            (content != null && !canManageNeteasePlaylist(content))) {
+            complete(Result.failure(CloudApiException(403, "PLAYLIST_NOT_MANAGEABLE")))
+            return
+        }
+        val id = content?.playlist?.id ?: 0L
+        if (playlistManagementJob?.isActive == true || !playlistWrites.add(id)) {
+            complete(Result.failure(CloudApiException(409, "PLAYLIST_WRITE_BUSY")))
+            return
+        }
+        val generation = cloudGeneration
+        playlistManagementJob = viewModelScope.launch {
+            try {
+                checkCloudMutation(generation, accountId)
+                val confirmed = app.api.playlistWriteSession().write()
+                checkCloudMutation(generation, accountId)
+                cloudPlaylistJob?.cancelAndJoin()
+                checkCloudMutation(generation, accountId)
+                applyManagedNeteasePlaylist(id, confirmed, accountId)
+                loadCloudPlaylists(reset = true, refresh = true)
+                complete(Result.success(Unit))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (generation == cloudGeneration && account?.userId == accountId) {
+                    complete(Result.failure(failure))
+                    if (failure is CloudApiException && failure.status == 301) cloudFailure(failure)
+                }
+            } finally {
+                playlistWrites.remove(id)
+            }
+        }
+    }
+
+    private fun applyManagedNeteasePlaylist(id: Long, confirmed: CloudPlaylist?, accountId: Long) {
+        if (id == 0L && confirmed != null) {
+            cloudPlaylists = (listOf(confirmed) + cloudPlaylists.filterNot { it.id == confirmed.id })
+                .sortedByDescending { it.specialType == 5 && it.creatorId == accountId }
+            return
+        }
+        fun matches(content: CloudPlaylistContent?) = content != null && content.source == "playlist" &&
+            content.playlist.provider != PROVIDER_QQ && content.playlist.id == id
+        val destinations = collectionDestinations.values.filter { matches(it.cloud) }
+        if (confirmed == null) {
+            cloudPlaylists = cloudPlaylists.filterNot { it.id == id }
+            cloudContents.remove(id)?.job?.cancel()
+            if (matches(cloudQueue)) {
+                cloudQueue?.job?.cancel()
+                cloudQueue = null
+            }
+            destinations.forEach { destination ->
+                destination.cloud?.job?.cancel()
+                closeCollection(destination.id)
+            }
+            return
+        }
+        cloudPlaylists = cloudPlaylists.map { if (it.id == id) confirmed else it }
+        cloudContents[id]?.takeIf(::matches)?.playlist = confirmed
+        cloudQueue?.takeIf(::matches)?.playlist = confirmed
+        destinations.forEach { destination ->
+            destination.cloud?.playlist = confirmed
+            destination.collection = destination.collection.copy(title = confirmed.name, artwork = confirmed.artwork)
+            if (destination.id == activeCollectionId) collection = destination.collection
+        }
+    }
+
     fun addSongToCloudPlaylist(playlist: CloudPlaylist, song: Song, complete: (Boolean) -> Unit = {}) {
         addSongsToCloudPlaylist(playlist, listOf(song), complete)
     }
@@ -2349,6 +2443,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         loginMessage = message; error = message
     }
     private fun resetCloudPaging() {
+        playlistManagementJob?.cancel()
         likesJob?.cancel(); subscribedAlbumJob?.cancel()
         cloudHomeJob?.cancel(); cloudChartsJob?.cancel(); cloudHomePlayJob?.cancel(); dailySongsJob?.cancel(); rankPreviewJob?.cancel(); tasteProfileJob?.cancel(); discoverAlbumsJob?.cancel(); leaveHeartbeat()
         dailySongsJob = null; dailySongsUserId = null

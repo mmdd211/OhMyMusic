@@ -89,6 +89,23 @@ class OfficialNeteaseClientTest {
             assertEquals(path, server.takeRequest().path)
         }
     }
+    @Test fun mapsPlaylistManagementToAuthenticatedOfficialPosts() = withServer { server, client ->
+        val routes = listOf(
+            Triple("playlist/create", mapOf("name" to "Fixture", "privacy" to "10"), "/weapi/playlist/create"),
+            Triple("playlist/name/update", mapOf("id" to "700", "name" to "New"), "/eapi/playlist/update/name"),
+            Triple("playlist/delete", mapOf("id" to "700"), "/weapi/playlist/remove"),
+        )
+        for ((route, fields, path) in routes) {
+            server.enqueue(MockResponse().setBody("""{"code":200}"""))
+            client.request(route, fields, true)
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals(path, request.path)
+            assertTrue(request.getHeader("Cookie").orEmpty().contains("MUSIC_U=test-session"))
+            assertTrue(request.body.readUtf8().startsWith("params="))
+        }
+        assertEquals(3, server.requestCount)
+    }
     @Test fun unauthenticatedRequestDoesNotAttachSavedSession() = withServer { server, client ->
         server.enqueue(MockResponse().setBody("""{"code":200}"""))
         client.request("captcha/sent", mapOf("phone" to "12345"), false)

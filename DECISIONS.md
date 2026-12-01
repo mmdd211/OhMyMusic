@@ -48,4 +48,8 @@
 
 ## 基线测试的缓存读键
 
-- Android 运行时用 `JsonReader` 流式读取磁盘缓存键。JVM 单测通过模块内构造函数注入基于 `JSONObject` 的读键器，继续使用真实临时文件验证容量、前缀失效及账号隔离。该方案沿用现有依赖和磁盘格式，Android 流式读取仍需在端侧验收。 [Android 本地单测文档](https://developer.android.com/training/testing/local-tests)
+- Android 运行时用 `JsonReader` 流式读取磁盘缓存键。JVM 单测通过模块内构造函数注入基于 `JSONObject` 的读键器，继续使用真实临时文件验证容量、前缀失效及账号隔离。该方案沿用现有依赖和磁盘格式，Android 流式读取已通过端侧复验。 [Android 本地单测文档](https://developer.android.com/training/testing/local-tests)
+
+## 网易云官方歌单管理
+
+- 新建默认为私密，用户可切换为公开。创建校验服务端分配的 ID、名称、所有者及私密状态，改名读回新名称。删除通过完整的账号歌单分页确认目标已消失。网络结果不明时提示刷新核对，并阻止在原对话框重复提交。 [创建接口参考](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced/blob/main/module/playlist_create.js) [改名接口参考](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced/blob/main/module/playlist_name_update.js) [删除接口参考](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced/blob/main/module/playlist_delete.js)

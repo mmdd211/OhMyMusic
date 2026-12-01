@@ -1011,6 +1011,10 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
     } else ""
     val playlistHeroTheme = if (playlistPage) rememberHomeBannerTheme(playlistCoverUri) else null
     var playlistCopy by remember(effectiveCollection?.key) { mutableStateOf(false) }
+    var playlistManagement by remember(effectiveCollection?.key, model.account?.userId) {
+        mutableStateOf<NeteasePlaylistAction?>(null)
+    }
+    val managementAccount = model.account?.takeIf { model.canManageNeteasePlaylist(playlistCloud) }
     var playlistAddSongs by remember(effectiveCollection?.key) { mutableStateOf(false) }
     var playlistSearchQuery by rememberSaveable { mutableStateOf("") }
     var playlistSearchExpanded by rememberSaveable { mutableStateOf(false) }
@@ -1081,6 +1085,9 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
                     onSelectSort = { sort ->
                         model.setPlaylistSortOrder(effectiveCollection.key, sort)
                     },
+                    onManageNeteasePlaylist = if (managementAccount != null) {
+                        { action -> playlistManagement = action }
+                    } else null,
                 )
             }
         },
@@ -1178,6 +1185,13 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         useLegacyTopBarBackdrop = page == "about",
         topBarTint = catalogTopBarTint ?: playlistHeroTheme?.topBarTint,
         overlay = {
+            val management = playlistManagement
+            if (playlistPage && management != null && managementAccount != null && playlistCloud != null) {
+                NeteasePlaylistDialog(
+                    model, managementAccount.userId, management,
+                    dismiss = { playlistManagement = null }, content = playlistCloud,
+                )
+            }
             if (playlistPage && effectiveCollection != null) {
                 val backdrop = LocalDialogBackdrop.current
                 BatchDeleteConfirmDialog(
