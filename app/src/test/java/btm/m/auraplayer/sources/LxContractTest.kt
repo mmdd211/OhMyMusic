@@ -37,6 +37,28 @@ class LxContractTest {
         assertEquals(StreamQuality.STANDARD, lxQualityCeiling(StreamQuality.STANDARD, StreamQuality.HIRES))
     }
 
+    @Test fun independentPlaybackUsesRequestedQualityWithoutCheckingTheOriginalPlatform() {
+        val source = LxSource("test", LxMetadata("Synthetic", "", "1", "", ""), "a".repeat(64), null,
+            independentPlayback = true)
+        assertEquals(StreamQuality.LOSSLESS, source.playbackQuality(StreamQuality.LOSSLESS) {
+            error("An independent source must not call the original platform")
+        })
+    }
+
+    @Test fun independentPlaybackMustBeExplicitlyConfirmedAndSurvivesReload() {
+        val source = LxSource("test", LxMetadata("Synthetic", "", "1", "", ""), "a".repeat(64), null)
+        val legacyJson = source.toJson().also { it.remove("independentPlayback") }
+        val legacy = LxSource.fromJson(legacyJson)
+        assertFalse(legacy.independentPlayback)
+        assertNull(legacy.playbackQuality(StreamQuality.LOSSLESS) { null })
+        assertEquals(StreamQuality.STANDARD, legacy.playbackQuality(StreamQuality.LOSSLESS) { StreamQuality.STANDARD })
+
+        val confirmed = LxSource.fromJson(source.copy(independentPlayback = true).toJson())
+        assertTrue(confirmed.independentPlayback)
+        val revoked = LxSource.fromJson(confirmed.copy(independentPlayback = false).toJson())
+        assertNull(revoked.playbackQuality(StreamQuality.STANDARD) { null })
+    }
+
     @Test fun qqMetaKeepsRawMidAndNumericIdSeparate() {
         val track = LxTrack(
             Recording(TrackRef(MusicPlatform.QQ, "00abc"), "Generated", "Test", "Demo", 145_000),

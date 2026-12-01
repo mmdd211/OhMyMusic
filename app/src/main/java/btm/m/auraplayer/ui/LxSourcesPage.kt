@@ -47,6 +47,7 @@ internal fun LxSourcesPage(model: AuraViewModel, padding: PaddingValues) {
     var url by remember { mutableStateOf("") }
     var privateImport by remember { mutableStateOf(false) }
     var authorization by remember { mutableStateOf<LxSource?>(null) }
+    var independentConfirmation by remember { mutableStateOf<LxSource?>(null) }
     var privateUrl by remember { mutableStateOf("") }
     var allowPlain by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<LxSource?>(null) }
@@ -168,7 +169,7 @@ internal fun LxSourcesPage(model: AuraViewModel, padding: PaddingValues) {
         Text(tr("lx_import_notice", "请确认来源和授权。音源运行后可请求网络获取播放地址。"))
     }
     WindowDialog(
-        show = source != null && authorization == null && removing == null,
+        show = source != null && authorization == null && removing == null && independentConfirmation == null,
         title = source?.metadata?.name.orEmpty(),
         titleTextAlign = TextAlign.Start,
         onDismissRequest = { details = null },
@@ -186,6 +187,15 @@ internal fun LxSourcesPage(model: AuraViewModel, padding: PaddingValues) {
                         val result = manager.check(entry)
                         listOfNotNull(tr("lx_initialized", "初始化通过，尚未验证音频"), result.updateNote).joinToString(" · ")
                     }
+                }
+                SwitchPreference(
+                    tr("lx_independent_playback", "独立播放授权"),
+                    summary = tr("lx_independent_summary", "原平台无法完整播放时，允许此音源独立取流"),
+                    checked = entry.independentPlayback,
+                    enabled = !busy,
+                ) { confirmed ->
+                    if (confirmed) independentConfirmation = entry
+                    else perform { manager.confirmIndependentPlayback(entry, false); "" }
                 }
                 Preference(tr("lx_network_permission", "网络授权"), enabled = !busy) {
                     allowPlain = entry.permission.publicHttp
@@ -218,6 +228,19 @@ internal fun LxSourcesPage(model: AuraViewModel, padding: PaddingValues) {
                 Preference(tr("delete", "删除"), enabled = !busy) { removing = entry }
             }
         }
+    }
+    ImportSourceDialog(
+        show = independentConfirmation != null,
+        title = tr("lx_independent_playback", "独立播放授权"),
+        onDismiss = { independentConfirmation = null },
+        onConfirm = {
+            val entry = independentConfirmation
+            independentConfirmation = null
+            if (entry != null) perform { manager.confirmIndependentPlayback(entry, true); "" }
+        },
+    ) {
+        Text(independentConfirmation?.metadata?.name.orEmpty())
+        Text(tr("lx_independent_confirm", "请确认你有权通过此音源播放它提供的歌曲。授权仅适用于当前脚本版本。"))
     }
     ImportSourceDialog(
         show = authorization != null,

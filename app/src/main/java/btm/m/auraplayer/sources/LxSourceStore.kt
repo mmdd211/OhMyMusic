@@ -2,6 +2,7 @@ package btm.m.auraplayer.sources
 
 import android.content.Context
 import android.util.AtomicFile
+import btm.m.auraplayer.playback.StreamQuality
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,11 +20,16 @@ internal data class LxSource(
     val enabled: Boolean = false,
     val permission: SourceNetworkPermission = SourceNetworkPermission(),
     val capabilities: LxCapabilities = LxCapabilities(emptyMap()),
+    val independentPlayback: Boolean = false,
 ) {
+    fun playbackQuality(requested: StreamQuality, originalQuality: () -> StreamQuality?): StreamQuality? =
+        if (independentPlayback) requested else lxQualityCeiling(requested, originalQuality())
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("metadata", metadata.toJson()).put("sha256", sha256)
         .put("remoteUrl", remoteUrl).put("enabled", enabled).put("publicHttp", permission.publicHttp)
         .put("capabilities", capabilities.toJson())
+        .put("independentPlayback", independentPlayback)
         .apply {
             permission.privateHttps?.let {
                 put("privateHttps", JSONObject().put("host", it.host).put("port", it.port)
@@ -46,6 +52,7 @@ internal data class LxSource(
                 enabled = json.optBoolean("enabled"),
                 permission = SourceNetworkPermission(json.optBoolean("publicHttp"), private),
                 capabilities = LxCapabilities.fromJson(json.optJSONObject("capabilities") ?: JSONObject()),
+                independentPlayback = json.optBoolean("independentPlayback"),
             )
         }
     }
@@ -74,7 +81,8 @@ internal class LxSourceStore(context: Context) {
         }
         if (replacing == null && old.size >= 24) throw IOException("Too many installed sources")
         val replacement = LxSource(replacing?.id ?: UUID.randomUUID().toString(), script.metadata, script.sha256,
-            remoteUrl, replacing?.enabled ?: false, permission, capabilities)
+            remoteUrl, replacing?.enabled ?: false, permission, capabilities,
+            independentPlayback = replacing?.sha256 == script.sha256 && replacing.independentPlayback)
         if (!folder.isDirectory && !folder.mkdirs()) throw IOException("Cannot create source directory")
         val scriptData = scriptFile(script.sha256)
         if (!scriptData.isFile) writeAtomically(AtomicFile(scriptData), script.text.toByteArray(Charsets.UTF_8))

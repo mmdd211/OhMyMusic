@@ -131,6 +131,13 @@ internal class LxSources(private val context: Context, private val online: () ->
         store.change(id) { it.copy(enabled = enabled) }
     }
 
+    suspend fun confirmIndependentPlayback(source: LxSource, confirmed: Boolean) = withContext(Dispatchers.IO) {
+        store.change(source.id) {
+            if (it.sha256 != source.sha256) throw IOException("The source changed during confirmation")
+            it.copy(independentPlayback = confirmed)
+        }
+    }
+
     suspend fun move(id: String, delta: Int) = withContext(Dispatchers.IO) { store.move(id, delta) }
     suspend fun delete(id: String) = withContext(Dispatchers.IO) { store.delete(id) }
 

@@ -7,6 +7,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import btm.m.auraplayer.BuildConfig
 import btm.m.auraplayer.catalog.MusicPlatform
 import btm.m.auraplayer.catalog.PublicCatalog
 import btm.m.auraplayer.catalog.RecordingMatch
@@ -20,7 +21,6 @@ import btm.m.auraplayer.sources.LxTrack
 import btm.m.auraplayer.sources.PlaybackSourceOrder
 import btm.m.auraplayer.sources.SelectedLxStream
 import btm.m.auraplayer.sources.alternateChoice
-import btm.m.auraplayer.sources.lxQualityCeiling
 import btm.m.auraplayer.sources.sourceMessage
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -164,7 +164,7 @@ internal class SourceRoutingDataSource(
             explicitScript != null -> matching.filter { it.id == explicitScript }
             options.order == PlaybackSourceOrder.MANUAL -> emptyList()
             else -> matching
-        }.filterNot { it.id in attempted }
+        }.filterNot { it.id in attempted }.take(3)
         val recording = uri.toLxTrack(ref)
         if (lxIssue == null && (explicitScript != null || selected == null && preferCustom && configuredSources.isNotEmpty())) {
             val sourceName = selectedSource?.metadata?.name
@@ -185,8 +185,19 @@ internal class SourceRoutingDataSource(
         }
         var originalError: IOException? = null
         if (allowNative && ((!preferCustom && manualAlternate == null) || explicitNative)) {
-            try { return openNative(dataSpec, ref) }
-            catch (failure: IOException) { originalError = failure }
+            try {
+                val length = openWith(nativeFactory.createDataSource(), dataSpec)
+                val info = nativeStreamInfo(ref)
+                if (info?.isTrial == true && recording != null && candidateSources.any(LxSource::independentPlayback)) {
+                    // Give independently authorized sources a chance before settling for the preview.
+                    close()
+                } else {
+                    pinNative(dataSpec, ref, ref, info)
+                    return length
+                }
+            } catch (failure: IOException) {
+                originalError = failure
+            }
         }
         if (recording != null && candidateSources.isNotEmpty()) {
             val fallback = runBlocking {
@@ -242,14 +253,14 @@ internal class SourceRoutingDataSource(
         quality: StreamQuality,
         candidates: List<LxSource>,
     ): Long? {
-        // Use the full stream granted by the original platform as an upper bound for LX.
-        val grantedQuality = lxQualityCeiling(quality, runCatching { authorized(spec.uri, quality) }.getOrNull())
-        if (grantedQuality == null) {
-            lxIssue = SourceRouteIssue(SourceRouteIssueKind.AUTHORIZATION, candidates.firstOrNull()?.metadata?.name)
-            return null
-        }
-        for (source in candidates.take(3)) {
+        val originalQuality by lazy { runCatching { authorized(spec.uri, quality) }.getOrNull() }
+        for (source in candidates) {
             attempted += source.id
+            val grantedQuality = source.playbackQuality(quality) { originalQuality }
+            if (grantedQuality == null) {
+                if (lxIssue == null) lxIssue = SourceRouteIssue(SourceRouteIssueKind.AUTHORIZATION, source.metadata.name)
+                continue
+            }
             if (source.capabilities.select(recording.recording.ref.platform, grantedQuality, strict = false) == null) {
                 lxIssue = SourceRouteIssue(SourceRouteIssueKind.QUALITY_UNAVAILABLE, source.metadata.name)
                 continue
@@ -282,24 +293,32 @@ internal class SourceRoutingDataSource(
 
     private fun openNative(spec: DataSpec, ref: TrackRef?, playbackRef: TrackRef? = ref): Long {
         val length = openWith(nativeFactory.createDataSource(), spec)
+        pinNative(spec, ref, playbackRef, playbackRef?.let(::nativeStreamInfo))
+        return length
+    }
+
+    private fun nativeStreamInfo(ref: TrackRef): StreamInfo? = when (ref.platform) {
+        MusicPlatform.NETEASE -> ref.id.toLongOrNull()?.let(PlaybackStreams.records::get)
+        MusicPlatform.QQ -> PlaybackStreams.qqRecords[ref.id]
+        else -> null
+    }
+
+    private fun pinNative(spec: DataSpec, ref: TrackRef?, playbackRef: TrackRef?, info: StreamInfo?) {
         nativePinned = true
         if (ref != null && playbackRef != null) {
             activeRoute = if (playbackRef == ref) NATIVE_AUDIO_ROUTE else "alternate:${playbackRef.platform.lxId}:${playbackRef.id}"
-            val info = when (playbackRef.platform) {
-                MusicPlatform.NETEASE -> playbackRef.id.toLongOrNull()?.let(PlaybackStreams.records::get)
-                MusicPlatform.QQ -> PlaybackStreams.qqRecords[playbackRef.id]
-                else -> null
-            }
             val origin = PlaybackOrigin(playbackRef.platform, null, info,
                 accountBacked = hasAccount(playbackRef.platform) && sources.nativeUsesAccount(spec.uri))
             track?.let { sources.report(it, PlaybackRoute(origin, lxIssue)) }
         }
-        return length
     }
 
     private fun openCustom(spec: DataSpec, ref: TrackRef, stream: SelectedLxStream): Long {
         val client = sources.mediaClient(stream.source)
-        val media = OkHttpDataSource.Factory(client).createDataSource()
+        val version = BuildConfig.VERSION_NAME.substringBefore(' ')
+        val media = OkHttpDataSource.Factory(client)
+            .setUserAgent("OhMyMusic/$version (https://github.com/mmdd211/OhMyMusic)")
+            .createDataSource()
         val length = openWith(media, spec.buildUpon().setUri(Uri.parse(stream.url)).setKey(null).build())
         activeRoute = stream.source.id
         sources.report(spec.uri, PlaybackRoute(PlaybackOrigin(

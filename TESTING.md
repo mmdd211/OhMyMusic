@@ -206,3 +206,13 @@ Android 端缓存保留原有流式 `JsonReader` 和磁盘格式。网易云测�
 - 在小米 11 导入并启用临时 LX 测试脚本。网易云对照曲目进入 MediaSession 的 PLAYING 状态，暂停后手动选源触发重新解析。界面显示实际播放仍为网易云，以及对应音源的授权拦截原因。本次场景尚未完成自定义音频解码，脚本可用性不由导入成功推定。 [合成测试音频与 CC0 授权](https://commons.wikimedia.org/wiki/File:440_Sine_wave.ogg)
 - 清理本轮临时脚本及下载文件，停用早期仅用于验证 LX 初始化和隔离的脚本，并恢复测试前的「自定义音源优先」。用户导入的脚本继续启用。
 - 真机功能验收包 SHA-256 为 0A44905FF1C76ABF39FB08806FEE18F1F128F7FE82873FA257066F7BB5371F4F。简化 QQ 搜索空值处理后重新构建并执行全量单测。最终 APK 通过 v2 签名、16 KiB 对齐及覆盖安装后的端侧校验，SHA-256 为 BD0CD3DAEFADF2649171775AAFAEEB276A9CDA19DE5A6D39EF62D68DD8BBCBAA。
+
+## 独立授权音源 2026-12-02
+
+- 运行 `:app:testDebugUnitTest :app:assembleDebug`。JUnit XML 记录 383 项通过，无失败、错误或跳过。新增用例覆盖独立来源不查询原平台、原音质上限、旧索引默认关闭、授权写回及撤销。
+- 改动前在小米 11 核对《爱情讯息》的播放器来源，QQ 为原曲平台，实际线路为网易云音乐账号权益。
+- 真机导入专用 LX 夹具后确认「独立播放授权」初始关闭。对该夹具确认后，重开详情后的开关为开启。更新文件内容后开关恢复关闭，重新确认后可再次使用。
+- QQ 原版《七里香》的目录条目仅用作复现原平台无法完整播放时的路由条件。验收脚本只返回公开授权的合成音频。首轮手动选源已到达媒体网络阶段，Wikimedia 对通用客户端标识返回 HTTP 403，备用 CDN 返回连接重置。主机使用明确标识 OhMyMusic 的 User-Agent 重新验证 Wikimedia 音频可读。 [合成音频的 CC0 声明](https://commons.wikimedia.org/wiki/File:440_Sine_wave.ogg) · [Wikimedia 客户端标识要求](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy)
+- 最终 APK 中，手动选用的独立线路返回 10 秒合成音频，MediaSession 进入 PLAYING，缓冲时间约 9.997 秒，来源面板显示测试源及 QQ 原曲平台。保留「原平台优先」和匿名配置，清除手动选择后通过「按播放策略」复验，MediaSession 再次进入 PLAYING，实际来源为同一测试源。
+- 最终 APK 的 SHA-256 为 3508A90B0413B326D25A167E35B4B3455DCAFDCA09A804E21881C3F81BD1F348，经 v2 签名、16 KiB 对齐和小米 11 覆盖安装核验。用户音源保持原授权设置。其真实候选流以及原平台确实返回试听的场景仍待专项验证。
+- 停止测试播放，移除本轮专用音源及临时文件，并核对原有的「自定义音源优先」和「自动使用」账号权益设置已恢复。

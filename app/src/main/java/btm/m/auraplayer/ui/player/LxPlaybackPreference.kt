@@ -131,7 +131,7 @@ private fun SourceRouteIssue.display(): String {
         SourceRouteIssueKind.SOURCE_UNAVAILABLE -> tr("lx_issue_unavailable", "音源已停用或不支持原曲平台")
         SourceRouteIssueKind.STRICT_QUALITY -> tr("lx_issue_strict", "严格音质下无法核实自定义音源的音质")
         SourceRouteIssueKind.QUALITY_UNAVAILABLE -> tr("lx_issue_quality", "音源不支持授权范围内的所选音质")
-        SourceRouteIssueKind.AUTHORIZATION -> tr("lx_issue_authorization", "原平台未确认完整播放授权")
+        SourceRouteIssueKind.AUTHORIZATION -> tr("lx_issue_authorization", "原平台未确认完整播放，此音源也未确认独立授权")
         SourceRouteIssueKind.SCRIPT -> tr("lx_issue_script", "音源脚本取链失败")
         SourceRouteIssueKind.STREAM -> tr("lx_issue_stream", "音源媒体连接或解码失败")
         SourceRouteIssueKind.TIMEOUT -> tr("lx_issue_timeout", "自定义音源连接超时")
