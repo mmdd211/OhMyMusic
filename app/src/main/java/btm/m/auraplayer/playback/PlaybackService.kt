@@ -275,8 +275,8 @@ class PlaybackService : MediaSessionService() {
                     .filterIsInstance<RoutedStreamReadException>().firstOrNull()
                 if (failure != null && uri != failure.original) return
                 val origin = app.lxSources.activeRoutes.value[uri]?.origin
-                val failedRoute = failure?.route ?: origin?.sourceId ?: return
-                if (origin?.sourceId != null) {
+                val failedRoute = failure?.route ?: origin?.customRouteId ?: return
+                if (origin?.customRouteId != null) {
                     app.lxSources.report(uri, PlaybackRoute(issue = SourceRouteIssue(
                         SourceRouteIssueKind.STREAM, origin.sourceName,
                     )))

@@ -229,3 +229,11 @@ Android 端缓存保留原有流式 `JsonReader` 和磁盘格式。网易云测�
 - 酷狗公开 Android SDK 文档确认搜索和播放能力，调用需开放平台发放的应用 ID 和密钥。开放组件协议要求应用审核，FAQ 说明音频通过其 SDK 播放，对接文档未提供给现有 Media3 播放器使用的播放地址。酷我公开歌手页可核对目录，未找到面向本类独立播放器的公开对接说明。 [酷狗 Android SDK 文档](https://open.kugou.com/docs/open-player/android-sdk.md) · [酷狗组件 FAQ](https://open.kugou.com/docs/open-player/question.md) · [酷狗组件协议](https://open.kugou.com/docs/mini-player/player_sdk_agreement.html?v=1)
 - 小米 11 的官方客户端验收条件未满足。打开手机公共网页的自动化动作被策略拦截，备用浏览器未能初始化。两家仍待核实游客或经批准的测试凭证能否播放这些条目的完整音频。本轮更新调研记录，暂无新增平台 APK。
 - 运行 `:app:testDebugUnitTest`，Gradle 复用既有结果，JUnit XML 仍为 383 项通过，无失败、错误或跳过。
+
+## 跨平台脚本换源 2026-12-02
+
+- 运行 `:app:testDebugUnitTest :app:assembleDebug`，385 项单测通过，无失败、错误或跳过。两项新增回归覆盖多平台候选顺序、每平台的歧义排除、用户确认的同曲，以及脚本请求中的目标平台曲目 ID 和独立尝试标识。
+- 小米 11 覆盖安装 Debug APK，签名校验为 v2 且 16 KiB 对齐。本机和设备 SHA-256 均为 963057DDBD65491422BED3D3D1690A4CFBD4B6967F8F7C2D8F32873DD3607049。
+- 在聚合搜索限定 QQ，从《第二天堂》选林俊杰《江南》，保持「自定义音源优先」并手动指定本次测试脚本。该脚本故意拒绝 QQ 取流，只接受匹配后传入的网易云平台和数值曲目 ID，并返回十秒合成音频。MediaSession 显示 PLAYING 且约 10 秒音频缓冲，来源面板显示「实际播放 OhMyMusic Cross-platform Probe (网易云音乐) · 原曲平台 QQ 音乐」。原曲歌名及专辑显示保持一致。 [测试音频的 CC0 声明](https://commons.wikimedia.org/wiki/File:440_Sine_wave.ogg)
+- 此轮真机使用一个脚本验证跨平台重新取流。多个脚本串行失败时的网络超时和酷我、酷狗的真实线路仍待专项验收。
+- 复验后恢复《江南》原手动选源和手机原有的「关闭所有云端功能」设置，移除本次测试脚本及临时文件。

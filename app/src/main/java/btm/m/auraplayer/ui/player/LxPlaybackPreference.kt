@@ -52,7 +52,11 @@ internal fun LxPlaybackPreference(
     val issue = route?.issue?.display()
     val originalLabel = tr("lx_original_platform", "原曲平台 %s").format(original)
     val actualLabel = actual?.let {
-        val name = it.sourceName ?: it.platform.label()
+        val name = when {
+            it.sourceName == null -> it.platform.label()
+            it.platform != ref.platform -> "${it.sourceName} (${it.platform.label()})"
+            else -> it.sourceName
+        }
         tr("lx_actual_playback", "实际播放 %s").format(name) +
             if (it.accountBacked) " · " + tr("lx_actual_account", "账号权益") else ""
     }
