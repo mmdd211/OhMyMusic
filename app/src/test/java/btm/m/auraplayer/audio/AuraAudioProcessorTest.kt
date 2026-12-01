@@ -110,7 +110,8 @@ class AuraAudioProcessorTest {
         quiet.flip()
         val quietRaw = ByteArray(quiet.remaining()).also { quiet.duplicate().get(it) }
         p.queueInput(quiet)
-        val quietOut = ByteArray(p.output.remaining()).also { p.output.get(it) }
+        val quietBuffer = p.output
+        val quietOut = ByteArray(quietBuffer.remaining()).also(quietBuffer::get)
         assertArrayEquals(quietRaw, quietOut)
 
         val hot = ByteBuffer.allocateDirect(2400 * 2 * 4).order(ByteOrder.LITTLE_ENDIAN)
@@ -119,8 +120,10 @@ class AuraAudioProcessorTest {
             hot.putFloat(s); hot.putFloat(-s)
         }
         hot.flip()
+        val hotInputBytes = hot.remaining()
         p.queueInput(hot)
         val outBuf = p.output.order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(hotInputBytes, outBuf.remaining())
         var maxSample = 0f
         while (outBuf.remaining() >= 4) {
             val v = kotlin.math.abs(outBuf.float)

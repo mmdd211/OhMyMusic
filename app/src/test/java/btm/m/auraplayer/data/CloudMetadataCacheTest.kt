@@ -15,6 +15,8 @@ import java.net.InetAddress
 class CloudMetadataCacheTest {
     @get:Rule val temp = TemporaryFolder(File("build/tmp/cloud-cache-tests").apply { mkdirs() })
 
+    private fun readStoredKey(file: File): String = JSONObject(file.readText()).getString("key")
+
     @Test fun persistsAcrossInstancesExpiresAndRejectsCorruptEntries() {
         var now = 1000L
         val directory = temp.newFolder()
@@ -30,7 +32,7 @@ class CloudMetadataCacheTest {
 
     @Test fun boundedCacheEvictsAndSelectiveInvalidationKeepsOtherPlaylists() {
         val directory = temp.newFolder()
-        val cache = CloudMetadataCache(directory, maxBytes = 1500)
+        val cache = CloudMetadataCache(directory, maxBytes = 1500, keyReader = ::readStoredKey)
         repeat(20) { cache.write("p/$it", JSONObject().put("text", "x".repeat(180))) }
         assertTrue(directory.listFiles()!!.sumOf { it.length() } <= 1500)
         cache.write("a/page/0", JSONObject().put("id", 1))
@@ -48,7 +50,8 @@ class CloudMetadataCacheTest {
             val endpoint = "http://127.0.0.1:${server.port}"
             var cookie = "MUSIC_U=first"
             val directory = temp.newFolder()
-            fun api() = NeteaseApi({ endpoint }, { cookie }, metadataCache = CloudMetadataCache(directory))
+            fun api() = NeteaseApi({ endpoint }, { cookie },
+                metadataCache = CloudMetadataCache(directory, keyReader = ::readStoredKey))
             fun reply(id: Int) = server.enqueue(MockResponse().setBody("""{"code":200,"more":false,"playlist":[{"id":$id}]}"""))
             reply(1)
             assertEquals(1L, api().playlists(42).items.single().id)
