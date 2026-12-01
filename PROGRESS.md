@@ -61,6 +61,11 @@
 - [OhMyMusic](https://github.com/mmdd211/OhMyMusic) 是权威 `origin`，AuraPlayer 保留为 `upstream`。`main` 继承全部原始提交与四阶段进度，原 `ohmymusic` 分支作为本机里程碑保留。
 - 功能开发使用 `feature/*`，上游同步使用 `maintenance/*`。凭证、签名、构建产物、环境和私人曲库的忽略规则已补齐。Debug CI 随主分支运行，签名 Release 由明确的标签或手动操作触发。
 
+## 洛雪缓冲区兼容
+
+- 当前功能分支为 `feature/lx-buffer-compat`。已补齐 ArrayBuffer 按偏移和长度取视图、TypedArray 逐元素转换和常用编码，并恢复洛雪移动端 binary 返回字节对象的约定。
+- QuickJS 定向测试、Debug 构建和签名已通过。全量 369 项中仍有上游基线的 6 项失败。后续真机验收仍需 Android 13+ ARM64 设备和授权音源。
+
 ## 本机临时目录
 
 上游基线临时工作树已从 Git 登记移除。Windows 长路径中断了其目录清理，自动审核拦截后续删除命令并返回策略禁止。D:/KAFA/Tools/Android 下的 ohmymusic-baseline、独立 gradle-9.6.1 和 Sdk/.ohmymusic-bootstrap 临时内容仍在。实际 SDK、Wrapper 缓存、源码和 APK 保留。

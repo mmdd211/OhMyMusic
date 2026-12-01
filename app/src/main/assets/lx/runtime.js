@@ -26,11 +26,27 @@
     const timers = new Map();
     const requests = new Map();
 
+    function checkedSize(size) {
+        if (size > maxBuffer) throw new TypeError("Oversized buffer");
+    }
+
+    function bufferBytes(input, copy = false) {
+        if (Array.isArray(input) || (ArrayBuffer.isView(input) && !(input instanceof Uint8Array) && "length" in input)) {
+            const length = input.length;
+            checkedSize(length);
+            const bytes = new Uint8Array(length);
+            bytes.set(input);
+            return bytes;
+        }
+        const bytes = ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) :
+            input instanceof ArrayBuffer ? new Uint8Array(input) : null;
+        if (!bytes) throw new TypeError("Invalid buffer");
+        checkedSize(bytes.length);
+        return copy ? bytes.slice() : bytes;
+    }
+
     function base64Encode(input) {
-        const bytes = Array.isArray(input) ? Uint8Array.from(input) :
-            ArrayBuffer.isView(input) ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength) :
-                input instanceof ArrayBuffer ? new Uint8Array(input) : null;
-        if (!bytes || bytes.length > maxBuffer) throw new TypeError("Invalid or oversized buffer");
+        const bytes = bufferBytes(input);
         let result = "";
         for (let i = 0; i < bytes.length; i += 3) {
             const a = bytes[i];
@@ -66,34 +82,67 @@
         return crypto(stringify({ tool, ...values }));
     }
 
-    function from(input, encoding = "utf8") {
-        if (typeof input !== "string") return base64Decode(base64Encode(input));
-        switch (String(encoding).toLowerCase()) {
-            case "base64": return base64Decode(input);
+    function encodeCodeUnits(input, width) {
+        checkedSize(input.length * width);
+        const bytes = new Uint8Array(input.length * width);
+        for (let i = 0; i < input.length; i++) {
+            const unit = input.charCodeAt(i);
+            bytes[i * width] = unit;
+            if (width === 2) bytes[i * width + 1] = unit >>> 8;
+        }
+        return bytes;
+    }
+
+    function from(input, encodingOrOffset, length) {
+        if (input instanceof ArrayBuffer) {
+            const slice = new Uint8Array(input, encodingOrOffset, length);
+            checkedSize(slice.length);
+            return slice;
+        }
+        if (typeof input !== "string") return bufferBytes(input, true);
+        switch (String(encodingOrOffset ?? "utf8").toLowerCase()) {
+            case "base64":
+            case "base64url": return base64Decode(input);
             case "hex": {
                 const matches = input.match(/^(?:[0-9a-f]{2})*/i)[0];
-                if (matches.length > maxBuffer * 2) throw new TypeError("Oversized hex string");
+                checkedSize(matches.length / 2);
                 return Uint8Array.from(matches.match(/../g) || [], pair => parseInt(pair, 16));
             }
             case "utf-8":
             case "utf8": return base64Decode(callTool("utf8Encode", { input }));
+            case "ascii":
             case "latin1":
-            case "binary":
-                if (input.length > maxBuffer) throw new TypeError("Oversized binary string");
-                return Uint8Array.from(input, character => character.charCodeAt(0) & 255);
+            case "binary": return encodeCodeUnits(input, 1);
+            case "ucs2":
+            case "ucs-2":
+            case "utf16le":
+            case "utf-16le": return encodeCodeUnits(input, 2);
             default: throw new TypeError("Unsupported buffer encoding");
         }
     }
 
     function bufToString(input, encoding = "utf8") {
-        const bytes = base64Decode(base64Encode(input));
+        const bytes = bufferBytes(input);
         switch (String(encoding).toLowerCase()) {
             case "base64": return base64Encode(bytes);
+            case "base64url": return base64Encode(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
             case "hex": return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
             case "utf8":
             case "utf-8": return callTool("utf8Decode", { input: base64Encode(bytes) });
-            case "latin1":
-            case "binary": return Array.from(bytes, byte => String.fromCharCode(byte)).join("");
+            case "ascii": return Array.from(bytes, byte => String.fromCharCode(byte & 127)).join("");
+            case "latin1": return Array.from(bytes, byte => String.fromCharCode(byte)).join("");
+            // LX scripts in the mobile environment expect the bytes back for "binary".
+            case "binary": return Array.isArray(input) || ArrayBuffer.isView(input) ? input : bytes;
+            case "ucs2":
+            case "ucs-2":
+            case "utf16le":
+            case "utf-16le": {
+                let result = "";
+                for (let i = 0; i + 1 < bytes.length; i += 2) {
+                    result += String.fromCharCode(bytes[i] | (bytes[i + 1] << 8));
+                }
+                return result;
+            }
             default: throw new TypeError("Unsupported buffer encoding");
         }
     }

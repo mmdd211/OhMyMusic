@@ -59,3 +59,8 @@
 - 移动端的备份导入及列表保存结构。 [移动端备份源码](https://github.com/lyswhut/lx-music-mobile/blob/c7ea485b7c4009fb708c043b4003269ddbe1b54f/src/screens/Home/Views/Setting/settings/Backup/actions.ts)
 - 现代曲目 meta、QQ MID、酷狗 hash 和咪咕 copyrightId。 [移动端曲目类型](https://github.com/lyswhut/lx-music-mobile/blob/c7ea485b7c4009fb708c043b4003269ddbe1b54f/src/types/music.d.ts)
 - 桌面端的旧式播放列表、全量设置包装和新版列表导出。 [桌面端备份源码](https://github.com/lyswhut/lx-music-desktop/blob/84b463818107c13933505d937519f3554225f537/src/renderer/views/Setting/components/SettingBackup.vue)
+
+## LX 缓冲区兼容
+
+- LX 运行时的 ArrayBuffer 切片支持指定字节偏移和长度。数组和 TypedArray 按元素产生字节，工具层为返回的字节数组与编码执行 128 KiB 限额。
+- `lx.env` 为 `mobile`。`bufToString(value, "binary")` 遵守移动端约定返回字节对象，需要文本编码的脚本可使用 `latin1`。桌面常用的 URL 安全 Base64、ASCII 和 UTF-16LE 编码已进入回归测试。 [移动端 preload](https://github.com/lyswhut/lx-music-mobile/blob/c7ea485b7c4009fb708c043b4003269ddbe1b54f/android/app/src/main/assets/script/user-api-preload.js) [桌面端 preload](https://github.com/lyswhut/lx-music-desktop/blob/84b463818107c13933505d937519f3554225f537/src/main/modules/userApi/renderer/preload.js)

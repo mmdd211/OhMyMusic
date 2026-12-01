@@ -61,7 +61,8 @@
 | 能力 | 已验证 | 余项 |
 | --- | --- | --- |
 | inited、request、updateAlert 与 musicUrl | QuickJS 主机单测 | Android 真机导入与第三方授权脚本 |
-| HTTP JSON 回调、请求 method、缓冲区 | 模拟网络 QuickJS 单测 | 实网回调、取消、multipart 和二进制响应 |
+| HTTP JSON 回调、请求 method | 模拟网络 QuickJS 单测 | 实网回调、取消、multipart 和二进制响应 |
+| 缓冲区视图、TypedArray、base64url、ASCII、UTF-16LE 和移动端 binary | QuickJS 单测验证字节结果及 128 KiB 限额 | Android 隔离进程及经授权的外部音源 |
 | 定时器、UTF-8、hex、MD5、随机数、AES CBC、zlib | QuickJS 主机单测 | RSA、桌面脚本差异及其他编码 |
 | 新版 meta、旧版 songmid、QQ MID、音质降级 | DTO 单测 | 用授权曲库验证实际音质和版本 |
 | 按主机和地址限制私网 | 网络策略单测 | Android DNS、重定向及连接的端到端测试 |
@@ -128,3 +129,9 @@ git merge --no-ff upstream/main
 - 验证 23 个应忽略样例、7 份交接文档及脚本运行时应纳入版本控制，暂无匹配新增忽略规则的已跟踪文件。对发布前 50 个可达提交做敏感路径与高置信度凭证模式检查，结果无匹配。
 - 重新运行全量 testDebugUnitTest 与 assembleDebug。367 项中 361 项通过，6 项失败仍与既有基线一致。Debug 打包及签名核验通过，本次 SHA-256 为 0344213C28397D3DF849FA7BD11D51A7A6E6606C2F53039C3BAC1D9AD115F18F。
 - 本机运行 Issue 表单脚本的 17 项单测，全部通过。GitHub 签名 Release 可通过版本标签或手动任务触发，常规 main 推送运行 Debug CI。
+
+## 洛雪缓冲区兼容复验 2026-12-01
+
+- 两项新测试先在原实现中复现偏移读取和移动端 binary 结果差异，修正后通过。`:app:testDebugUnitTest --tests 'btm.m.auraplayer.sources.*' :app:assembleDebug` 定向执行的 7 项音源测试全部通过。
+- 全量结果为 369 项中 363 项通过，失败项与既有上游 6 项一致。`node --check app/src/main/assets/lx/runtime.js` 及 Debug APK 的签名、16 KiB 对齐核验通过。本次 SHA-256 为 D8E70F52D74952340F394AB10EC0A3EE9D2075DE31F862878340FB4B10DD1D00。
+- 测试使用 Windows QuickJS 和自编脚本。当前 ADB 未列出设备，Android 脚本进程、授权音源和实际播放待复验。
