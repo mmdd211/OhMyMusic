@@ -148,10 +148,11 @@ class QqMusicApiTest {
 
     @Test
     fun customAndOfficialArtistAlbumsAndTrackListsClassifyConsistently() = runBlocking {
-        reply("""{"result":100,"data":{"total":2,"list":[{"albumID":201,"albumMID":"00Alb1","albumName":"单曲误标专辑","singerName":"歌手","albumtype":"专辑","song_count":2,"pubTime":"2026-05-01"},{"albumID":202,"albumMID":"00Alb2","albumName":"完整专辑","singerName":"歌手","albumtype":"","song_count":10,"pubTime":"2025-10-01"}]}}""")
+        reply("""{"result":100,"data":{"total":2,"list":[{"albumID":201,"albumMID":"00Alb1","albumName":"单曲误标专辑","singerName":"歌手","albumtype":"专辑","song_count":2,"pubTime":"2026-05-01"},{"albumID":202,"albumMid":"","albumMID":"00Alb2","albumName":"完整专辑","singerName":"歌手","albumtype":"","song_count":10,"pubTime":"2025-10-01"}]}}""")
         val customPage = customApi.artistAlbums("00Singer1")
         assertEquals(2, customPage.items.size)
         assertEquals(PROVIDER_QQ, customPage.items[0].provider)
+        assertEquals(listOf("00Alb1", "00Alb2"), customPage.items.map { it.platformId })
         assertEquals("https://y.qq.com/music/photo_new/T002R500x500M00000Alb1.jpg", customPage.items[0].artwork)
         assertEquals("/singer/album?singermid=00Singer1&pageNo=1&pageSize=30", server.takeRequest().path)
 
@@ -165,6 +166,7 @@ class QqMusicApiTest {
         reply("""{"code":0,"req_0":{"data":{"total":1,"albumList":[{"albumID":301,"albumMid":"00Alb3","albumName":"五首长曲专辑","singerName":"歌手","albumType":"EP","totalNum":5,"publishDate":"2024-01-01"}]}}}""")
         val officialAlbums = official.artistAlbums("00Singer1", 0, 30, customApi::parseAlbums)
         assertEquals(1, officialAlbums.items.size)
+        assertEquals("00Alb3", officialAlbums.items.single().platformId)
         val albumListBody = JSONObject(server.takeRequest().body.readUtf8())
         assertEquals("GetAlbumList", albumListBody.getJSONObject("req_0").getString("method"))
 

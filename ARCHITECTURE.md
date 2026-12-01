@@ -43,6 +43,7 @@
 ## 第三阶段代码
 
 - CatalogDirectory 将已有匿名客户端的搜索、推荐、排行、歌手及专辑返回统一为 CatalogEntry、CatalogSearchPage 和 CatalogDetail。QQ 歌手及专辑由歌曲搜索返回的 MID 关联，保留平台原始字段。
+- QQ 官方和自定义 API 的歌手专辑列表共用 `QqMusicApi.parseAlbums`，从 `albumMid`、`albumMID` 等字段提取首个有效平台标识，用于专辑入口和缺省封面。
 - 聚合页通过现有 AppPage、Toolbar Backdrop、MIUIX、SongRow 布局和导航动画渲染。匿名搜索每平台独立分页与失败状态，换词、分类或平台时取消上一组请求。
 - AuraSettings 将启动模式与最近选中的模式分别存储。关闭云端时首页回落本地，并阻断匿名目录请求。聚合曲目携带播放上下文标记，原平台歌曲键及账号缓存范围沿用旧结构。
 

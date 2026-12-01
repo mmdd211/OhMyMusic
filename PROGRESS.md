@@ -63,8 +63,16 @@
 
 ## 洛雪缓冲区兼容
 
-- 当前功能分支为 `feature/lx-buffer-compat`。已补齐 ArrayBuffer 按偏移和长度取视图、TypedArray 逐元素转换和常用编码，并恢复洛雪移动端 binary 返回字节对象的约定。
-- QuickJS 定向测试、Debug 构建和签名已通过。全量 369 项中仍有上游基线的 6 项失败。后续真机验收仍需 Android 13+ ARM64 设备和授权音源。
+- `feature/lx-buffer-compat` 已复核并快进合入远端 `main`（`e2925bf`）。改动补齐了 ArrayBuffer 视图、TypedArray 逐元素转换、常用编码，以及洛雪移动端 binary 返回字节对象的约定。
+- 7 项音源测试通过。合入前全量 369 项中仅复现既有的 6 项上游基线失败，Debug 构建和签名核验通过。
+- Android 隔离进程、授权音源和实流播放仍待 Android 13+ ARM64 真机验证。
+
+## 上游基线单测整修
+
+- 从 `main` 分出 `maintenance/upstream-baseline-tests`。6 项失败中，5 项来自音频测试夹具、网易云模拟服务或 JVM 平台差异，1 项来自 QQ 歌手专辑目录解析。
+- QQ 专辑目录现可从 `albumMID` 提取原始平台标识并生成兜底封面。专辑列表的真实接口和设备页面仍待验收。
+- 维护分支全量 369 项单测通过，ARM64 Debug 构建、签名与页对齐核验通过。失败用例、复现方式及 APK 校验值见 [TESTING.md](TESTING.md)。
+- 下一次主分支集成可复核该维护分支。接入设备后优先复验 Android 流式缓存失效、QQ 歌手专辑列表和洛雪真机播放。
 
 ## 本机临时目录
 

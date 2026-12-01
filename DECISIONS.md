@@ -45,3 +45,7 @@
 ## 缓冲区的移动端语义
 
 - 洛雪移动端的 `bufToString(value, "binary")` 返回输入字节对象。OhMyMusic 运行环境标记为移动端，因此为该选项采用同样的返回行为。需要字节到字符的一一映射时，脚本可以用 `latin1`。ArrayBuffer 偏移和额外文本编码采用兼容桌面客户端的字节规则。 [洛雪脚本规范](https://lxmusic.toside.cn/desktop/custom-source) [Node.js Buffer](https://nodejs.org/api/buffer.html)
+
+## 基线测试的缓存读键
+
+- Android 运行时用 `JsonReader` 流式读取磁盘缓存键。JVM 单测通过模块内构造函数注入基于 `JSONObject` 的读键器，继续使用真实临时文件验证容量、前缀失效及账号隔离。该方案沿用现有依赖和磁盘格式，Android 流式读取仍需在端侧验收。 [Android 本地单测文档](https://developer.android.com/training/testing/local-tests)

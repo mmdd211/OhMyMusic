@@ -135,3 +135,28 @@ git merge --no-ff upstream/main
 - 两项新测试先在原实现中复现偏移读取和移动端 binary 结果差异，修正后通过。`:app:testDebugUnitTest --tests 'btm.m.auraplayer.sources.*' :app:assembleDebug` 定向执行的 7 项音源测试全部通过。
 - 全量结果为 369 项中 363 项通过，失败项与既有上游 6 项一致。`node --check app/src/main/assets/lx/runtime.js` 及 Debug APK 的签名、16 KiB 对齐核验通过。本次 SHA-256 为 D8E70F52D74952340F394AB10EC0A3EE9D2075DE31F862878340FB4B10DD1D00。
 - 测试使用 Windows QuickJS 和自编脚本。当前 ADB 未列出设备，Android 脚本进程、授权音源和实际播放待复验。
+
+## 上游基线单测整修 2026-12-01
+
+`maintenance/upstream-baseline-tests` 从已复核的 `main`（`e2925bf`）分出。下表按既有基线实际失败的位置记录修正。
+
+| 失败用例 | 分类 | 原因与修正 |
+| --- | --- | --- |
+| `AuraAudioProcessorTest.antiClippingTamesInterSampleOversInBypassWhileLeavingNormalSignalsUntouched` | 测试夹具 | Media3 输出缓冲区被读取两次，第二次得到空缓冲区。用例现保存一次读取的结果，并确认限幅一侧的输出长度。 [Media3 输出契约](https://developer.android.com/reference/androidx/media3/common/audio/AudioProcessor#getOutput()) |
+| `CloudMetadataCacheTest.boundedCacheEvictsAndSelectiveInvalidationKeepsOtherPlaylists` | JVM 平台差异 | JVM 单测的 Android stub 在 `JsonReader.beginObject()` 抛错，缓存无法读取键前缀。测试用 JVM 读键器验证容量和定向失效。 [Android 本地单测文档](https://developer.android.com/training/testing/local-tests) |
+| `CloudMetadataCacheTest.repeatedPagesUseDiskButRefreshAndDifferentAccountsUseNetwork` | JVM 平台差异 | 同一读键错误令刷新后的请求继续命中旧磁盘页。测试用相同的磁盘键格式检查重复页、缓存刷新及账号隔离。 |
+| `OfficialNeteaseClientTest.requestsPlaybackAtOfficialEapiWithoutPuttingSessionInUrl` | 测试夹具 | MockWebServer 漏配 EAPI origin。测试将五个客户端 origin 全部指向同一模拟服务，并核对取链只发出一次请求。 |
+| `OfficialNeteaseClientTest.musicDetailUsesEapiFirstAndFallsBackToWeapiWhenEmpty` | 测试夹具 | EAPI 漏配令回退请求消耗了首条模拟响应。测试现断言 EAPI、WEAPI 请求顺序及准确次数。 |
+| `QqMusicApiTest.customAndOfficialArtistAlbumsAndTrackListsClassifyConsistently` | 应用缺陷 | `albumMID` 大小写别名漏解析，导致丢失专辑平台标识，缺省封面也无法生成。新增该别名，空字段继续查找其他别名，同时保留专辑分类、曲目和原有字段断言。 |
+
+Android 端缓存保留原有流式 `JsonReader` 和磁盘格式。网易云测试客户机只允许连接本次模拟服务。QQ 修复使用模拟专辑响应验证，公开接口与页面须在设备上复验。 [QQMusicApi 歌手专辑路由](https://github.com/jsososo/QQMusicApi/blob/master/routes/singer.js)
+
+夹具修正后，音频、缓存和网易云三个类共 18 项定向测试全部通过。完整复验命令如下。
+
+```powershell
+.\gradlew.bat --offline --no-daemon --console=plain --continue :app:testDebugUnitTest :app:assembleDebug
+```
+
+- 全量 74 个测试类共 369 项全部通过，无失败、错误或跳过。JUnit XML 见 `app/build/test-results/testDebugUnitTest`，HTML 见 `app/build/reports/tests/testDebugUnitTest/index.html`。
+- 维护分支的 `app/build/outputs/apk/debug/app-debug.apk` 通过 APK Signature Scheme v2 与 16 KiB 对齐核验。包名 `btm.m.ohmymusic`，最低 API 33，仅 `arm64-v8a`。SHA-256 为 C3A7E18BB7BF2F2991902069E4FBA7D5C263251A1F4F8B948DB4B78ADFF8858F。
+- `adb devices -l` 未列出设备。Android 流式读键、真实 QQ 接口和页面、洛雪隔离进程与实流播放等待真机验收。
