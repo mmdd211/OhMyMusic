@@ -1,0 +1,25 @@
+# 架构与接口
+
+## 已核对的上游实现
+
+| 职责 | 入口 | 数据与调用 |
+| --- | --- | --- |
+| 应用初始化和会话 | AuraApplication、SecureSession、QqSession | 官方 Cookie 及按账号隔离的会话、元数据和音频缓存 |
+| 元数据及账号 API | NeteaseApi、QqMusicApi、OfficialNeteaseClient、OfficialQqClient | 搜索、歌单、专辑、歌手、账号等请求，及原平台取链 |
+| 曲目和播放队列 | Song、AuraViewModel、PlaybackService | 本地 content URI、网易云数字 ID、QQ MID。队列保留稳定的 `aura://netease`、`aura://qqmusic` URI |
+| 音频渲染与流 | Media3、PlaybackStreams、PlaybackAudioCache | 在 DataSource 取链，原平台缓存按账号及音质区分，网易云试播单独处理 |
+| 现行本机资料 | LibraryHistory、HomeLibrary | `aura.library` SharedPreferences 保存本机收藏、最近播放、计数及歌单歌曲键 |
+| 页面 | AuraRoot、SettingsPages、LibraryPages、PlayerHost | Compose、MIUIX、Backdrop，播放器及账号登录复用 |
+
+上游官方歌单、独立库与实际播放来源是不同对象。QQ 歌曲收藏当前走本机存储，已有 QQ 专辑收藏写入路径。网易云已有部分账号写入。各项同步能力需验证服务器回读。
+
+## 已确认的增量边界
+
+以下为设计，实施状态见 [PROGRESS.md](PROGRESS.md)。
+
+- **目录**提供公开搜索、详情、榜单和分页。一个曲目保有平台、原生 ID、标题、歌手、专辑、版本和时长，ISRC 可选。公开调用与官方账号调用的凭证和缓存作用域分开。
+- **官方账号**负责真实登录、退出、权益和授权的数据读写。向播放协调器返回可播性、音质和候选结果，账号凭证由官方客户端持有。
+- **独立曲库**使用私有 SQLite，包含曲目、歌单、有序成员、我喜欢、收藏、历史和同曲关联。原始平台 ID 保持稳定，文件有效性和播放链接是独立状态。
+- **音源运行**使用权限受限的隔离 Service，只接受 LX 脚本和允许传输的曲目信息。宿主按音源授权代理 HTTP，输入、输出和资源有上限。
+- **匹配与取链**从原曲关联一个候选录音，再决定真实线路和音质。播放器只替换流或当前条目的内部解析定位，保留原曲库身份和队列。
+- **界面**沿用现有路由、面板及播放器，四种模式共享曲库、播放会话、音源和策略。关闭云端功能时本机和备份路径独立可用。
