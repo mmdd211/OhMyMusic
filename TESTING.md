@@ -216,3 +216,16 @@ Android 端缓存保留原有流式 `JsonReader` 和磁盘格式。网易云测�
 - 最终 APK 中，手动选用的独立线路返回 10 秒合成音频，MediaSession 进入 PLAYING，缓冲时间约 9.997 秒，来源面板显示测试源及 QQ 原曲平台。保留「原平台优先」和匿名配置，清除手动选择后通过「按播放策略」复验，MediaSession 再次进入 PLAYING，实际来源为同一测试源。
 - 最终 APK 的 SHA-256 为 3508A90B0413B326D25A167E35B4B3455DCAFDCA09A804E21881C3F81BD1F348，经 v2 签名、16 KiB 对齐和小米 11 覆盖安装核验。用户音源保持原授权设置。其真实候选流以及原平台确实返回试听的场景仍待专项验证。
 - 停止测试播放，移除本轮专用音源及临时文件，并核对原有的「自定义音源优先」和「自动使用」账号权益设置已恢复。
+
+## 酷我与酷狗接入前核验 2026-12-02
+
+| 曲目 | 酷狗官方目录 | 酷我官方目录 |
+| --- | --- | --- |
+| 周杰伦《七里香》 | 歌曲页标明同名专辑和原唱。 [酷狗曲目页](https://www.kugou.com/song/1iwi8c0.html) | 官方歌手页列出同名原唱条目。 [酷我周杰伦歌手页](https://kuwo.cn/newh5/artist/artistDetail?id=336) |
+| 林俊杰《江南》 | 官方精选集列出林俊杰的《江南》，粤语版和现场版另有条目。 [酷狗林俊杰精选集](https://www.kugou.com/yy/special/single/collection_3_572438474_41_0.html) | 官方歌手页列出同名原唱条目。 [酷我林俊杰歌手页](https://kuwo.cn/newh5/artist/artistDetail?id=1062) |
+| 郭静《爱情讯息》 | 歌曲页标明《下一个天亮》专辑。 [酷狗曲目页](https://www.kugou.com/song-36/fl417.html) | 官方歌手页分别列出《爱情讯息》和现场版。 [酷我郭静歌手页](https://kuwo.cn/newh5/artist/artistDetail?id=788) |
+
+- 小米 11 上观察到 QQ《江南》经网易云回退可播。该次 JS 线路提示需要 HTTPS。当前 `PublicCatalog` 接入网易云和 QQ。LX `musicUrl` 接收歌曲的平台及 ID，换到另一平台需要先匹配该平台的曲目，再按该候选取流。新增第三个平台时，候选搜索还需遍历多个目录。 [洛雪自定义源规范](https://lxmusic.toside.cn/desktop/custom-source)
+- 酷狗公开 Android SDK 文档确认搜索和播放能力，调用需开放平台发放的应用 ID 和密钥。开放组件协议要求应用审核，FAQ 说明音频通过其 SDK 播放，对接文档未提供给现有 Media3 播放器使用的播放地址。酷我公开歌手页可核对目录，未找到面向本类独立播放器的公开对接说明。 [酷狗 Android SDK 文档](https://open.kugou.com/docs/open-player/android-sdk.md) · [酷狗组件 FAQ](https://open.kugou.com/docs/open-player/question.md) · [酷狗组件协议](https://open.kugou.com/docs/mini-player/player_sdk_agreement.html?v=1)
+- 小米 11 的官方客户端验收条件未满足。打开手机公共网页的自动化动作被策略拦截，备用浏览器未能初始化。两家仍待核实游客或经批准的测试凭证能否播放这些条目的完整音频。本轮更新调研记录，暂无新增平台 APK。
+- 运行 `:app:testDebugUnitTest`，Gradle 复用既有结果，JUnit XML 仍为 383 项通过，无失败、错误或跳过。
