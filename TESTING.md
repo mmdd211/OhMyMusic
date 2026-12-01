@@ -5,7 +5,7 @@
 使用 PowerShell 7。基线为 Android SDK 37、AGP 9.2.1、Gradle Wrapper 9.6.1、Java 编译目标 17、CMake 3.22.1 或兼容版本及 Android NDK 28.2.13676358。Windows 本机已确认 JDK 23，SDK 安装及构建结果在下方记录。
 
 ```powershell
-.\gradlew.bat --no-daemon :app:testDebugUnitTest :app:assembleDebug
+.\gradlew.bat --no-daemon --continue :app:testDebugUnitTest :app:assembleDebug
 .\gradlew.bat --no-daemon :app:connectedDebugAndroidTest
 .\gradlew.bat --no-daemon :app:assembleRelease
 ```
@@ -86,3 +86,37 @@ Release 任务使用 :app:assembleRelease。签名可使用 releaseStoreFile、r
 - Wrapper 定向目录、曲库、音源测试通过 13 项，assembleDebug 成功。新增 3 项分别校验模式迁移、网易云与 QQ 匿名模拟搜索返回真实平台结构和原 ID、关闭云端后无请求。
 - 最终全量 357 项中 6 项失败，均与上游基线同名。assembleDebug 成功并通过 apksigner。第三阶段 APK SHA-256 为 32A8AD77B65E86C82724DB9D8DE4DACDCEFA44EE74C6F6664769C146B6845F83。
 - 实网目录、Android 页面和大歌单滚动性能留待设备验收。QQ 榜单和新发行以及其他尚无目录连接的平台均保留明确状态。
+
+## 第四阶段 2026-12-01
+
+### 最终回归
+
+- 全量 testDebugUnitTest 为 367 项。361 项通过，6 项失败与上游基线一致，0 项跳过。核对报告见 app/build/reports/tests/testDebugUnitTest/index.html。
+- 新增的 23 项全数通过。第四阶段覆盖 GZIP LX 备份与旧包装、重复导入标识、丢失曲目统计、官方分页偏移、QQ 内层操作结果、公播标记判定以及 ISRC 和版本冲突。
+- 用 Windows SQLite 3.43.2 内存库执行源码表结构、曲目与成员写入语句，核对跨平台 ID、顺序、外键、重复写入、历史计数及回滚。Android SQLiteOpenHelper 和 WorkManager 的端侧行为等待真机。
+- ADB 列表未返回设备。真实账号、实际网络目录、播放、Android IPC 沙箱及更新后数据保持均等待真机。官方写入及回读逻辑的主机验证使用模拟响应。
+
+### Debug APK
+
+- assembleDebug 已完成。包名 btm.m.ohmymusic，应用名 OhMyMusic，版本号 1010040，最低 API 33，ABI arm64-v8a。
+- apksigner 验证 APK Signature Scheme v2。zipalign 以 16 KiB 原生页模式核验通过。包内包含 QuickJS ARM64 库、LX 运行时和对应许可证。
+- 最终文件 app/build/outputs/apk/debug/app-debug.apk，大小 80,780,149 字节，SHA-256 为 5DBE53F966D319FB0362CF2D5C2D65CFB9665EDC90A53768DB4D0A1BBCB31090。
+
+### Release 构建与签名
+
+- 离线首次构建缺少 Kotlin Compose mapping 与 Android Lint 工具。联网补齐后 `:app:assembleRelease` 完成 R8、Compose mapping、Lint Vital 和打包，生成 app/build/outputs/apk/release/app-release-unsigned.apk。
+- 正式签名时，在忽略的 local.properties 或用户级 Gradle 属性设置 releaseStoreFile、releaseStorePassword、releaseKeyAlias、releaseKeyPassword。也可从 CI 的私密环境变量提供 KEYSTORE_FILE、KEYSTORE_PASSWORD、KEY_ALIAS、KEY_PASSWORD。使用同一签名、保持 applicationId 并递增 versionCode 才可覆盖旧版本。
+- 重新运行 `.\gradlew.bat --no-daemon :app:assembleRelease` 并用 apksigner verify --verbose 核验成品。此机器已验证无密钥 Release 打包和 Debug 签名。正式密钥签名及覆盖安装待授权环境验证。
+
+### 合并 AuraPlayer 上游
+
+先在干净的 ohmymusic 工作树分出维护分支。在维护分支解决冲突后，检查 Android Manifest、包名、公开目录和原账号、播放与音源、独立曲库各边界，再比较全量测试及签名安装结果。
+
+```powershell
+git fetch upstream
+git switch -c maintenance/upstream-merge ohmymusic
+git merge --no-ff upstream/main
+.\gradlew.bat --no-daemon --continue :app:testDebugUnitTest :app:assembleDebug
+```
+
+当前基线是 ff00e1d。若需重测原版单测，可另建临时工作树，使用提交 54173fa 的测试夹具修正，依照本文件的既有测试基线对照失败项。验收完更新 PROGRESS.md、ARCHITECTURE.md、DECISIONS.md 和本文件，再把通过核对的维护分支提交并合入 ohmymusic。

@@ -58,10 +58,10 @@ internal class LibraryBackup(private val context: Context) {
         }
     }
 
-    suspend fun read(uri: Uri): PersonalLibrarySnapshot = withContext(Dispatchers.IO) {
+    suspend fun read(uri: Uri): LibraryImportPreview = withContext(Dispatchers.IO) {
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readLimited(LibraryBackupCodec.LIMIT) }
             ?: error("Cannot open backup")
-        LibraryBackupCodec.decode(bytes)
+        LibraryImportCodec.decode(bytes)
     }
 
     suspend fun write(uri: Uri, snapshot: PersonalLibrarySnapshot) = withContext(Dispatchers.IO) {

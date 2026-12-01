@@ -137,7 +137,7 @@ internal suspend fun PublicCatalog.detail(entry: CatalogEntry, offset: Int): Cat
             }
         }
         MusicPlatform.QQ -> when (entry.kind) {
-            CatalogKind.PLAYLIST -> CatalogDetail(entry.title, qq.playlistSongs(entry.id.toLong()))
+            CatalogKind.PLAYLIST -> CatalogDetail(entry.title, qq.playlistSongs(entry.id.toLong(), offset = offset))
             CatalogKind.ALBUM -> qq.albumTracks(entry.id).let { CatalogDetail(entry.title, CloudPage(it, it.size, false)) }
             CatalogKind.ARTIST -> qq.artistAlbums(entry.id, offset).let { result ->
                 CatalogDetail(entry.title, CloudPage(emptyList(), result.nextOffset, result.hasMore, result.total),

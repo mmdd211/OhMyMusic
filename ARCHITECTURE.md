@@ -45,3 +45,17 @@
 - CatalogDirectory 将已有匿名客户端的搜索、推荐、排行、歌手及专辑返回统一为 CatalogEntry、CatalogSearchPage 和 CatalogDetail。QQ 歌手及专辑由歌曲搜索返回的 MID 关联，保留平台原始字段。
 - 聚合页通过现有 AppPage、Toolbar Backdrop、MIUIX、SongRow 布局和导航动画渲染。匿名搜索每平台独立分页与失败状态，换词、分类或平台时取消上一组请求。
 - AuraSettings 将启动模式与最近选中的模式分别存储。关闭云端时首页回落本地，并阻断匿名目录请求。聚合曲目携带播放上下文标记，原平台歌曲键及账号缓存范围沿用旧结构。
+
+## 第四阶段代码
+
+- LibraryImportCodec 识别原生 JSON v1 和原始或 GZIP 压缩的 LX 备份。已接入 playList_v2、playListPart_v2、allData_v2、playList、playListPart、allData 和旧版 defautlList。读取洛雪备份时只映射歌单与曲目资料。love 转入独立我喜欢，其他列表成为独立歌单。导入前预览跳过及仅留作资料的条目。
+- 官方歌单复制由 collectOfficialPlaylist 汇总。QQ 官方读接口增加 song_begin 分页，网易云使用原目录偏移。按返回顺序收集，校验去重、计数、重复页及账号切换。只有确认后才写 SQLite。
+- 网易云官方点赞、专辑收藏、歌单曲目增加、移除和排序使用官方读接口确认结果，并刷新列表及账号状态。QQ 已有专辑写入口校验内层响应码，记录按账号分开。当前 QQ 入口缺少独立的服务端状态回读。
+- 播放地址打开后的读取错误由 Media3 服务检查。自动策略最多替换一次当前媒体项的内部定位，排除出错来源并按原时间位置恢复。过期请求按当前 MediaItem、位置索引和错误实例核对。临时换源标记排除在持久化队列之外，聚合匿名标记和原曲 ID 继续保留。
+- 原平台或替代平台实际提供的音质信息跟随当前路由。自定义流的声明不能作为实播音质。可用 ISRC 会传入同曲比较，用户确认的候选按原平台 ID 保存，可单独撤销。
+
+### 洛雪格式参考
+
+- 移动端的备份导入及列表保存结构。 [移动端备份源码](https://github.com/lyswhut/lx-music-mobile/blob/c7ea485b7c4009fb708c043b4003269ddbe1b54f/src/screens/Home/Views/Setting/settings/Backup/actions.ts)
+- 现代曲目 meta、QQ MID、酷狗 hash 和咪咕 copyrightId。 [移动端曲目类型](https://github.com/lyswhut/lx-music-mobile/blob/c7ea485b7c4009fb708c043b4003269ddbe1b54f/src/types/music.d.ts)
+- 桌面端的旧式播放列表、全量设置包装和新版列表导出。 [桌面端备份源码](https://github.com/lyswhut/lx-music-desktop/blob/84b463818107c13933505d937519f3554225f537/src/renderer/views/Setting/components/SettingBackup.vue)

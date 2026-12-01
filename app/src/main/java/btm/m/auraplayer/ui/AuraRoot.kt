@@ -1010,6 +1010,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         }
     } else ""
     val playlistHeroTheme = if (playlistPage) rememberHomeBannerTheme(playlistCoverUri) else null
+    var playlistCopy by remember(effectiveCollection?.key) { mutableStateOf(false) }
     var playlistAddSongs by remember(effectiveCollection?.key) { mutableStateOf(false) }
     var playlistSearchQuery by rememberSaveable { mutableStateOf("") }
     var playlistSearchExpanded by rememberSaveable { mutableStateOf(false) }
@@ -1060,6 +1061,11 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
             } else if (page == "cloud_charts") {
                 GlassToolbarIconButton(MiuixIcons.Regular.Refresh, tr("refresh", "刷新")) { model.refreshCloudCharts(force = true) }
             } else if (playlistPage && effectiveCollection != null) {
+                if (model.canCopyOfficialPlaylist(playlistCloud)) {
+                    GlassToolbarIconButton(MiuixIcons.Regular.AddFolder, tr("library_copy_official_playlist", "复制到独立音乐库")) {
+                        playlistCopy = true
+                    }
+                }
                 PlaylistToolbarMenu(
                     model = model,
                     isLocalUserPlaylist = isLocalUserPlaylist,
@@ -1260,6 +1266,9 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
             104 + model.settings.value.navigationOffsetDp.coerceAtLeast(0)
         } else 28
         val contentPadding = auraContentPadding(padding, chromeSpace)
+        if (playlistCopy && playlistCloud != null && model.canCopyOfficialPlaylist(playlistCloud)) {
+            OfficialPlaylistCopyDialog(model, playlistCloud.playlist, close = { playlistCopy = false }, open = open)
+        }
         when (page) {
             "settings" -> SettingsPage(model, contentPadding, open)
             "cloud_settings" -> CloudSettingsPage(model, contentPadding, cloudTab, open)

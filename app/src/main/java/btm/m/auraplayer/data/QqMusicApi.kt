@@ -1,5 +1,7 @@
 package btm.m.auraplayer.data
 
+import btm.m.auraplayer.catalog.validIsrc
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -321,13 +323,14 @@ class QqMusicApi(
         }.filter { it.id > 0 }
     }
 
-    suspend fun playlistSongs(id: Long, refresh: Boolean = false): CloudPage<Song> = withContext(Dispatchers.IO) {
-        if (!usingCustomEndpoint) return@withContext official.playlistSongs(id, ::parseSongs)
+    suspend fun playlistSongs(id: Long, refresh: Boolean = false, offset: Int = 0, limit: Int = 100): CloudPage<Song> = withContext(Dispatchers.IO) {
+        require(id > 0 && offset >= 0 && limit in 1..100)
+        if (!usingCustomEndpoint) return@withContext official.playlistSongs(id, ::parseSongs, offset, limit)
         val data = cachedJson("songlist/$id", CloudMetadataCache.FRESH_MS, refresh) {
             requestBlocking("songlist", mapOf("id" to "$id"))
-        }.optJSONObject("data")
-        val songs = parseSongs(data?.optJSONArray("songlist") ?: JSONArray()).distinctBy { it.key }
-        CloudPage(songs, songs.size, false, songs.size)
+        }.optJSONObject("data") ?: throw IOException("PLAYLIST_RESPONSE_MISSING")
+        val rows = data.optJSONArray("songlist") ?: throw IOException("PLAYLIST_TRACKS_MISSING")
+        qqPlaylistSlice(rows, data.optInt("songnum", data.optInt("total", -1)), offset, limit, ::parseSongs)
     }
 
     suspend fun albumTracks(albumMidOrId: String): List<Song> = withContext(Dispatchers.IO) {
@@ -355,6 +358,9 @@ class QqMusicApi(
         val hasMore = albums.isNotEmpty() && (if (total > 0) offset + albums.size < total else albums.size >= pageSize)
         CloudPage(albums, offset + albums.size, hasMore, total.takeIf { it > 0 })
     }
+
+    internal fun confirmsPublicPlayback(songmid: String): Boolean =
+        !usingCustomEndpoint && official.confirmsPublicPlayback(songmid)
 
     suspend fun qualityDetails(songmid: String): List<btm.m.auraplayer.playback.CloudQuality> = withContext(Dispatchers.IO) {
         if (songmid.isBlank()) return@withContext emptyList()
@@ -494,8 +500,23 @@ class QqMusicApi(
             qqAlbumMid = albumMid, qqArtistMid = singers.optJSONObject(0)?.let {
                 it.optString("mid").ifBlank { it.optString("singer_mid") }
                     .ifBlank { it.optLong("id").takeIf { id -> id > 0L }?.toString().orEmpty() }
-            }.orEmpty())
+            }.orEmpty(), isrc = validIsrc(o.optString("isrc", o.optString("ISRC"))),
+            recordingVersion = o.optString("versionName").take(100))
     }
 
     private fun String.https() = if (startsWith("http://")) "https://" + removePrefix("http://") else this
+}
+
+internal fun qqPlaylistSlice(
+    rows: JSONArray,
+    serverTotal: Int,
+    offset: Int,
+    limit: Int,
+    parse: (JSONArray) -> List<Song>,
+): CloudPage<Song> {
+    val end = (offset + limit).coerceAtMost(rows.length()).coerceAtLeast(offset)
+    val partition = JSONArray()
+    for (index in offset until end) partition.put(rows.opt(index))
+    return CloudPage(parse(partition).distinctBy(Song::key), end, end < rows.length(),
+        serverTotal.takeIf { it >= rows.length() })
 }

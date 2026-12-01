@@ -29,6 +29,8 @@ data class Song(
     val qqMediaMid: String = "",
     val qqAlbumMid: String = "",
     val qqArtistMid: String = "",
+    val isrc: String = "",
+    val recordingVersion: String = "",
 ) { val key: String get() = if (cloud) (if (provider == "qq") "cloud:qq:$id" else "cloud:$id") else "local:$uri" }
 
 internal val Song.standaloneCatalog: Boolean

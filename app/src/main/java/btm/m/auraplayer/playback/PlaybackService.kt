@@ -94,9 +94,9 @@ class PlaybackService : MediaSessionService() {
                 val resolvedUrl = netease(spec.uri).resolveBlocking(id, level)
                 val cacheKey = playbackAudioCacheKey("netease", "$id", level, nativeScope(spec.uri, qq = false))
                 val resolvedInfo = PlaybackStreams.records[id]
-                if (app.lxSources.options.value.strictQuality && resolvedInfo?.level != level &&
-                    spec.uri.getQueryParameter("ohmyMeteredCap") != "1"
-                ) throw java.io.IOException("REQUESTED_QUALITY_UNAVAILABLE")
+                if (app.lxSources.options.value.strictQuality && resolvedInfo?.level != level) {
+                    throw java.io.IOException("REQUESTED_QUALITY_UNAVAILABLE")
+                }
                 if (cacheKey != null) {
                     if (resolvedInfo?.isTrial == true) {
                         PlaybackAudioCache.markTrialKey(cacheKey)
@@ -115,9 +115,9 @@ class PlaybackService : MediaSessionService() {
                 val resolvedUrl = qq(spec.uri).resolveBlocking(mid, level)
                 val cacheKey = playbackAudioCacheKey("qqmusic", mid, level, nativeScope(spec.uri, qq = true))
                 val resolvedInfo = PlaybackStreams.qqRecords[mid]
-                if (app.lxSources.options.value.strictQuality && resolvedInfo?.level != level &&
-                    spec.uri.getQueryParameter("ohmyMeteredCap") != "1"
-                ) throw java.io.IOException("REQUESTED_QUALITY_UNAVAILABLE")
+                if (app.lxSources.options.value.strictQuality && resolvedInfo?.level != level) {
+                    throw java.io.IOException("REQUESTED_QUALITY_UNAVAILABLE")
+                }
                 if (cacheKey != null && resolvedInfo != null) {
                     PlaybackAudioCache.saveStreamInfo(this, cacheKey, resolvedInfo)
                 }
@@ -159,14 +159,17 @@ class PlaybackService : MediaSessionService() {
                     }
                     if (key != null && PlaybackAudioCache.isFullyCached(this, key)) {
                         val restored = PlaybackAudioCache.readStreamInfo(this, key)
-                            ?: StreamInfo(level = effectiveLevel, codec = "", bitrate = 0, sampleRate = 0)
-                        if (app.lxSources.options.value.strictQuality && !metered && restored.level != effectiveLevel) {
+                        if (app.lxSources.options.value.strictQuality && restored?.level != effectiveLevel) {
                             throw java.io.IOException("REQUESTED_QUALITY_UNAVAILABLE")
                         }
                         if (host == "netease") {
-                            trackId.toLongOrNull()?.let { songId -> PlaybackStreams.records[songId] = restored }
+                            trackId.toLongOrNull()?.let { songId ->
+                                if (restored == null) PlaybackStreams.records.remove(songId)
+                                else PlaybackStreams.records[songId] = restored
+                            }
                         } else {
-                            PlaybackStreams.qqRecords[trackId] = restored
+                            if (restored == null) PlaybackStreams.qqRecords.remove(trackId)
+                            else PlaybackStreams.qqRecords[trackId] = restored
                         }
                     }
                     val effectiveUri = if (effectiveLevel != uri.getQueryParameter("quality") || manualOverride) {
@@ -177,7 +180,6 @@ class PlaybackService : MediaSessionService() {
                                 }
                             }
                             appendQueryParameter("quality", effectiveLevel)
-                            if (metered && targetQuality != requestedQuality) appendQueryParameter("ohmyMeteredCap", "1")
                         }.build()
                     } else {
                         uri
@@ -212,7 +214,9 @@ class PlaybackService : MediaSessionService() {
                         }
                     }
                     btm.m.auraplayer.catalog.MusicPlatform.QQ -> {
-                        if (uri.getQueryParameter("lxQqPublic") != "1") false else {
+                        val publicPlayback = uri.getQueryParameter("lxQqPublic") == "1" ||
+                            app.publicCatalog.qq.confirmsPublicPlayback(ref.id)
+                        if (!publicPlayback) false else {
                             qq(uri).resolveBlocking(ref.id, quality.level)
                             PlaybackStreams.qqRecords[ref.id]?.let { !it.isTrial && it.level == quality.level } == true
                         }
@@ -259,6 +263,29 @@ class PlaybackService : MediaSessionService() {
             it.syncInitial(player)
         }
         player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (!app.lxSources.onlineEnabled || !player.playWhenReady ||
+                    app.lxSources.options.value.order == btm.m.auraplayer.sources.PlaybackSourceOrder.MANUAL
+                ) return
+                val failure = generateSequence<Throwable>(error) { it.cause }.take(12)
+                    .filterIsInstance<RoutedStreamReadException>().firstOrNull() ?: return
+                val item = player.currentMediaItem ?: return
+                val uri = item.localConfiguration?.uri ?: return
+                if (uri != failure.original || uri.getQueryParameter(FAILED_AUDIO_ROUTE_PARAM) != null) return
+                val index = player.currentMediaItemIndex
+                val position = player.currentPosition.coerceAtLeast(0L)
+                serviceScope.launch {
+                    kotlinx.coroutines.yield()
+                    if (player.currentMediaItemIndex != index || player.currentMediaItem != item ||
+                        player.playerError !== error || !player.playWhenReady || !app.lxSources.onlineEnabled
+                    ) return@launch
+                    val replacement = item.buildUpon().setUri(uri.revisedPlaybackSource(failure.route)).build()
+                    player.replaceMediaItem(index, replacement)
+                    player.seekTo(index, position)
+                    player.prepare()
+                }
+            }
+
             override fun onPositionDiscontinuity(
                 oldPosition: androidx.media3.common.Player.PositionInfo,
                 newPosition: androidx.media3.common.Player.PositionInfo,
@@ -640,10 +667,13 @@ class PlaybackService : MediaSessionService() {
             val item = player.getMediaItemAt(index)
             val md = item.mediaMetadata
             val rawUri = item.localConfiguration?.uri
-            val savedUri = if (rawUri != null && rawUri.scheme == "aura" && rawUri.getQueryParameter("manual") != null) {
-                val q = rawUri.getQueryParameter("quality")
+            val savedUri = if (rawUri?.scheme == "aura") {
                 rawUri.buildUpon().clearQuery().apply {
-                    if (!q.isNullOrBlank()) appendQueryParameter("quality", q)
+                    for (name in rawUri.queryParameterNames) {
+                        if (name !in setOf("manual", "sourceRevision", FAILED_AUDIO_ROUTE_PARAM)) {
+                            rawUri.getQueryParameters(name).forEach { appendQueryParameter(name, it) }
+                        }
+                    }
                 }.build().toString()
             } else {
                 rawUri?.toString().orEmpty()

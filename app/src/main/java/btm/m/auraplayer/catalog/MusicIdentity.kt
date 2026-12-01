@@ -44,7 +44,7 @@ data class Recording(
 )
 
 fun Song.recording(): Recording? =
-    trackRef()?.let { Recording(it, title, artist, album, duration) }
+    trackRef()?.let { Recording(it, title, artist, album, duration, isrc, recordingVersion) }
 
 internal enum class RecordingMatch { HIGH, REVIEW, NONE }
 
@@ -59,8 +59,8 @@ internal fun compareRecordings(original: Recording, candidate: Recording): Recor
     val originalVersion = versionOf(original)
     val candidateVersion = versionOf(candidate)
     if (originalVersion != candidateVersion) return RecordingMatch.NONE
-    val originalIsrc = canonical(original.isrc).replace("-", "")
-    val candidateIsrc = canonical(candidate.isrc).replace("-", "")
+    val originalIsrc = validIsrc(original.isrc)
+    val candidateIsrc = validIsrc(candidate.isrc)
     if (originalIsrc.isNotEmpty() && candidateIsrc.isNotEmpty() && originalIsrc != candidateIsrc) {
         return RecordingMatch.NONE
     }
@@ -70,10 +70,17 @@ internal fun compareRecordings(original: Recording, candidate: Recording): Recor
     } else null
     if (delta != null && delta > 8_000) return RecordingMatch.NONE
     val album = canonical(original.album)
-    return if (album.isNotEmpty() && album == canonical(candidate.album) && delta != null && delta <= 2_000) {
+    val sameRecordingCode = originalIsrc.isNotBlank() && originalIsrc == candidateIsrc
+    val sameAlbum = album.isNotEmpty() && album == canonical(candidate.album)
+    return if ((sameAlbum || sameRecordingCode) && delta != null && delta <= 2_000) {
         RecordingMatch.HIGH
     } else RecordingMatch.REVIEW
 }
+
+private val isrcPattern = Regex("[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")
+
+internal fun validIsrc(value: String): String =
+    value.trim().replace("-", "").uppercase(Locale.ROOT).takeIf(isrcPattern::matches).orEmpty()
 
 private fun canonical(value: String): String =
     Normalizer.normalize(value, Normalizer.Form.NFKC)
@@ -88,7 +95,7 @@ private fun artists(value: String): Set<String> =
         .toSet()
 
 private val versionMarkers = Regex(
-    "(?i)\\b(?:live|remix|cover|acoustic|instrumental|demo|remaster(?:ed)?)\\b|现场|演唱会|翻唱|混音|伴奏|纯音乐|试听|重制",
+    "(?i)\\b(?:live|remix|cover|acoustic|instrumental|demo|remaster(?:ed)?|unplugged|radio edit|extended)\\b|现场|演唱会|翻唱|混音|伴奏|纯音乐|试听|重制",
 )
 
 private fun versionOf(recording: Recording): Set<String> =

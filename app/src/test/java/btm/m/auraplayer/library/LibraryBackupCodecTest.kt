@@ -35,7 +35,7 @@ class LibraryBackupCodecTest {
     @Test
     fun sensitiveUriParametersAndArtworkUserInfoAreExcluded() {
         val local = LibraryTrack.from(Song(1, "本地", "", "", uri = "content://media/external/audio/media/1?token=secret",
-            artwork = "https://media.example/cover.jpg?Cookie=secret"))
+            artwork = "https://p1.music.126.net/cover.jpg?Cookie=secret"))
         val online = LibraryTrack.from(Song(2, "在线", "", "", uri = "aura://netease/2?cookie=secret",
             artwork = "https://username:secret@media.example/cover.jpg", cloud = true))
 
@@ -45,9 +45,11 @@ class LibraryBackupCodecTest {
 
         assertFalse(data.contains("secret"))
         assertEquals("content://media/external/audio/media/1", local.ref.id)
-        assertEquals("https://media.example/cover.jpg", local.artwork)
+        assertEquals("https://p1.music.126.net/cover.jpg", local.artwork)
         assertEquals("", online.artwork)
         assertNull(safeTrackRef(MusicPlatform.LOCAL, "file:///data/private/secret"))
+        assertEquals("", publicArtwork("https://127.0.0.1/artwork"))
+        assertEquals("", publicArtwork("https://p1.music.126.net.local/artwork"))
     }
 
     @Test(expected = IllegalArgumentException::class)

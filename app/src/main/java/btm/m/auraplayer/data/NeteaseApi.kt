@@ -1,5 +1,7 @@
 package btm.m.auraplayer.data
 
+import btm.m.auraplayer.catalog.validIsrc
+
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
@@ -603,8 +605,10 @@ class NeteaseApi(
         )
         official.invalidatePlaylist(id)
     }
-    suspend fun likedSongIds(uid: Long): Set<Long> {
-        val ids = request("likelist", mapOf("uid" to "$uid")).optJSONArray("ids") ?: JSONArray()
+    suspend fun likedSongIds(uid: Long, refresh: Boolean = false): Set<Long> {
+        if (refresh) withContext(Dispatchers.IO) { metadataCache?.removePrefix(cacheScope() + "/likelist/") }
+        val ids = request("likelist", mapOf("uid" to "$uid")).optJSONArray("ids")
+            ?: throw IOException("LIKED_SONGS_MISSING")
         return (0 until ids.length()).map { ids.getLong(it) }.toSet()
     }
     suspend fun likeSong(id: Long, liked: Boolean) {
@@ -626,14 +630,20 @@ class NeteaseApi(
         request("playlist/tracks", mapOf("op" to "del", "pid" to "$playlistId", "tracks" to songIds.joinToString(",")))
         invalidatePlaylist(playlistId)
     }
-    suspend fun playlistTrackIds(playlistId: Long): List<Long> {
-        val ids = request("playlist/detail", mapOf("id" to "$playlistId"))
-            .optJSONObject("playlist")
-            ?.optJSONArray("trackIds")
-            ?: return emptyList()
-        return (0 until ids.length()).mapNotNull { i ->
+    suspend fun playlistTrackIds(playlistId: Long, requireComplete: Boolean = false): List<Long> {
+        val playlist = request("playlist/detail", mapOf("id" to "$playlistId")).optJSONObject("playlist")
+        val ids = playlist?.optJSONArray("trackIds")
+        if (ids == null) {
+            if (requireComplete) throw IOException("PLAYLIST_TRACK_IDS_MISSING")
+            return emptyList()
+        }
+        val tracks = (0 until ids.length()).mapNotNull { i ->
             ids.optJSONObject(i)?.optLong("id")?.takeIf { it > 0L }
         }
+        if (requireComplete && (tracks.size != ids.length() || playlist.optInt("trackCount", tracks.size) > tracks.size)) {
+            throw IOException("PLAYLIST_TRACK_IDS_INCOMPLETE")
+        }
+        return tracks
     }
     suspend fun updatePlaylistSongOrder(playlistId: Long, songIds: List<Long>) {
         if (songIds.isEmpty()) return
@@ -821,8 +831,10 @@ class NeteaseApi(
             metadataCache?.removePrefix(cacheScope() + "/album/sublist/")
         }
     }
-    suspend fun albumSubscribed(id: Long): Boolean {
+    suspend fun albumSubscribed(id: Long, refresh: Boolean = false): Boolean {
+        if (refresh) withContext(Dispatchers.IO) { metadataCache?.removePrefix(cacheScope() + "/album/detail/dynamic/") }
         val response = request("album/detail/dynamic", mapOf("id" to "$id"))
+        if (!response.has("isSub")) throw IOException("ALBUM_SUBSCRIPTION_MISSING")
         return response.optBoolean("isSub", false)
     }
     suspend fun artistAlbums(id: Long, offset: Int = 0): CloudPage<CatalogAlbum> {
@@ -1131,6 +1143,8 @@ class NeteaseApi(
         val vip = o.optInt("fee", 0) == 1
         Song(id, o.optString("name"), artists.joinToString(" / ") { it.name },
             album.optString("name"), album.optLong("id"), artists.firstOrNull()?.id ?: 0,
-            o.optLong("dt", o.optLong("duration")), "aura://netease/$id", album.optString("picUrl"), cloud = true, artists = artists, vip = vip)
+            o.optLong("dt", o.optLong("duration")), "aura://netease/$id", album.optString("picUrl"), cloud = true, artists = artists, vip = vip,
+            isrc = validIsrc(o.optString("isrc", o.optString("ISRC"))),
+            recordingVersion = o.optString("versionName").take(100))
     }
 }

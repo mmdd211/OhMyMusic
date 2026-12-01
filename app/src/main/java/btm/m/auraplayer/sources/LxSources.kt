@@ -20,6 +20,12 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import java.io.IOException
 
+internal fun alternateChoice(option: String): String? = when {
+    option.startsWith("alternate:") -> option
+    option.startsWith("alternate-account:") -> option.replaceFirst("alternate-account:", "alternate:")
+    else -> null
+}
+
 internal enum class PlaybackSourceOrder { ORIGINAL_FIRST, ACCOUNT_FIRST, CUSTOM_FIRST, MANUAL }
 internal enum class AccountPlayback { ANONYMOUS, MANUAL, AUTO }
 internal data class SourceOptions(
@@ -47,6 +53,7 @@ internal class LxSources(private val context: Context, private val online: () ->
     val sources: StateFlow<List<LxSource>> = store.sources
     val options: StateFlow<SourceOptions> = sourceOptions.asStateFlow()
     val storageError: String? get() = store.storageError
+    val onlineEnabled: Boolean get() = online()
     private val recentRoutes = MutableStateFlow<Map<TrackRef, PlaybackOrigin>>(emptyMap())
     val activeRoutes: StateFlow<Map<TrackRef, PlaybackOrigin>> = recentRoutes.asStateFlow()
 
@@ -61,10 +68,23 @@ internal class LxSources(private val context: Context, private val online: () ->
         sourceOptions.value = selection
     }
 
-    fun remembered(ref: TrackRef): String? = settings.getString("last.${ref.platform.lxId}.${ref.id}", null)
+    private fun routeKey(ref: TrackRef) = "${ref.platform.lxId}.${ref.id}"
+
+    fun remembered(ref: TrackRef): String? = settings.getString("last." + routeKey(ref), null)
+
+    fun confirmedAlternate(ref: TrackRef): String? = settings.getString("confirmed." + routeKey(ref), null)
 
     fun remember(ref: TrackRef, source: String?) {
-        settings.edit().putString("last.${ref.platform.lxId}.${ref.id}", source).apply()
+        settings.edit().putString("last." + routeKey(ref), source).apply {
+            source?.let(::alternateChoice)?.let { putString("confirmed." + routeKey(ref), it) }
+        }.apply()
+    }
+
+    fun revokeAlternate(ref: TrackRef) {
+        val old = confirmedAlternate(ref)
+        settings.edit().remove("confirmed." + routeKey(ref)).apply {
+            if (old != null && remembered(ref)?.let(::alternateChoice) == old) remove("last." + routeKey(ref))
+        }.apply()
     }
 
     suspend fun importFile(uri: Uri, replacing: LxSource? = null): LxSource = withContext(Dispatchers.IO) {

@@ -53,17 +53,25 @@ internal class OfficialQqClient(
         return emptyList()
     }
 
+    private fun primaryTrack(songmid: String): JSONObject? =
+        musicu(mapOf("songinfo" to JSONObject().apply {
+            put("module", "music.pf_song_detail_svr")
+            put("method", "get_song_detail_yqq")
+            put("param", JSONObject().apply {
+                put("song_mid", songmid)
+                put("song_type", 0)
+            })
+        })).optJSONObject("songinfo")?.takeIf { it.optInt("code", 0) == 0 }
+            ?.optJSONObject("data")?.optJSONObject("track_info")
+
+    internal fun confirmsPublicPlayback(songmid: String): Boolean {
+        val info = primaryTrack(songmid) ?: return false
+        val pay = info.optJSONObject("pay") ?: return false
+        return info.optInt("isvip", 0) == 0 && pay.optInt("pay_play", pay.optInt("payplay", -1)) == 0
+    }
+
     private fun fetchTrackInfo(songmid: String): QqTrackFileInfo? {
-        val primary = runCatching {
-            musicu(mapOf("songinfo" to JSONObject().apply {
-                put("module", "music.pf_song_detail_svr")
-                put("method", "get_song_detail_yqq")
-                put("param", JSONObject().apply {
-                    put("song_mid", songmid)
-                    put("song_type", 0)
-                })
-            })).optJSONObject("songinfo")?.optJSONObject("data")?.optJSONObject("track_info")
-        }
+        val primary = runCatching { primaryTrack(songmid) }
         val primaryTrack = primary.getOrNull()
         if (primaryTrack != null) {
             rememberTrackInfo(songmid, primaryTrack)
@@ -251,10 +259,16 @@ internal class OfficialQqClient(
         }.filter { it.id > 0 }
     }
 
-    fun playlistSongs(id: Long, parseSongs: (JSONArray) -> List<Song>): CloudPage<Song> {
+    fun playlistSongs(
+        id: Long,
+        parseSongs: (JSONArray) -> List<Song>,
+        offset: Int = 0,
+        limit: Int = 100,
+    ): CloudPage<Song> {
+        require(id > 0 && offset >= 0 && limit in 1..100)
         val effUin = effectiveUin().toLongOrNull() ?: 0L
-        val musicuResp = runCatching {
-            musicu(mapOf("req_0" to JSONObject().apply {
+        val result = runCatching {
+            val block = musicu(mapOf("req_0" to JSONObject().apply {
                 put("module", "music.srfDissInfo.aiDissInfo")
                 put("method", "uniform_get_Dissinfo")
                 put("param", JSONObject().apply {
@@ -262,18 +276,26 @@ internal class OfficialQqClient(
                     put("login_uin", effUin)
                     put("tag", 1)
                     put("userinfo", 1)
-                    put("song_begin", 0)
-                    put("song_num", 100)
+                    put("song_begin", offset)
+                    put("song_num", limit)
                 })
-            })).optJSONObject("req_0")?.optJSONObject("data")?.optJSONArray("songlist")
-        }.getOrNull()
-        val array = musicuResp?.takeIf { it.length() > 0 } ?: run {
-            val url = "$cOrigin/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&new_format=1&disstid=$id&g_tk=${gtk()}&format=json&inCharset=utf8&outCharset=utf-8&platform=yqq.json&needNewCode=0"
-            val json = getJson(url)
-            json.optJSONArray("cdlist")?.optJSONObject(0)?.optJSONArray("songlist") ?: JSONArray()
+            })).optJSONObject("req_0") ?: throw IOException("PLAYLIST_RESPONSE_MISSING")
+            val code = block.optInt("code", 0)
+            if (code != 0) throw CloudApiException(code, "QQ API $code")
+            val data = block.optJSONObject("data") ?: throw IOException("PLAYLIST_RESPONSE_MISSING")
+            val rows = data.optJSONArray("songlist") ?: throw IOException("PLAYLIST_TRACKS_MISSING")
+            val total = data.optJSONObject("dirinfo")?.optInt("songnum", -1)?.takeIf { it >= 0 }
+                ?: data.optInt("songnum", data.optInt("total", -1)).takeIf { it >= 0 }
+            val next = offset + rows.length()
+            CloudPage(parseSongs(rows).distinctBy(Song::key), next,
+                rows.length() > 0 && if (total == null) rows.length() >= limit else next < total, total)
         }
-        val songs = parseSongs(array).distinctBy { it.key }
-        return CloudPage(songs, songs.size, false, songs.size)
+        if (result.isSuccess) return result.getOrThrow()
+        val url = "$cOrigin/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&new_format=1&disstid=$id&g_tk=${gtk()}&format=json&inCharset=utf8&outCharset=utf-8&platform=yqq.json&needNewCode=0"
+        val json = getJson(url)
+        val data = json.optJSONArray("cdlist")?.optJSONObject(0) ?: throw IOException("PLAYLIST_RESPONSE_MISSING")
+        val rows = data.optJSONArray("songlist") ?: throw IOException("PLAYLIST_TRACKS_MISSING")
+        return qqPlaylistSlice(rows, data.optInt("songnum", -1), offset, limit, parseSongs)
     }
 
     fun search(query: String, offset: Int, pageSize: Int, parseSongs: (JSONArray) -> List<Song>): CloudPage<Song> {
@@ -456,11 +478,14 @@ internal class OfficialQqClient(
             albumMidOrId.toLongOrNull()?.let { put("v_albumId", JSONArray().put(it)) }
                 ?: put("v_albumMid", JSONArray().put(albumMidOrId))
         }
-        musicu(mapOf("fav" to JSONObject().apply {
+        val result = musicu(mapOf("fav" to JSONObject().apply {
             put("module", "music.musicasset.AlbumFavWriteServer")
             put("method", method)
             put("param", param)
-        }))
+        })).optJSONObject("fav") ?: throw IOException("QQ_ALBUM_WRITE_RESULT_MISSING")
+        if (!result.has("code")) throw IOException("QQ_ALBUM_WRITE_RESULT_MISSING")
+        val code = result.getInt("code")
+        if (code != 0) throw CloudApiException(code, "QQ API $code")
     }
 
     private fun String.https() = if (startsWith("http://")) "https://" + removePrefix("http://") else this

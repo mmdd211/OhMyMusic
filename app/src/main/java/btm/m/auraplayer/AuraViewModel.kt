@@ -22,9 +22,12 @@ import androidx.compose.runtime.*
 import btm.m.auraplayer.data.*
 import btm.m.auraplayer.library.FavoriteTarget
 import btm.m.auraplayer.library.LibraryTrack
+import btm.m.auraplayer.library.PlaylistCopyPreview
+import btm.m.auraplayer.library.collectOfficialPlaylist
 import btm.m.auraplayer.library.libraryKey
 import btm.m.auraplayer.library.safeTrackRef
 import btm.m.auraplayer.playback.PlaybackService
+import btm.m.auraplayer.playback.revisedPlaybackSource
 import btm.m.auraplayer.ui.tr
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -206,6 +209,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     var cloudLikesReady by mutableStateOf(false); private set
     private var likesJob: Job? = null
     private val liking = mutableSetOf<Long>()
+    private val playlistWrites = mutableSetOf<Long>()
     var followedArtistStates by mutableStateOf<Map<Long, Boolean>>(emptyMap()); private set
     private val followingArtists = mutableSetOf<Long>()
     var subscribedAlbums by mutableStateOf<List<CatalogAlbum>>(emptyList()); private set
@@ -459,7 +463,14 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             knownSongs[mediaItem?.mediaId]?.let(history::record)
         }
         override fun onPlayerError(e: PlaybackException) {
-            error = tr("playback_error", "播放失败，请检查文件、网络或歌曲播放权限")
+            val failedItem = controller?.currentMediaItem?.mediaId
+            viewModelScope.launch {
+                delay(500)
+                val active = controller
+                if (active?.playerError != null && active.currentMediaItem?.mediaId == failedItem) {
+                    error = tr("playback_error", "播放失败，请检查文件、网络或歌曲播放权限")
+                }
+            }
         }
     }
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -818,6 +829,9 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 song.qqTrackId?.let { appendQueryParameter("lxQqSongId", it.toString()) }
                 if (song.qqMediaMid.isNotBlank()) appendQueryParameter("lxMediaMid", song.qqMediaMid)
                 if (song.qqAlbumMid.isNotBlank()) appendQueryParameter("lxAlbumMid", song.qqAlbumMid)
+                if (song.qqArtistMid.isNotBlank()) appendQueryParameter("ohmyArtistMid", song.qqArtistMid)
+                if (song.isrc.isNotBlank()) appendQueryParameter("ohmyIsrc", song.isrc)
+                if (song.recordingVersion.isNotBlank()) appendQueryParameter("ohmyVersion", song.recordingVersion)
                 if (manualQuality) appendQueryParameter("manual", "1")
             }.build().toString()
         } else song.uri
@@ -831,6 +845,12 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             .setDurationMs(song.duration).setArtworkUri(song.artwork.takeIf { it.isNotBlank() }?.let(android.net.Uri::parse)).build()).build()
     }
 
+    internal fun hasLxPlaybackAccount(platform: btm.m.auraplayer.catalog.MusicPlatform): Boolean = when (platform) {
+        btm.m.auraplayer.catalog.MusicPlatform.NETEASE -> app.cookie.isNotBlank()
+        btm.m.auraplayer.catalog.MusicPlatform.QQ -> app.qqCookie.isNotBlank()
+        else -> false
+    }
+
     internal fun selectLxPlaybackSource(song: Song, sourceId: String?) {
         if (!cloudEnabled || !song.cloud) return
         val ref = song.trackRef() ?: return
@@ -839,24 +859,19 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         if (player.currentMediaItem?.mediaId != song.key) return
         val item = player.currentMediaItem ?: return
         val uri = item.localConfiguration?.uri ?: return
-        val next = uri.buildUpon().clearQuery().apply {
-            for (name in uri.queryParameterNames) {
-                if (name != "sourceRevision") uri.getQueryParameters(name).forEach { appendQueryParameter(name, it) }
-            }
-            appendQueryParameter("sourceRevision", android.os.SystemClock.elapsedRealtime().toString())
-        }
+        val next = uri.revisedPlaybackSource()
         val index = player.currentMediaItemIndex
         val position = player.currentPosition.coerceAtLeast(0L)
         val resume = player.playWhenReady
-        player.replaceMediaItem(index, item.buildUpon().setUri(next.build()).build())
+        player.replaceMediaItem(index, item.buildUpon().setUri(next).build())
         player.seekTo(index, position)
         player.prepare()
         player.playWhenReady = resume
     }
 
     private fun playingStreamInfo(song: Song): btm.m.auraplayer.playback.StreamInfo? {
-        if (song.cloud && song.trackRef()?.let { app.lxSources.activeRoutes.value[it]?.sourceName } != null) return null
-        return btm.m.auraplayer.playback.PlaybackStreams.forSong(song)
+        val route = song.trackRef()?.let { app.lxSources.activeRoutes.value[it] }
+        return if (route == null) btm.m.auraplayer.playback.PlaybackStreams.forSong(song) else route.info
     }
 
     /** Retro home suggestions queue immediately after the current song. */
@@ -909,7 +924,13 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             uri = cleanUri,
             artwork = md.artworkUri?.toString().orEmpty(), cloud = cloud,
             artists = decodeSongArtists(md.extras?.getString("artists")),
-            provider = if (isQq) PROVIDER_QQ else "")
+            provider = if (isQq) PROVIDER_QQ else "",
+            qqTrackId = itemUri?.takeIf { isQq }?.getQueryParameter("lxQqSongId")?.toLongOrNull(),
+            qqMediaMid = itemUri?.takeIf { isQq }?.getQueryParameter("lxMediaMid").orEmpty(),
+            qqAlbumMid = itemUri?.takeIf { isQq }?.getQueryParameter("lxAlbumMid").orEmpty(),
+            qqArtistMid = itemUri?.takeIf { isQq }?.getQueryParameter("ohmyArtistMid").orEmpty(),
+            isrc = itemUri?.takeIf { cloud }?.getQueryParameter("ohmyIsrc").orEmpty(),
+            recordingVersion = itemUri?.takeIf { cloud }?.getQueryParameter("ohmyVersion").orEmpty())
     }
     private fun loadLyrics(song: Song?) {
         if (lyricKey == song?.key) return
@@ -1490,7 +1511,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                     "rank" -> app.api.listeningRank(content.playlist.id, rankType).let { CloudPage(it, it.size, false, it.size) }
                     "radio" -> app.api.radioPrograms(content.playlist.id, content.offset)
                     "style_chart" -> app.api.styleChartSongs(content.playlist.id, content.offset, refresh = refresh)
-                    else -> if (content.playlist.provider == PROVIDER_QQ) app.qq.playlistSongs(content.playlist.id, refresh = refresh)
+                    else -> if (content.playlist.provider == PROVIDER_QQ) app.qq.playlistSongs(content.playlist.id, refresh = refresh, offset = content.offset)
                         else app.api.playlistSongs(content.playlist.id, content.offset, refresh = refresh)
                 }
                 ensureActive()
@@ -1734,85 +1755,97 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+    internal fun canCopyOfficialPlaylist(content: CloudPlaylistContent?): Boolean {
+        val list = content?.playlist ?: return false
+        if (!cloudEnabled || content.source != "playlist") return false
+        return if (list.provider == PROVIDER_QQ) qqAccount != null else account != null
+    }
+
+    internal suspend fun previewOfficialPlaylist(playlist: CloudPlaylist): PlaylistCopyPreview {
+        val isQq = playlist.provider == PROVIDER_QQ
+        val user = if (isQq) qqAccount else account
+        check(cloudEnabled && user != null) { "Official account required" }
+        val generation = if (isQq) qqGeneration else cloudGeneration
+        fun checkAccount() {
+            val active = if (isQq) qqAccount else account
+            val currentGeneration = if (isQq) qqGeneration else cloudGeneration
+            check(cloudEnabled && currentGeneration == generation && user.userId == active?.userId) {
+                "Official account changed"
+            }
+        }
+        val preview = collectOfficialPlaylist(playlist) { offset ->
+            checkAccount()
+            val page = if (isQq) app.qq.playlistSongs(playlist.id, refresh = offset == 0, offset = offset)
+                else app.api.playlistSongs(playlist.id, offset, limit = 100, refresh = offset == 0)
+            checkAccount()
+            page
+        }
+        checkAccount()
+        return preview
+    }
+
     fun addSongToCloudPlaylist(playlist: CloudPlaylist, song: Song, complete: (Boolean) -> Unit = {}) {
         addSongsToCloudPlaylist(playlist, listOf(song), complete)
     }
 
     fun addSongsToCloudPlaylist(playlist: CloudPlaylist, tracks: List<Song>, complete: (Boolean) -> Unit = {}) {
-        val user = account ?: run { complete(false); return }
-        val neteaseSongs = tracks.filter { it.netease && it.id > 0L }.distinctBy { it.key }
-        val songIds = neteaseSongs.map { it.id }.distinct()
-        if (songIds.isEmpty() || playlist.creatorId != user.userId || playlist.specialType == 5) {
+        val user = account
+        val eligible = tracks.filter { it.netease && it.id > 0 }.distinctBy(Song::id)
+        if (!cloudEnabled || user == null || playlist.provider == PROVIDER_QQ || playlist.creatorId != user.userId ||
+            playlist.specialType == 5 || eligible.isEmpty() || !playlistWrites.add(playlist.id)
+        ) {
             complete(false)
             return
         }
         val generation = cloudGeneration
         viewModelScope.launch {
             try {
-                app.api.addSongsToPlaylist(playlist.id, songIds)
-                if (generation != cloudGeneration) { complete(false); return@launch }
-                cloudContents.remove(contentKey(playlist))
-                collectionDestinations.values.mapNotNull { it.cloud }
-                    .filter { it.source == "playlist" && it.playlist.id == playlist.id }
-                    .distinct()
-                    .forEach { content ->
-                        val existingKeys = content.songs.mapTo(hashSetOf()) { it.key }
-                        val appended = neteaseSongs.filterNot { it.key in existingKeys }
-                        if (appended.isNotEmpty()) {
-                            content.songs = appended + content.songs
-                            content.total += appended.size
-                        }
-                    }
-                cloudPlaylists = cloudPlaylists.map { entry ->
-                    if (entry.id == playlist.id) entry.copy(count = entry.count + songIds.size) else entry
-                }
-                complete(true)
+                val ids = eligible.map(Song::id)
+                app.api.addSongsToPlaylist(playlist.id, ids)
+                checkCloudMutation(generation, user.userId)
+                val actual = app.api.playlistTrackIds(playlist.id, requireComplete = true)
+                checkCloudMutation(generation, user.userId)
+                applyOfficialPlaylist(playlist, actual, eligible)
+                complete(actual.containsAll(ids))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 complete(false)
-            }
+            } finally { playlistWrites.remove(playlist.id) }
         }
     }
 
     fun removeSongsFromCloudPlaylist(playlist: CloudPlaylist, tracks: List<Song>, complete: (Boolean) -> Unit = {}) {
-        val user = account ?: run { complete(false); return }
+        val user = account
         val ownerId = playlist.creatorId.takeIf { it > 0L }
-            ?: cloudPlaylists.firstOrNull { it.id == playlist.id }?.creatorId
-            ?: 0L
-        val songIds = tracks.filter { it.netease && it.id > 0L }.map { it.id }.distinct()
-        if (songIds.isEmpty() || ownerId != user.userId || playlist.provider == PROVIDER_QQ) {
+            ?: cloudPlaylists.firstOrNull { it.id == playlist.id }?.creatorId ?: 0L
+        val ids = tracks.filter { it.netease && it.id > 0 }.mapTo(hashSetOf(), Song::id)
+        if (!cloudEnabled || user == null || ownerId != user.userId || playlist.provider == PROVIDER_QQ ||
+            ids.isEmpty() || !playlistWrites.add(playlist.id)
+        ) {
             complete(false)
             return
         }
-        val idSet = songIds.toHashSet()
         val generation = cloudGeneration
         viewModelScope.launch {
             try {
-                app.api.removeSongsFromPlaylist(playlist.id, songIds)
-                if (generation != cloudGeneration) { complete(false); return@launch }
-                cloudContents.remove(contentKey(playlist))
-                collectionDestinations.values.mapNotNull { it.cloud }
-                    .filter { it.source == "playlist" && it.playlist.id == playlist.id }
-                    .distinct()
-                    .forEach { content ->
-                        val before = content.songs.size
-                        content.songs = content.songs.filterNot { it.id in idSet }
-                        val removedCount = (before - content.songs.size).coerceAtLeast(songIds.size)
-                        content.total = (content.total - removedCount).coerceAtLeast(content.songs.size)
-                    }
-                cloudPlaylists = cloudPlaylists.map { entry ->
-                    if (entry.id == playlist.id) entry.copy(count = (entry.count - songIds.size).coerceAtLeast(0)) else entry
-                }
+                app.api.removeSongsFromPlaylist(playlist.id, ids.toList())
+                checkCloudMutation(generation, user.userId)
+                val actual = app.api.playlistTrackIds(playlist.id, requireComplete = true)
+                checkCloudMutation(generation, user.userId)
+                applyOfficialPlaylist(playlist, actual)
                 if (playlist.specialType == 5) {
-                    cloudLikedIds = cloudLikedIds - idSet
+                    val likes = app.api.likedSongIds(user.userId, refresh = true)
+                    checkCloudMutation(generation, user.userId)
+                    cloudLikedIds = likes
+                    cloudLikesReady = true
                 }
-                complete(true)
+                complete(actual.none { it in ids })
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 complete(false)
-            }
+            } finally { playlistWrites.remove(playlist.id) }
         }
     }
 
@@ -1827,43 +1860,54 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
 
     fun reorderCloudPlaylist(content: CloudPlaylistContent, orderedSongs: List<Song>) {
         val user = account ?: return
-        if (content.source != "playlist" || content.playlist.provider == PROVIDER_QQ) return
-        val ownerId = content.playlist.creatorId.takeIf { it > 0L }
-            ?: cloudPlaylists.firstOrNull { it.id == content.playlist.id }?.creatorId
-            ?: 0L
-        if (ownerId != user.userId) return
-        val uniqueOrdered = orderedSongs.distinctBy { it.key }
-        val previousSongs = content.songs
-        content.songs = uniqueOrdered
-        cloudContents[contentKey(content.playlist)]?.let { cached ->
-            if (cached !== content) cached.songs = uniqueOrdered
-        }
+        val playlist = content.playlist
+        if (!cloudEnabled || !isOwnedNeteasePlaylist(content) || !playlistWrites.add(playlist.id)) return
+        val selected = orderedSongs.map(Song::id).filter { it > 0L }.distinct()
         val generation = cloudGeneration
         viewModelScope.launch {
             try {
-                val orderedIds = uniqueOrdered.map { it.id }.filter { it > 0L }
-                val allIds = if (!content.hasMore) {
-                    orderedIds
-                } else {
-                    val fullIds = app.api.playlistTrackIds(content.playlist.id)
-                    if (fullIds.isEmpty()) orderedIds
-                    else {
-                        val orderedSet = orderedIds.toHashSet()
-                        orderedIds + fullIds.filterNot { it in orderedSet }
-                    }
-                }
-                app.api.updatePlaylistSongOrder(content.playlist.id, allIds)
-                if (generation != cloudGeneration) return@launch
-                cloudContents.remove(contentKey(content.playlist))
+                app.api.invalidatePlaylist(playlist.id)
+                val previous = app.api.playlistTrackIds(playlist.id, requireComplete = true)
+                checkCloudMutation(generation, user.userId)
+                val active = previous.toHashSet()
+                check(selected.all { it in active }) { "Playlist changed on the server" }
+                val selectedSet = selected.toHashSet()
+                val expected = selected + previous.filterNot { it in selectedSet }
+                if (expected != previous) app.api.updatePlaylistSongOrder(playlist.id, expected)
+                checkCloudMutation(generation, user.userId)
+                val confirmed = app.api.playlistTrackIds(playlist.id, requireComplete = true)
+                checkCloudMutation(generation, user.userId)
+                applyOfficialPlaylist(playlist, confirmed)
+                if (confirmed != expected) error = tr("official_order_unconfirmed", "服务器回读未确认歌单顺序")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (generation == cloudGeneration) {
-                    content.songs = previousSongs
-                    cloudFailure(e)
-                }
-            }
+                if (generation == cloudGeneration) cloudFailure(e)
+            } finally { playlistWrites.remove(playlist.id) }
         }
+    }
+
+    private fun checkCloudMutation(generation: Int, userId: Long) {
+        check(cloudEnabled && generation == cloudGeneration && account?.userId == userId) { "Official account changed" }
+    }
+
+    private fun applyOfficialPlaylist(playlist: CloudPlaylist, actualIds: List<Long>, newTracks: List<Song> = emptyList()) {
+        val contents = collectionDestinations.values.mapNotNull { it.cloud }
+            .filter { it.source == "playlist" && it.playlist.provider != PROVIDER_QQ && it.playlist.id == playlist.id }
+            .distinct()
+        cloudContents.remove(contentKey(playlist))
+        contents.forEach { content ->
+            content.job?.cancel()
+            val known = (content.songs + newTracks).associateBy(Song::id)
+            val prefix = actualIds.asSequence().takeWhile { it in known }.map(known::getValue).toList()
+            content.songs = prefix
+            content.total = actualIds.size
+            content.offset = prefix.size
+            content.hasMore = prefix.size < actualIds.size
+            content.loading = false
+            content.failed = false
+        }
+        cloudPlaylists = cloudPlaylists.map { if (it.id == playlist.id) it.copy(count = actualIds.size) else it }
     }
 
     fun addSongsToLocalPlaylist(playlistId: String, tracks: List<Song>) {
@@ -2075,10 +2119,17 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun isAlbumFavorite(collectionKey: String, albumId: Long, isQq: Boolean): Boolean {
         val rev = app.history.revision
-        subscribedAlbumStates[collectionKey]?.let { return it }
-        if (!isQq && albumId > 0L && subscribedAlbums.any { it.id == albumId }) return true
+        val qqUser = qqAccount
+        if (isQq && qqUser != null && cloudEnabled) {
+            return rev >= 0 && qqAlbumCacheKey(qqUser.userId, collectionKey) in app.history.favoriteAlbums()
+        }
+        if (collectionKey.startsWith("cloud:") && !isQq && account != null && cloudEnabled) {
+            return subscribedAlbumStates[collectionKey] ?: subscribedAlbums.any { it.id == albumId }
+        }
         return rev >= 0 && collectionKey in app.history.favoriteAlbums()
     }
+
+    private fun qqAlbumCacheKey(userId: Long, key: String) = "qq-account:$userId:$key"
     suspend fun refreshAlbumFavorite(collectionKey: String, albumId: Long, isQq: Boolean): Boolean? {
         if (isQq || albumId <= 0L || !cloudEnabled) return null
         val user = account ?: return null
@@ -2087,7 +2138,6 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             val subscribed = app.api.albumSubscribed(albumId)
             if (generation == cloudGeneration && account?.userId == user.userId) {
                 subscribedAlbumStates = subscribedAlbumStates + (collectionKey to subscribed)
-                app.history.setFavoriteAlbum(collectionKey, subscribed)
                 subscribed
             } else {
                 null
@@ -2107,22 +2157,24 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val key = collection.key
         val target = !isAlbumFavorite(key, albumId, isQq)
-        if (!isQq && albumId > 0L && account != null && cloudEnabled) {
+        if (!isQq && key.startsWith("cloud:") && albumId > 0L && account != null && cloudEnabled) {
             if (!subscribingAlbums.add(key)) return
             val generation = cloudGeneration
             val user = account
             viewModelScope.launch {
                 try {
                     app.api.subscribeAlbum(albumId, target)
-                    if (generation == cloudGeneration && account?.userId == user?.userId) {
-                        subscribedAlbumStates = subscribedAlbumStates + (key to target)
-                        app.history.setFavoriteAlbum(key, target)
-                        subscribedAlbums = if (target) {
+                    checkCloudMutation(generation, checkNotNull(user).userId)
+                    val actual = app.api.albumSubscribed(albumId, refresh = true)
+                    if (generation == cloudGeneration && account?.userId == user.userId) {
+                        subscribedAlbumStates = subscribedAlbumStates + (key to actual)
+                        subscribedAlbums = if (actual) {
                             (listOf(CatalogAlbum(albumId, collection.title, collection.artwork, artistId = tracks.firstOrNull()?.artistId ?: 0L, artist = tracks.firstOrNull()?.artist.orEmpty())) + subscribedAlbums).distinctBy { it.id }
                         } else {
                             subscribedAlbums.filterNot { it.id == albumId }
                         }
-                        onResult(true)
+                        if (actual != target) error = tr("official_album_unconfirmed", "服务器回读未确认专辑收藏状态")
+                        onResult(actual == target)
                     } else onResult(false)
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { if (generation == cloudGeneration) cloudFailure(e); onResult(false) }
@@ -2130,26 +2182,32 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             }
             return
         }
-        if (isQq && qqAccount != null && cloudEnabled) {
-            val midOrId = key.removePrefix("qqalbum:").takeIf { it.isNotBlank() && it != key }
+        val qqUser = qqAccount
+        if (isQq && qqUser != null && cloudEnabled) {
+            val midOrId = tracks.firstOrNull { it.qqAlbumMid.isNotBlank() }?.qqAlbumMid
+                ?: key.removePrefix("qqalbum:").takeIf { it.isNotBlank() && it != key }
                 ?: albumId.takeIf { it > 0L }?.toString()
             if (midOrId != null) {
-                if (!subscribingAlbums.add(key)) return
+                val cacheKey = qqAlbumCacheKey(qqUser.userId, key)
+                if (!subscribingAlbums.add(cacheKey)) return
+                val generation = qqGeneration
                 viewModelScope.launch {
                     try {
                         app.qq.subscribeAlbum(midOrId, target)
-                        subscribedAlbumStates = subscribedAlbumStates + (key to target)
-                        app.history.setFavoriteAlbum(key, target)
+                        if (generation != qqGeneration || qqAccount?.userId != qqUser.userId || !cloudEnabled) {
+                            onResult(false)
+                            return@launch
+                        }
+                        app.history.setFavoriteAlbum(cacheKey, target)
                         onResult(true)
                     } catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { cloudFailure(e); onResult(false) }
-                    finally { subscribingAlbums.remove(key) }
+                    catch (e: Exception) { if (generation == qqGeneration) cloudFailure(e); onResult(false) }
+                    finally { subscribingAlbums.remove(cacheKey) }
                 }
                 return
             }
         }
         app.history.setFavoriteAlbum(key, target)
-        subscribedAlbumStates = subscribedAlbumStates + (key to target)
         onResult(true)
     }
     fun loadMoreArtistAlbums(content: CloudPlaylistContent) {
@@ -2304,6 +2362,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         followedArtistStates = emptyMap(); followingArtists.clear()
         cloudHomeItems = emptyList(); cloudDiscoverAlbums = emptyList(); cloudHomeCharts = NeteaseChartCatalog.defaultHomeItems(); cloudChartsByGroup = NeteaseChartCatalog.defaultGroupedItems(); cloudRecommendedPlaylists = emptyList(); cloudFollowedAlbums = emptyList(); cloudRecentSongs = emptyList(); cloudRankPreviewSongs = emptyList(); cloudDailySongs = emptyList(); cloudPublicBanners = emptyList(); cloudHomeFailed = false
         roamingPreviewSong = null; roamingBatch = emptyList(); roamingRefreshJob?.cancel(); roamingLoadMoreJob?.cancel()
+        subscribedAlbumStates = emptyMap()
         subscribedAlbums = emptyList(); subscribedAlbumOffset = 0; subscribedAlbumsLoading = false
         subscribedAlbumsHasMore = false; subscribedAlbumsFailed = false
         collectionDestinations.values.forEach {

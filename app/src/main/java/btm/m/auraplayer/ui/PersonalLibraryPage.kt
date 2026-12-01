@@ -27,6 +27,7 @@ import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.catalog.MusicPlatform
 import btm.m.auraplayer.library.LibraryBackup
 import btm.m.auraplayer.library.LibraryBookmark
+import btm.m.auraplayer.library.LibraryImportPreview
 import btm.m.auraplayer.library.LibraryTrack
 import btm.m.auraplayer.library.PersonalLibrarySnapshot
 import btm.m.auraplayer.library.PersonalPlaylist
@@ -70,7 +71,7 @@ internal fun PersonalLibraryPage(model: AuraViewModel, padding: PaddingValues, o
     var name by rememberSaveable { mutableStateOf("") }
     var automatic by remember { mutableStateOf(backup.automatic) }
     var hasLocal by remember { mutableStateOf(backup.hasLocalBackup) }
-    var preview by remember { mutableStateOf<PersonalLibrarySnapshot?>(null) }
+    var preview by remember { mutableStateOf<LibraryImportPreview?>(null) }
 
     fun perform(block: suspend () -> String) {
         if (busy) return
@@ -134,7 +135,7 @@ internal fun PersonalLibraryPage(model: AuraViewModel, padding: PaddingValues, o
                     }
                 }
                 Preference(tr("library_local_restore", "恢复本机备份"), enabled = hasLocal && !busy) {
-                    perform { preview = backup.readLocal(); "" }
+                    perform { preview = LibraryImportPreview(backup.readLocal()); "" }
                 }
                 Preference(tr("library_export", "导出备份文件"), enabled = !busy) { export.launch("OhMyMusic-library.json") }
                 Preference(tr("library_import", "从文件导入"), enabled = !busy) { import.launch(arrayOf("*/*")) }
@@ -160,15 +161,18 @@ internal fun PersonalLibraryPage(model: AuraViewModel, padding: PaddingValues, o
     LibraryConfirmDialog(
         pending != null, tr("library_import_preview", "预览备份"),
         pending?.let {
-            tr("library_import_summary", "%d 首收藏、%d 个歌单、%d 条播放记录、%d 个目录收藏").format(
-                it.favorites.size, it.playlists.size, it.history.size, it.bookmarks.size,
+            val data = it.snapshot
+            val counts = tr("library_import_summary", "%d 首收藏、%d 个歌单、%d 条播放记录、%d 个目录收藏").format(
+                data.favorites.size, data.playlists.size, data.history.size, data.bookmarks.size,
             )
+            if (it.skipped == 0 && it.metadataOnly == 0) counts else counts + "\n" +
+                tr("library_import_lx_omitted", "跳过 %d 个无效项目，%d 首仅保留曲目资料").format(it.skipped, it.metadataOnly)
         },
         { preview = null },
     ) {
         preview = null
         if (pending != null) perform {
-            library.merge(pending)
+            library.merge(pending.snapshot)
             tr("library_import_done", "已合并到独立曲库")
         }
     }
@@ -211,7 +215,8 @@ internal fun PersonalCollectionPage(
     val lookup = remember(localSongs) { localSongs.associateBy { it.uri.substringBefore('?').substringBefore('#') } }
     val playable = remember(shown, lookup, model.cloudEnabled) { shown.mapNotNull { track ->
         if (!model.cloudEnabled && track.ref.platform != MusicPlatform.LOCAL) return@mapNotNull null
-        val song = if (track.ref.platform == MusicPlatform.LOCAL) lookup[track.ref.id] ?: track.song() else track.song()
+        val song = if (track.ref.platform == MusicPlatform.LOCAL) lookup[track.ref.id]?.takeIf(track::sameLocalMedia)
+            else track.song()
         song?.let { track.key to model.standaloneSong(it) }
     } }
     val byKey = remember(playable) { playable.toMap() }
