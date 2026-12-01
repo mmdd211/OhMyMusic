@@ -21,9 +21,9 @@
 | Windows JDK | 已执行 `java -version`，JDK 23 可运行 |
 | 本地上游 Debug 构建 | 已通过，在固定提交的单独工作树运行 :app:assembleDebug |
 | OhMyMusic Debug 包初次检查 | 已打包并核对 V2 签名，包名 btm.m.ohmymusic，最低 API 33，仅 ARM64 |
-| Android 13+ ARM64 真机 | 待检测设备和授权资源 |
+| Android 13+ ARM64 真机 | 小米 11 已接入，阶段结果见下方真机验收记录 |
 
-## 待验收
+## 验收范围
 
 - **LX 兼容与安全**。文件和远程导入、启停、排序、诊断、失败更新保留、两版 API 覆盖、超时、内存和地址验证、进程异常隔离。用自编可授权脚本和合成音频验证，按 API 列出通过及未验证能力。
 - **播放与账号权益**。自动及手动换源、三档权益、音质严格与自动降级、蜂窝限制、试播和 DRM、实际来源、队列与进度、旧请求取消。使用授权账号和服务核验真实场景。
@@ -160,3 +160,29 @@ Android 端缓存保留原有流式 `JsonReader` 和磁盘格式。网易云测�
 - 全量 74 个测试类共 369 项全部通过，无失败、错误或跳过。JUnit XML 见 `app/build/test-results/testDebugUnitTest`，HTML 见 `app/build/reports/tests/testDebugUnitTest/index.html`。
 - 维护分支的 `app/build/outputs/apk/debug/app-debug.apk` 通过 APK Signature Scheme v2 与 16 KiB 对齐核验。包名 `btm.m.ohmymusic`，最低 API 33，仅 `arm64-v8a`。SHA-256 为 C3A7E18BB7BF2F2991902069E4FBA7D5C263251A1F4F8B948DB4B78ADFF8858F。
 - `adb devices -l` 未列出设备。Android 流式读键、真实 QQ 接口和页面、洛雪隔离进程与实流播放等待真机验收。
+
+## 小米 11 真机验收 2026-12-01
+
+设备为小米 11（M2011K2C），Android 17（API 37），`arm64-v8a`。样本是维护分支 `3a8d718` 的 Debug APK，版本号 1010040。安装后在设备上计算的 APK SHA-256 与构建记录一致。
+
+| 项目 | 结果与证据 |
+| --- | --- |
+| 安装与同装 | `adb -d install -r` 成功，`am start -W` 冷启动到首次使用流程。使用本机留存的上游 Debug APK 验证 `btm.m.auraplayer` 和 `btm.m.ohmymusic` 同时安装，并各自解析出启动 Activity。 |
+| Android 元数据缓存 | 在 `app_process` 中从已安装的 APK 加载 `CloudMetadataCache`，使用默认构造函数与设备的流式 `JsonReader`。合成样本验证两页定向失效、其他账号与目录缓存保留、损坏条目跳过以及刷新后的写回读取。 |
+| 主机构建回归 | 本机重新执行 `:app:testDebugUnitTest :app:assembleDebug` 成功，Gradle 复用了已有输出。原始 JUnit XML 共 369 项通过。 |
+| LX 本地导入与诊断 | 原 APK 选择有效脚本后显示 `Illegal instanceName`。修正 UUID 实例名后的 APK 通过本地导入和可用性检测，正确显示网易云 128k 和 QQ flac。脚本在 `inited` 前断言移动端 binary 保持字节对象、ArrayBuffer 按偏移取值，并断言宿主拒绝未授权的回环 HTTPS 请求。 |
+| LX 错误处理 | 从音源详情选择会抛出异常的新版 JS，应用显示脚本错误并保留上一版名称、版本与平台。播放器仍处于前台。 |
+| 独立曲库与洛雪迁移 | 通过文件选择器导入 GZIP `playListPart_v2`，预览显示 1 个歌单。私有 JSON 备份验证网易云与 QQ 原始 ID、两首曲目的次序和重复项目去重。 |
+| 曲库备份与恢复 | 删除本次生成的测试歌单后，从私有备份预览并恢复，重新打开确认两首曲目及原顺序。经系统文件选择器导出的 JSON v1 保留测试收藏和歌单。开启每日备份后 WorkManager 周期任务注册，实际执行刷新私有备份，测试结束后恢复关闭。 |
+| 同版本覆盖安装 | 修正 APK 以相同签名及相同版本号执行 `adb -d install -r`。端侧 SHA-256 一致，私有备份保持字节一致，重开后歌单及两首原有曲目继续可见。 |
+| 本地播放与收藏 | 使用合成 30 秒 WAV。通过本地曲目菜单独立收藏，再从聚合首页的独立曲库确认同一首曲目可见。MediaSession 显示 `PLAYING`，返回系统桌面后位置从 0 增至约 3 秒，Android 媒体键可暂停。私有备份文件包含该收藏和播放历史。歌词页面可打开，歌词文本及同步样式待人工核对。 |
+| 音乐模式与匿名目录 | 观察到聚合、网易云、QQ 与本地入口，网易云和 QQ 匿名首页显示登录提示。匿名聚合搜索 `JayChou` 在网易云区返回真实曲目。QQ 指定搜索 `JayChou` 和 `Adele` 均显示空结果。同一手机以匿名请求复核 `Adele`，上游 HTTP 200、外层与子请求均返回 0，歌曲数组为空。QQ 实网返回曲目以及歌手专辑实网复验仍待继续。 |
+| 全局关闭云端 | 打开开关后返回本地首页，模式切换隐藏，独立曲库入口仍可用。随后恢复开关，模式切换重新显示。 |
+
+真机复现的 LX 故障来自 `bindIsolatedService` 对实例名的字符限制，修复保留随机 UUID 的十六进制字符。修复后实际重新编译运行 369 项单测，全部通过，无跳过。Debug APK 通过 v2 签名与 16 KiB 对齐核验。修正包 SHA-256 为 714B55114775E38FDDD4F8896CB8E03FFC99344A568AC75CE3AF14172018926B。 [Android 隔离服务实例名规范](https://android.googlesource.com/platform/frameworks/base/%2B/46de7bfccac1ad469c3f59d53e863fa3a2cbac65/core/java/android/content/Context.java)
+
+### 待补的真机验收
+
+- 使用授权测试账号在手机上完成两平台登录，核对账号首页、歌单分页读取和复制。官方数据写入、切换账号与退出后曲库保留按测试账号和可操作条目逐项验证。
+- 使用有合法授权的可播曲目及 LX 音源验收真实在线播放、音质、自动与手动换源。继续验证 HTTPS 导入、连接重定向、超时和资源限制。
+- 另验版本号递增的覆盖安装、数据库迁移、锁屏媒体控制、蓝牙输出、歌词文本与同步、主题及视觉效果。本次仅验证同版本覆盖后的数据保留。
