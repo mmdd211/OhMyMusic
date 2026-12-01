@@ -24,6 +24,7 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
     internal val lxSources by lazy {
         btm.m.auraplayer.sources.LxSources(this) { ::settings.isInitialized && !settings.value.cloudDisabled }
     }
+    internal val personalLibrary by lazy { btm.m.auraplayer.library.PersonalLibrary(this) }
     lateinit var nowPlaying: btm.m.auraplayer.playback.NowPlayingSettings; private set
     lateinit var rearScreen: btm.m.auraplayer.rear.RearScreenSettings; private set
     lateinit var llmTranslation: btm.m.auraplayer.lyrics.LlmTranslationSettings; private set

@@ -17,6 +17,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.data.*
+import btm.m.auraplayer.library.LibraryTrack
 import btm.m.auraplayer.ui.*
 import com.kyant.backdrop.Backdrop
 import top.yukonga.miuix.kmp.basic.*
@@ -41,6 +42,7 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
         LocalAuraExpressiveScheme.current?.toPlayerExpressiveColors()
     } else null
     var artists by remember(song.key) { mutableStateOf(song.creditedArtists()) }
+    var personalPicker by remember(song.key) { mutableStateOf(false) }
     var playlistOpen by remember(song.key) { mutableStateOf(false) }
     var playlistMounted by remember(song.key) { mutableStateOf(false) }
     var audioInfoOpen by remember(song.key) { mutableStateOf(false) }
@@ -52,8 +54,9 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
         }
     }
     LaunchedEffect(song.key) { artists = model.resolveSongArtists(song) }
-    val historyRevision = model.history.revision
     val favorite = model.isFavorite(song)
+    val personalFavorite = model.isPersonalFavorite(song)
+    val officialFavorite = model.isOfficialFavorite(song)
     val isOneUi = expressive == null && LocalAppUiStyle.current == AppUiStyle.ONE
     @Composable fun action(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, summary: String? = null,
                             enabled: Boolean = true, position: SheetItemPosition = SheetItemPosition.SINGLE, onClick: () -> Unit) {
@@ -128,8 +131,24 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
                 action(MiuixIcons.Regular.Layers, tr("play_next", "下一首播放"),
                     position = if (song.netease) SheetItemPosition.MIDDLE else SheetItemPosition.TOP) { model.enqueueNext(song); dismiss() }
                 action(MiuixIcons.Regular.Playlist, tr("add_to_queue", "添加到播放队列"), position = SheetItemPosition.MIDDLE) { model.enqueue(song); dismiss() }
-                action(MiuixIcons.Regular.AddFolder, tr("add_to_playlist", "收藏到歌单"),
-                    position = if (request.remove != null) SheetItemPosition.MIDDLE else SheetItemPosition.BOTTOM) { playlistMounted = true; playlistOpen = true }
+                action(MiuixIcons.Regular.AddFolder,
+                    if (personalFavorite) tr("library_remove_favorite", "取消独立收藏") else tr("library_add_favorite", "添加到独立收藏"),
+                    position = SheetItemPosition.MIDDLE) { model.togglePersonalFavorite(song) }
+                action(MiuixIcons.Regular.AddFolder, tr("library_add_playlist", "添加到独立歌单"),
+                    position = SheetItemPosition.MIDDLE) { personalPicker = true }
+                if (song.cloud && model.cloudEnabled) {
+                    action(MiuixIcons.Regular.AddFolder,
+                        if (officialFavorite) tr("library_remove_official", "取消官方收藏") else tr("library_add_official", "添加到官方收藏"),
+                        summary = if (song.isQq) tr("library_official_unavailable", "该平台的官方歌曲收藏不可用") else null,
+                        enabled = song.netease, position = SheetItemPosition.MIDDLE) { model.toggleOfficialFavorite(song) }
+                }
+                if (!song.cloud || model.cloudEnabled) action(MiuixIcons.Regular.AddFolder,
+                    if (song.cloud) tr("library_add_official_playlist", "添加到官方账号歌单") else tr("library_add_local_playlist", "添加到本地歌单"),
+                    summary = if (song.isQq) tr("library_official_playlist_unavailable", "该平台暂不支持写入官方歌单") else null,
+                    enabled = !song.isQq, position = if (request.remove != null) SheetItemPosition.MIDDLE else SheetItemPosition.BOTTOM) {
+                    playlistMounted = true
+                    playlistOpen = true
+                }
                 request.remove?.let { remove ->
                     action(MiuixIcons.Regular.Delete, tr("remove_from_playlist", "从歌单移除"), position = SheetItemPosition.BOTTOM) { remove(); dismiss() }
                 }
@@ -175,6 +194,7 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
             }
         }
     }
+    if (personalPicker) PersonalPlaylistPicker(model, listOfNotNull(LibraryTrack.from(song)), true) { personalPicker = false }
     if (playlistMounted) SongPlaylistPicker(model, song, playlistOpen, request.backdrop,
         dismiss = { playlistOpen = false }, onDismissFinished = { playlistMounted = false })
     if (!song.cloud) {

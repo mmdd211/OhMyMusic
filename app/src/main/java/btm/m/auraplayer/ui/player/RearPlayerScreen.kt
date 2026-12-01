@@ -437,8 +437,7 @@ fun RearPlayerScreen(
                         }
                     }
 
-                    val revision = model.history.revision
-                    val favorite = remember(revision, song.key) { model.isFavorite(song) }
+                    val favorite = model.isFavorite(song)
                     val favIcon = if (favorite) R.drawable.ic_player_favorite_on else R.drawable.ic_player_favorite
                     val favLabel = if (favorite) tr("unfavorite", "取消收藏") else tr("favorite", "收藏")
                     val lyricsIcon = if (rearLyricsMode) R.drawable.ic_player_lyrics_on else R.drawable.ic_player_lyrics

@@ -34,6 +34,7 @@ import btm.m.auraplayer.MainActivity
 import btm.m.auraplayer.R
 import btm.m.auraplayer.auramix.AuraMixManager
 import btm.m.auraplayer.data.LocalAudioArtwork
+import btm.m.auraplayer.library.LibraryTrack
 import btm.m.auraplayer.widget.WidgetActionReceiver
 import btm.m.auraplayer.widget.WidgetPlaybackSnapshot
 import btm.m.auraplayer.widget.WidgetPlaybackState
@@ -72,6 +73,7 @@ class PlaybackService : MediaSessionService() {
     private val state by lazy { getSharedPreferences("aura.playback.queue", MODE_PRIVATE) }
     private var auraMix: AuraMixManager? = null
     private var neteaseScrobble: NeteaseScrobbleTracker? = null
+    private var lastLibraryPlay: String? = null
     override fun onCreate() {
         super.onCreate()
         activeInstance = this
@@ -280,6 +282,28 @@ class PlaybackService : MediaSessionService() {
                         androidx.media3.common.Player.EVENT_IS_PLAYING_CHANGED,
                     )) {
                     scrobbleTracker.onPlaybackStateChanged(player)
+                }
+                if (events.containsAny(
+                        androidx.media3.common.Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        androidx.media3.common.Player.EVENT_IS_PLAYING_CHANGED,
+                    )) {
+                    val item = player.currentMediaItem
+                    if (item == null) lastLibraryPlay = null
+                    if (player.isPlaying && item != null) {
+                        val track = LibraryTrack.from(item)
+                        if (track != null && track.key != lastLibraryPlay) {
+                            lastLibraryPlay = track.key
+                            serviceScope.launch {
+                                try {
+                                    app.personalLibrary.rememberPlay(track)
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Exception) {
+                                    android.util.Log.e("OhMyMusicLibrary", "Failed to record playback", failure)
+                                }
+                            }
+                        }
+                    }
                 }
                 // Volume ramps must not serialize the entire queue on every animation frame.
                 if (events.containsAny(

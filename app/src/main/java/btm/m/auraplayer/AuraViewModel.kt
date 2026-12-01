@@ -20,6 +20,10 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.compose.runtime.*
 import btm.m.auraplayer.data.*
+import btm.m.auraplayer.library.FavoriteTarget
+import btm.m.auraplayer.library.LibraryTrack
+import btm.m.auraplayer.library.libraryKey
+import btm.m.auraplayer.library.safeTrackRef
 import btm.m.auraplayer.playback.PlaybackService
 import btm.m.auraplayer.ui.tr
 import kotlinx.coroutines.*
@@ -44,6 +48,10 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     val app = application as AuraApplication
     val settings get() = app.settings
     val history get() = app.history
+    internal val personalLibrary get() = app.personalLibrary
+    private var personalFavorites by mutableStateOf<Set<String>>(emptySet())
+    private var favoriteTarget by mutableStateOf(FavoriteTarget.PERSONAL)
+    private val personalWrites = mutableSetOf<String>()
     val songSort = SongSortSettings(application)
     val playlistSort = PlaylistSortSettings(application)
     var sortedSongs by mutableStateOf<List<Song>>(emptyList()); private set
@@ -473,6 +481,12 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 delay(100)
             }
         }
+        viewModelScope.launch {
+            personalLibrary.revision.collect { personalFavorites = personalLibrary.favoriteKeys() }
+        }
+        viewModelScope.launch {
+            personalLibrary.favoriteTarget.collect { favoriteTarget = it }
+        }
         refreshLibrary()
         restoreAccount()
         refreshDownloadedSongs()
@@ -586,6 +600,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 updateSortedSongs()
                 if (error == tr("scan_error", "读取音乐失败，请重新扫描")) error = null
                 knownSongs.putAll(merged.associateBy { it.key })
+                migrateLocalLibrary(merged)
                 onComplete?.invoke(merged.size)
             } catch (e: CancellationException) { throw e }
             catch (_: SecurityException) {
@@ -596,10 +611,21 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 songs = manual
                 updateSortedSongs()
                 knownSongs.putAll(manual.associateBy { it.key })
+                migrateLocalLibrary(manual)
                 onComplete?.invoke(manual.size)
             }
             catch (e: Exception) { android.util.Log.e("AuraMediaLibrary", "MediaStore scan failed", e); error = tr("scan_error", "读取音乐失败，请重新扫描") }
             finally { scanning = false }
+        }
+    }
+
+    private suspend fun migrateLocalLibrary(tracks: List<Song>) {
+        try {
+            personalLibrary.importLegacy(tracks, history.playlists())
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            android.util.Log.e("OhMyMusicLibrary", "Legacy library import failed", failure)
         }
     }
 
@@ -753,6 +779,13 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         player.prepare()
         player.play()
     }
+    internal fun standaloneSong(song: Song): Song {
+        if (!song.cloud) return song
+        val uri = android.net.Uri.parse(song.uri)
+        return if (uri.getQueryParameter("ohmyStandalone") == "1") song
+        else song.copy(uri = uri.buildUpon().appendQueryParameter("ohmyStandalone", "1").build().toString())
+    }
+
     private fun mediaItem(song: Song): MediaItem = mediaItem(song, 0L, false, null)
     private fun mediaItem(
         song: Song,
@@ -841,7 +874,9 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         val itemUri = item.localConfiguration?.uri
         val cleanUri = when {
             !cloud -> item.mediaId.removePrefix("local:")
-            itemUri != null && itemUri.scheme == "aura" -> itemUri.buildUpon().clearQuery().build().toString()
+            itemUri != null && itemUri.scheme == "aura" -> itemUri.buildUpon().clearQuery().apply {
+                if (itemUri.getQueryParameter("ohmyStandalone") == "1") appendQueryParameter("ohmyStandalone", "1")
+            }.build().toString()
             isQq -> "aura://qqmusic/${item.mediaId.removePrefix("cloud:qq:")}"
             else -> "aura://netease/${item.mediaId.removePrefix("cloud:")}"
         }
@@ -1543,10 +1578,49 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             else -> Unit
         }
     }
-    fun isFavorite(song: Song): Boolean = if (song.netease) song.id in cloudLikedIds else song.key in history.favorites()
+    internal fun isPersonalFavorite(song: Song): Boolean =
+        song.trackRef()?.let { safeTrackRef(it.platform, it.id)?.libraryKey() } in personalFavorites
+
+    fun isFavorite(song: Song): Boolean =
+        if (favoriteTarget == FavoriteTarget.OFFICIAL && song.cloud) isOfficialFavorite(song) else isPersonalFavorite(song)
+
+    internal fun isOfficialFavorite(song: Song): Boolean = song.netease && song.id in cloudLikedIds
+
     fun toggleFavorite(song: Song) {
-        if (!song.netease) { history.toggle(song); return }
-        val user = account ?: run { error = tr("login_required", "请先登录网易云音乐"); return }
+        when (favoriteTarget) {
+            FavoriteTarget.PERSONAL -> togglePersonalFavorite(song)
+            FavoriteTarget.OFFICIAL -> if (song.cloud) toggleOfficialFavorite(song) else togglePersonalFavorite(song)
+            FavoriteTarget.BOTH -> togglePersonalFavorite(song, syncOfficial = song.cloud)
+        }
+    }
+
+    internal fun togglePersonalFavorite(song: Song, syncOfficial: Boolean = false) {
+        val track = LibraryTrack.from(song) ?: run { error = tr("library_missing_identity", "无法识别这首歌曲的平台 ID"); return }
+        if (!personalWrites.add(track.key)) return
+        viewModelScope.launch {
+            try {
+                val favorite = personalLibrary.toggleFavorite(track)
+                personalFavorites = if (favorite) personalFavorites + track.key else personalFavorites - track.key
+                if (syncOfficial) toggleOfficialFavorite(song, favorite, personalSaved = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                error = tr("library_favorite_failed", "独立收藏更新失败")
+            } finally {
+                personalWrites.remove(track.key)
+            }
+        }
+    }
+
+    internal fun toggleOfficialFavorite(song: Song, target: Boolean? = null, personalSaved: Boolean = false) {
+        fun fail(reason: String) {
+            error = if (personalSaved) tr("library_partial_favorite", "独立收藏已更新，官方收藏未确认") + " · " + reason else reason
+        }
+        if (!cloudEnabled || !song.netease) {
+            fail(tr("library_official_unavailable", "该平台的官方歌曲收藏不可用"))
+            return
+        }
+        val user = account ?: run { fail(tr("login_required", "请先登录网易云音乐")); return }
         if (!liking.add(song.id)) return
         val generation = cloudGeneration
         viewModelScope.launch {
@@ -1555,10 +1629,18 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 if (generation != cloudGeneration || account?.userId != user.userId) return@launch
                 if (!cloudLikesReady) { cloudLikedIds = app.api.likedSongIds(user.userId); cloudLikesReady = true }
                 if (generation != cloudGeneration || account?.userId != user.userId) return@launch
-                val like = song.id !in cloudLikedIds
+                val prior = song.id in cloudLikedIds
+                val like = target ?: !prior
+                if (prior == like) return@launch
                 app.api.likeSong(song.id, like)
                 if (generation != cloudGeneration || account?.userId != user.userId) return@launch
-                cloudLikedIds = if (like) cloudLikedIds + song.id else cloudLikedIds - song.id
+                val confirmed = app.api.likedSongIds(user.userId)
+                if (generation != cloudGeneration || account?.userId != user.userId) return@launch
+                cloudLikedIds = confirmed
+                if ((song.id in confirmed) != like) {
+                    fail(tr("library_official_readback", "服务器回读未确认收藏状态"))
+                    return@launch
+                }
                 val liked = cloudPlaylists.firstOrNull { it.specialType == 5 && it.creatorId == user.userId }
                 if (liked != null) {
                     cloudPlaylists = cloudPlaylists.map { if (it.id == liked.id) it.copy(count = (it.count + if (like) 1 else -1).coerceAtLeast(0)) else it }
@@ -1570,7 +1652,12 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                     withContext(Dispatchers.IO) { app.api.invalidatePlaylist(liked.id) }
                 }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { if (generation == cloudGeneration) cloudFailure(e) }
+            catch (e: Exception) {
+                if (generation == cloudGeneration) {
+                    if (personalSaved) fail(tr("library_official_readback", "服务器回读未确认收藏状态"))
+                    else cloudFailure(e)
+                }
+            }
             finally { liking.remove(song.id) }
         }
     }

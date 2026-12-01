@@ -73,3 +73,10 @@
 在 PowerShell 7 中使用 JAVA_HOME=D:/KAFA/JDK-23、ANDROID_HOME=D:/KAFA/Tools/Android/Sdk 和 GRADLE_USER_HOME=D:/KAFA/Tools/Android/gradle-cache。已缓存时加 --offline。需要重新联网取依赖且遇到信任问题时，使用前文 Windows-ROOT 参数。
 
 Release 任务使用 :app:assembleRelease。签名可使用 releaseStoreFile、releaseStorePassword、releaseKeyAlias 和 releaseKeyPassword Gradle 属性，或者通过 KEYSTORE_FILE、KEYSTORE_PASSWORD、KEY_ALIAS、KEY_PASSWORD 环境变量注入。保持后续包名相同、签名一致及 versionCode 递增。签名不同的渠道通过独立曲库备份迁移。
+
+## 第二阶段 2026-12-01
+
+- 使用 Wrapper 运行 library、catalog、sources 定向单测及 assembleDebug，通过 10 项测试，其中 3 项验证版本化备份的跨平台 ID、顺序、去重、无法播放条目、敏感参数清理和拒绝未知版本。
+- 再运行全量 testDebugUnitTest 和 assembleDebug，354 项单测的 6 项失败与上游基线同名。assembleDebug 独立完成。
+- 第二阶段最终 Debug APK 的签名通过 apksigner，SHA-256 为 59F1823DAE4AC76059012C15B717E6D646835772FCC2F7DD150384028FF8182C。
+- 本地单测验证编解码及身份规则。Android SQLite 实际写入、旧数据升级与重启后保留、WorkManager 以及备份选择器尚待 Android 13+ ARM64 设备。

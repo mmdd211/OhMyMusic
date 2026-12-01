@@ -86,6 +86,13 @@ fun SettingsPage(model: AuraViewModel, padding: PaddingValues, open: (String) ->
                         Preference(tr("lx_sources", "自定义音源")) { open("lx_sources") }
                     }
                 }
+                Preference(tr("personal_library", "独立音乐库")) { open(PERSONAL_LIBRARY_ROUTE) }
+                val favoriteTarget by model.personalLibrary.favoriteTarget.collectAsState()
+                GlassDropdownPreference(tr("favorite_target", "默认收藏行为"),
+                    listOf(tr("favorite_personal_only", "仅收藏到独立音乐库"), tr("favorite_official_only", "仅收藏到官方账号"),
+                        tr("favorite_both", "同时收藏到独立曲库和官方账号")),
+                    favoriteTarget.ordinal, backdrop = LocalToolbarBackdrop.current,
+                ) { index -> model.personalLibrary.setFavoriteTarget(btm.m.auraplayer.library.FavoriteTarget.entries[index]) }
                 Preference(tr("local", "本地")) { open("local_settings") }
                 Preference(tr("artist_and_album", "艺术家与专辑")) { open("artist_album_settings") }
                 GlassDropdownPreference(tr("select_language", "选择语言"), listOf(tr("chinese", "简体中文"), tr("english", "English")),

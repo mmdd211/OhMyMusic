@@ -69,9 +69,10 @@ fun HomePage(
     val songs = model.songs
     val settings = model.settings.value
     val revision = model.history.revision
-    val library by produceState(HomeLibrary(), songs, revision) {
+    val favoriteTracks = songs.filter(model::isPersonalFavorite).mapTo(hashSetOf()) { it.key }
+    val library by produceState(HomeLibrary(), songs, revision, favoriteTracks) {
         value = withContext(Dispatchers.IO) {
-        val favorites = model.history.favorites()
+        val favorites = favoriteTracks
         val lastPlayed = songs.associate { it.key to model.history.recent(it) }
         val counts = songs.associate { it.key to model.history.count(it) }
         val month = Calendar.getInstance().apply {

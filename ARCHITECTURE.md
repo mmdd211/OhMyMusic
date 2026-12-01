@@ -31,3 +31,11 @@
 - LxSourceStore 用 AtomicFile 提交脚本及元数据索引。LxSandboxClient 通过 Binder Messenger 和只读 SharedMemory 将脚本传给 LxSandboxService。Service 在独立 UID 运行，每次初始化或请求使用独立 QuickJS 运行时。
 - SourceNetwork 负责 LX 请求和外部音频 URL，验证 URL、每次重定向、DNS 与实际路由地址。应用侧保留 Cookie 无关的 HTTP 客户端，官方授权 URL 及凭证留在原官方 API。
 - SourceRoutingDataSource 包装原 Media3 DataSource，用原平台完整可播结果约束自定义替代，或用其他平台自己的官方接口尝试同曲。替代流充分打开后，同一 DataSource 的后续读取保持该流，防止按旧字节位置混用多个媒体文件。歌词、曲目原始 ID、收藏和队列仍按原曲维护。
+
+## 第二阶段代码
+
+- PersonalLibrary 管理 app 私有 SQLite v1。独立曲目用 LX 平台代号与平台原生 ID 组成主键；favorites、history 和 members 引用 tracks，members 另外保留顺序。bookmarks 表存储非曲目目录项，migrations 表记录逐项迁移。
+- 旧的本机歌单与历史仍由 LibraryHistory 提供给既有页面。迁移在本地扫描到可确认的原 Song 后进行，迁移标记随目标写入提交。保留原偏好数据和未匹配曲目键，重复扫描可补充尚未识别的旧成员。
+- 歌曲菜单和播放器连接统一独立收藏；官方收藏来自活跃账号。网易云写入后重新读取喜欢列表，独立写入成功而官方回读失败时显示分项结果。QQ 尚无可复用的官方歌曲收藏或歌单写入。
+- 播放服务在 Media3 报告曲目开始播放时记录独立历史，同一曲目的音源切换不重复计数。个人曲库中的在线项目使用匿名目录的播放策略。
+- LibraryBackupCodec 的版本 1 备份含收藏、歌单、历史和目录书签。合并按平台和 ID 去重，保密字段及 URL 查询不入备份。LibraryBackup 复用 WorkManager，每日可写一份私有原子备份，并与前台手工备份互斥。

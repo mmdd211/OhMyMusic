@@ -510,8 +510,10 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                         null
                                     },
                                     actions = {
-                                        if (tab == 0) GlassToolbarIconButton(MiuixIcons.Regular.Settings, tr("settings", "设置")) { open("settings") }
-                                        else if (tab == 2) SongsToolbarMenu(model) {
+                                        if (tab == 0) {
+                                            GlassToolbarIconButton(MiuixIcons.Regular.Playlist, tr("personal_library", "独立音乐库")) { open(PERSONAL_LIBRARY_ROUTE) }
+                                            GlassToolbarIconButton(MiuixIcons.Regular.Settings, tr("settings", "设置")) { open("settings") }
+                                        } else if (tab == 2) SongsToolbarMenu(model) {
                                             localSelectionMode = true
                                             localSelectedKeys = emptySet()
                                         }
@@ -810,6 +812,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         route.startsWith("collection:") -> "collection"
         route.startsWith("spatial_cover_preview:") -> "spatial_cover_preview"
         route.startsWith("home_order:") -> "home_order"
+        route.startsWith("$PERSONAL_COLLECTION_ROUTE:") -> PERSONAL_COLLECTION_ROUTE
         route.substringBefore(':') in setOf("albumInfo", "artistInfo", "artistSongs", "artistAlbums", "artistSingles") -> route.substringBefore(':')
         else -> route
     }
@@ -862,6 +865,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         "settings" -> tr("settings", "设置")
         "cloud_settings" -> tr("cloud", "云端")
         "lx_sources" -> tr("lx_sources", "自定义音源")
+        PERSONAL_LIBRARY_ROUTE, PERSONAL_COLLECTION_ROUTE -> tr("personal_library", "独立音乐库")
         "local_settings" -> tr("local", "本地")
         "theme" -> tr("theme_color", "主题与颜色")
         "navigation_material" -> tr("nav_material_title", "底部导航栏材质参数调整")
@@ -1245,6 +1249,8 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
             "settings" -> SettingsPage(model, contentPadding, open)
             "cloud_settings" -> CloudSettingsPage(model, contentPadding, cloudTab, open)
             "lx_sources" -> LxSourcesPage(model, contentPadding)
+            PERSONAL_LIBRARY_ROUTE -> PersonalLibraryPage(model, contentPadding, open)
+            PERSONAL_COLLECTION_ROUTE -> PersonalCollectionPage(model, route.substringAfter(':'), contentPadding, back)
             "local_settings" -> LocalSettingsPage(model, contentPadding)
             "theme" -> ThemePage(model, contentPadding)
             "navigation_material" -> NavigationMaterialPage(model, contentPadding, NavigationMaterialSettings.styles[materialTab])
