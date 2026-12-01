@@ -33,6 +33,9 @@ internal enum class LxQuality(val code: String, val aura: StreamQuality) {
     }
 }
 
+internal fun lxQualityCeiling(requested: StreamQuality, authorized: StreamQuality?): StreamQuality? =
+    authorized?.let { minOf(requested, it) }
+
 internal data class LxMetadata(
     val name: String,
     val author: String,

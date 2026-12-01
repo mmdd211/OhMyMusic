@@ -175,6 +175,19 @@ class NeteaseApiTest {
         assertEquals(1, server.requestCount)
         assertTrue(server.takeRequest().body.readUtf8().contains("limit=50"))
     }
+    @Test fun lxAuthorizationDistinguishesFullDowngradeFromTrialAndUnknownTier() {
+        reply("""{"code":200,"data":[{"code":200,"url":"https://example.org/full","level":"standard","freeTrialInfo":null}]}""")
+        reply("""{"code":200,"data":[{"code":200,"url":"https://example.org/preview","level":"standard","freeTrialInfo":{"start":0,"end":30}}]}""")
+        reply("""{"code":200,"data":[{"code":200,"url":"https://example.org/unknown"}]}""")
+
+        val full = api.resolveFullStream(701, "lossless")
+        assertEquals(btm.m.auraplayer.playback.StreamQuality.STANDARD, full.confirmedFullQuality)
+        assertEquals(full, api.resolveFullStream(701, "lossless"))
+        assertNull(api.resolveFullStream(702, "standard").confirmedFullQuality)
+        assertNull(api.resolveFullStream(703, "standard").confirmedFullQuality)
+        assertEquals(3, server.requestCount)
+    }
+
     @Test fun streamResolutionKeepsRightsRestrictionAndRejectsNullUrl() {
         reply("""{"code":200,"data":[{"id":1,"url":null}]}""")
         try { api.resolveBlocking(1); fail("Expected unavailable song") } catch (expected: java.io.IOException) { assertEquals("UNAVAILABLE_SONG", expected.message) }

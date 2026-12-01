@@ -27,10 +27,10 @@
 ## 第一阶段代码
 
 - 应用包名为 **btm.m.ohmymusic**。Kotlin namespace 保持原值。小组件动作和通知入口绑定实际 applicationId，FileProvider 和 Shizuku authority 使用 manifest 的 applicationId。
-- 目录入口为 PublicCatalog。它使用匿名网易云及 QQ 客户端和独立元数据缓存。MusicPlatform、TrackRef 和 Recording 分别表示平台、曲目标识与匹配数据。匹配比较歌名、歌手、专辑、时长、版本及可用 ISRC。
+- 目录入口为 PublicCatalog。它使用匿名网易云及 QQ 客户端和独立元数据缓存。QQ 桌面歌曲搜索返回空列表时改读 QQ 网页曲库，沿用分页参数。MusicPlatform、TrackRef 和 Recording 分别表示平台、曲目标识与匹配数据。匹配比较歌名、歌手、专辑、时长、版本及可用 ISRC。
 - LxSourceStore 用 AtomicFile 提交脚本及元数据索引。LxSandboxClient 通过 Binder Messenger 和只读 SharedMemory 将脚本传给 LxSandboxService。Service 在独立 UID 运行，每次初始化或请求使用独立 QuickJS 运行时。绑定实例名使用无连字符的随机 UUID，符合 Android 的实例名字符约束。
 - SourceNetwork 负责 LX 请求和外部音频 URL，验证 URL、每次重定向、DNS 与实际路由地址。应用侧保留 Cookie 无关的 HTTP 客户端，官方授权 URL 及凭证留在原官方 API。
-- SourceRoutingDataSource 包装原 Media3 DataSource，用原平台完整可播结果约束自定义替代，或用其他平台自己的官方接口尝试同曲。替代流充分打开后，同一 DataSource 的后续读取保持该流，防止按旧字节位置混用多个媒体文件。歌词、曲目原始 ID、收藏和队列仍按原曲维护。
+- SourceRoutingDataSource 包装原 Media3 DataSource。自定义取链以用户所选音质和原平台确认的完整流音质中较低的一档为上限。也可用其他平台自己的官方接口尝试同曲。播放器服务用新的内部媒体 URI 重新开流，再按时间恢复位置。同一 DataSource 的续读固定使用已打开的流。界面按当前媒体 URI 匹配实际线路和故障原因，歌词、曲目原始 ID、收藏和队列仍按原曲维护。
 
 ## 第二阶段代码
 

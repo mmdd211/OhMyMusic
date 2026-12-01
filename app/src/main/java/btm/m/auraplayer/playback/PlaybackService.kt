@@ -87,6 +87,8 @@ class PlaybackService : MediaSessionService() {
         }
         fun netease(uri: Uri) = if (app.lxSources.nativeUsesAccount(uri)) app.api else app.publicCatalog.netease
         fun qq(uri: Uri) = if (app.lxSources.nativeUsesAccount(uri)) app.qq else app.publicCatalog.qq
+        val officialNetease by lazy { btm.m.auraplayer.data.NeteaseApi({ "" }, { app.cookie }) }
+        val officialQq by lazy { btm.m.auraplayer.data.QqMusicApi({ "" }, { app.qqUin }, { app.qqCookie }) }
         val resolving = ResolvingDataSource.Factory(http) { spec ->
             if (spec.uri.scheme == "aura" && spec.uri.host == "netease") {
                 val id = spec.uri.lastPathSegment?.toLongOrNull() ?: throw java.io.IOException("INVALID_SONG")
@@ -208,20 +210,23 @@ class PlaybackService : MediaSessionService() {
                 when (ref?.platform) {
                     btm.m.auraplayer.catalog.MusicPlatform.NETEASE -> {
                         val id = ref.id.toLongOrNull()
-                        if (id == null) false else {
-                            val stream = netease(uri).resolveFullStream(id, quality.level)
-                            !stream.info.isTrial && stream.info.level == quality.level
+                        if (id == null) null else {
+                            val api = if (app.lxSources.nativeUsesAccount(uri) && app.endpoint.isNotBlank()) officialNetease
+                            else netease(uri)
+                            api.resolveFullStream(id, quality.level).confirmedFullQuality
                         }
                     }
                     btm.m.auraplayer.catalog.MusicPlatform.QQ -> {
                         val publicPlayback = uri.getQueryParameter("lxQqPublic") == "1" ||
                             app.publicCatalog.qq.confirmsPublicPlayback(ref.id)
-                        if (!publicPlayback) false else {
-                            qq(uri).resolveBlocking(ref.id, quality.level)
-                            PlaybackStreams.qqRecords[ref.id]?.let { !it.isTrial && it.level == quality.level } == true
+                        if (!publicPlayback) null else {
+                            val api = qq(uri).let { if (it.usingCustomEndpoint) officialQq else it }
+                            val url = api.resolveBlocking(ref.id, quality.level)
+                            val verifiedLevel = btm.m.auraplayer.data.QqMusicApi.streamInfoFromUrl(url, "").level
+                            StreamQuality.entries.firstOrNull { it.level == verifiedLevel }
                         }
                     }
-                    else -> false
+                    else -> null
                 }
             }
         }
@@ -264,14 +269,22 @@ class PlaybackService : MediaSessionService() {
         }
         player.addListener(object : androidx.media3.common.Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                if (!app.lxSources.onlineEnabled || !player.playWhenReady ||
-                    app.lxSources.options.value.order == btm.m.auraplayer.sources.PlaybackSourceOrder.MANUAL
-                ) return
-                val failure = generateSequence<Throwable>(error) { it.cause }.take(12)
-                    .filterIsInstance<RoutedStreamReadException>().firstOrNull() ?: return
                 val item = player.currentMediaItem ?: return
                 val uri = item.localConfiguration?.uri ?: return
-                if (uri != failure.original || uri.getQueryParameter(FAILED_AUDIO_ROUTE_PARAM) != null) return
+                val failure = generateSequence<Throwable>(error) { it.cause }.take(12)
+                    .filterIsInstance<RoutedStreamReadException>().firstOrNull()
+                if (failure != null && uri != failure.original) return
+                val origin = app.lxSources.activeRoutes.value[uri]?.origin
+                val failedRoute = failure?.route ?: origin?.sourceId ?: return
+                if (origin?.sourceId != null) {
+                    app.lxSources.report(uri, PlaybackRoute(issue = SourceRouteIssue(
+                        SourceRouteIssueKind.STREAM, origin.sourceName,
+                    )))
+                }
+                if (!app.lxSources.onlineEnabled || !player.playWhenReady ||
+                    app.lxSources.options.value.order == btm.m.auraplayer.sources.PlaybackSourceOrder.MANUAL ||
+                    uri.getQueryParameter(FAILED_AUDIO_ROUTE_PARAM) != null
+                ) return
                 val index = player.currentMediaItemIndex
                 val position = player.currentPosition.coerceAtLeast(0L)
                 serviceScope.launch {
@@ -279,7 +292,7 @@ class PlaybackService : MediaSessionService() {
                     if (player.currentMediaItemIndex != index || player.currentMediaItem != item ||
                         player.playerError !== error || !player.playWhenReady || !app.lxSources.onlineEnabled
                     ) return@launch
-                    val replacement = item.buildUpon().setUri(uri.revisedPlaybackSource(failure.route)).build()
+                    val replacement = item.buildUpon().setUri(uri.revisedPlaybackSource(failedRoute)).build()
                     player.replaceMediaItem(index, replacement)
                     player.seekTo(index, position)
                     player.prepare()
@@ -486,6 +499,22 @@ class PlaybackService : MediaSessionService() {
             }
         }
         return result
+    }
+
+    internal fun currentAudioRouteUri(): Uri? = playerInstance?.currentMediaItem?.localConfiguration?.uri
+
+    internal fun reloadAudioRoute(mediaId: String): Uri? {
+        val player = playerInstance ?: return null
+        val item = player.currentMediaItem?.takeIf { it.mediaId == mediaId } ?: return null
+        val uri = item.localConfiguration?.uri?.takeIf { it.playbackTrackRef() != null } ?: return null
+        val next = uri.revisedPlaybackSource()
+        val index = player.currentMediaItemIndex
+        val position = player.currentPosition.coerceAtLeast(0L)
+        player.replaceMediaItem(index, item.buildUpon().setUri(next).build())
+        // The revised URI starts a new media period. Seek by time in that stream.
+        player.seekTo(index, position)
+        player.prepare()
+        return next
     }
 
     internal fun currentWidgetSnapshot(): WidgetPlaybackSnapshot? {

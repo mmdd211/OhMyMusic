@@ -25,6 +25,18 @@ class LxContractTest {
         assertNull(capability.select(MusicPlatform.QQ, StreamQuality.STANDARD, false))
     }
 
+    @Test fun aFullLowerTierCanSwitchWithoutRequestingAnUnconfirmedHigherTier() {
+        val requested = StreamQuality.LOSSLESS
+        val confirmed = lxQualityCeiling(requested, StreamQuality.STANDARD)
+        assertEquals(StreamQuality.STANDARD, confirmed)
+        val choices = LxCapabilities(mapOf(MusicPlatform.NETEASE to setOf(LxQuality.STANDARD, LxQuality.FLAC)))
+        assertEquals(LxQuality.STANDARD, choices.select(MusicPlatform.NETEASE, requireNotNull(confirmed), false))
+        val losslessOnly = LxCapabilities(mapOf(MusicPlatform.NETEASE to setOf(LxQuality.FLAC)))
+        assertNull(losslessOnly.select(MusicPlatform.NETEASE, confirmed, false))
+        assertNull(lxQualityCeiling(requested, null))
+        assertEquals(StreamQuality.STANDARD, lxQualityCeiling(StreamQuality.STANDARD, StreamQuality.HIRES))
+    }
+
     @Test fun qqMetaKeepsRawMidAndNumericIdSeparate() {
         val track = LxTrack(
             Recording(TrackRef(MusicPlatform.QQ, "00abc"), "Generated", "Test", "Demo", 145_000),

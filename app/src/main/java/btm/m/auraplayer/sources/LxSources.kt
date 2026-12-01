@@ -4,7 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import btm.m.auraplayer.catalog.TrackRef
-import btm.m.auraplayer.playback.PlaybackOrigin
+import btm.m.auraplayer.playback.PlaybackRoute
 import btm.m.auraplayer.playback.StreamQuality
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -54,11 +54,11 @@ internal class LxSources(private val context: Context, private val online: () ->
     val options: StateFlow<SourceOptions> = sourceOptions.asStateFlow()
     val storageError: String? get() = store.storageError
     val onlineEnabled: Boolean get() = online()
-    private val recentRoutes = MutableStateFlow<Map<TrackRef, PlaybackOrigin>>(emptyMap())
-    val activeRoutes: StateFlow<Map<TrackRef, PlaybackOrigin>> = recentRoutes.asStateFlow()
+    private val recentRoutes = MutableStateFlow<Map<Uri, PlaybackRoute>>(emptyMap())
+    val activeRoutes: StateFlow<Map<Uri, PlaybackRoute>> = recentRoutes.asStateFlow()
 
-    internal fun report(ref: TrackRef, origin: PlaybackOrigin) {
-        recentRoutes.update { ((it - ref) + (ref to origin)).entries.toList().takeLast(128).associate { entry -> entry.toPair() } }
+    internal fun report(uri: Uri, route: PlaybackRoute) {
+        recentRoutes.update { ((it - uri) + (uri to route)).entries.toList().takeLast(128).associate { entry -> entry.toPair() } }
     }
 
     @Synchronized fun updateOptions(transform: (SourceOptions) -> SourceOptions) {

@@ -1,6 +1,7 @@
 package btm.m.auraplayer.data
 
 import btm.m.auraplayer.catalog.validIsrc
+import btm.m.auraplayer.playback.StreamQuality
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -46,6 +47,7 @@ class NeteaseApi(
     private data class CachedStreamUrl(
         val url: String,
         val info: btm.m.auraplayer.playback.StreamInfo,
+        val confirmedFullQuality: StreamQuality?,
         val expiresAtMs: Long,
     )
 
@@ -1180,7 +1182,9 @@ class NeteaseApi(
 
     fun resolveBlocking(id: Long, level: String = "standard"): String = resolveFullStream(id, level).url
 
-    internal data class NativeStream(val url: String, val info: btm.m.auraplayer.playback.StreamInfo)
+    internal data class NativeStream(
+        val url: String, val info: btm.m.auraplayer.playback.StreamInfo, val confirmedFullQuality: StreamQuality?,
+    )
 
     internal fun resolveFullStream(id: Long, level: String): NativeStream {
         val urlKey = "${cacheScope()}:$id:$level"
@@ -1188,7 +1192,7 @@ class NeteaseApi(
         synchronized(resolvedUrlCache) {
             resolvedUrlCache[urlKey]?.takeIf { it.expiresAtMs > now }?.let { cached ->
                 btm.m.auraplayer.playback.PlaybackStreams.records[id] = cached.info
-                return NativeStream(cached.url, cached.info)
+                return NativeStream(cached.url, cached.info, cached.confirmedFullQuality)
             }
         }
         val response = requestBlocking("song/url/v1", mapOf("id" to "$id", "level" to level, "unblock" to "false"))
@@ -1236,10 +1240,13 @@ class NeteaseApi(
         val parsed = url.toHttpUrl()
         // NetEase occasionally returns HTTP CDN URLs. HTTPS is supported by its CDN.
         val resolved = parsed.newBuilder().scheme("https").build().toString()
+        val confirmed = if (!isTrial && selectedSong.optInt("code", 200) == 200) {
+            StreamQuality.entries.firstOrNull { it.level == selectedSong.optString("level") }
+        } else null
         synchronized(resolvedUrlCache) {
-            resolvedUrlCache[urlKey] = CachedStreamUrl(resolved, streamInfo, now + STREAM_URL_CACHE_MS)
+            resolvedUrlCache[urlKey] = CachedStreamUrl(resolved, streamInfo, confirmed, now + STREAM_URL_CACHE_MS)
         }
-        return NativeStream(resolved, streamInfo)
+        return NativeStream(resolved, streamInfo, confirmed)
     }
     private fun parseAccount(profile: JSONObject) = CloudAccount(profile.getLong("userId"), profile.optString("nickname"), profile.optString("avatarUrl"))
     internal fun parseSongs(array: JSONArray): List<Song> = List(array.length()) { i ->

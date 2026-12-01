@@ -27,7 +27,7 @@ import btm.m.auraplayer.library.collectOfficialPlaylist
 import btm.m.auraplayer.library.libraryKey
 import btm.m.auraplayer.library.safeTrackRef
 import btm.m.auraplayer.playback.PlaybackService
-import btm.m.auraplayer.playback.revisedPlaybackSource
+import btm.m.auraplayer.playback.playbackTrackRef
 import btm.m.auraplayer.ui.tr
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -414,6 +414,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         cloudPlaylists = emptyList(); qqPlaylists = emptyList(); qqRecommended = emptyList(); cloudBusy = false
     }
     private var controller: MediaController? = null
+    internal var playbackRouteUri by mutableStateOf<android.net.Uri?>(null)
+        private set
     private val knownSongs = mutableMapOf<String, Song>()
     private val artistArtworkCache = mutableStateMapOf<Long, String>()
     private val songArtistCache = mutableMapOf<String, List<SongArtist>>()
@@ -425,6 +427,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             current = player.currentMediaItem?.let(::songFor)
+            playbackRouteUri = PlaybackService.activeInstance?.currentAudioRouteUri()
             if (current?.key != lastCurrentKey) {
                 lastCurrentKey = current?.key
                 qualityJob?.cancel()
@@ -856,23 +859,19 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         if (!cloudEnabled || !song.cloud) return
         val ref = song.trackRef() ?: return
         app.lxSources.remember(ref, sourceId)
-        val player = controller ?: return
-        if (player.currentMediaItem?.mediaId != song.key) return
-        val item = player.currentMediaItem ?: return
-        val uri = item.localConfiguration?.uri ?: return
-        val next = uri.revisedPlaybackSource()
-        val index = player.currentMediaItemIndex
-        val position = player.currentPosition.coerceAtLeast(0L)
-        val resume = player.playWhenReady
-        player.replaceMediaItem(index, item.buildUpon().setUri(next).build())
-        player.seekTo(index, position)
-        player.prepare()
-        player.playWhenReady = resume
+        PlaybackService.activeInstance?.reloadAudioRoute(song.key)?.let {
+            playbackRouteUri = it
+            streamInfo = null
+        }
     }
 
     private fun playingStreamInfo(song: Song): btm.m.auraplayer.playback.StreamInfo? {
-        val route = song.trackRef()?.let { app.lxSources.activeRoutes.value[it] }
-        return if (route == null) btm.m.auraplayer.playback.PlaybackStreams.forSong(song) else route.info
+        val ref = song.trackRef()
+        val uri = PlaybackService.activeInstance?.currentAudioRouteUri()?.takeIf { it.playbackTrackRef() == ref && ref != null }
+        val route = uri?.let { app.lxSources.activeRoutes.value[it] }
+        return if (route != null) route.origin?.info
+        else if (uri?.getQueryParameter("sourceRevision") != null) null
+        else btm.m.auraplayer.playback.PlaybackStreams.forSong(song)
     }
 
     /** Retro home suggestions queue immediately after the current song. */
