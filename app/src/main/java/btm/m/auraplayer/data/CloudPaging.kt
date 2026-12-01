@@ -37,6 +37,7 @@ data class CatalogAlbum(
     val subType: String = "",
     val tracks: List<Song> = emptyList(),
     val provider: String = "",
+    val platformId: String = "",
 )
 data class CatalogInfo(val artistId: Long = 0, val artist: String = "", val published: Long = 0,
                        val company: String = "", val description: String = "", val albums: List<CatalogAlbum> = emptyList(),

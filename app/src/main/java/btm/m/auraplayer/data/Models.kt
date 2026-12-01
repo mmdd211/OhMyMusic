@@ -28,7 +28,11 @@ data class Song(
     val qqTrackId: Long? = null,
     val qqMediaMid: String = "",
     val qqAlbumMid: String = "",
+    val qqArtistMid: String = "",
 ) { val key: String get() = if (cloud) (if (provider == "qq") "cloud:qq:$id" else "cloud:$id") else "local:$uri" }
+
+internal val Song.standaloneCatalog: Boolean
+    get() = cloud && uri.substringAfter('?', "").split('&').contains("ohmyStandalone=1")
 
 data class MusicCollection(val key: String, val title: String, val subtitle: String, val songs: List<Song>, val artwork: String = "")
 data class LocalPlaylist(val id: String, val name: String, val songKeys: List<String>)

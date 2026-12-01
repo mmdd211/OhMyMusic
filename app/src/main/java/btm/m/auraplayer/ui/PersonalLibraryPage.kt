@@ -180,6 +180,7 @@ internal fun PersonalCollectionPage(
     section: String,
     padding: PaddingValues,
     onBack: () -> Unit,
+    open: (String) -> Unit,
 ) {
     val (snapshot, loadFailed) = rememberPersonalSnapshot(model)
     val playlist = snapshot?.playlists?.firstOrNull { it.id == section }
@@ -329,9 +330,18 @@ internal fun PersonalCollectionPage(
         }
     }
     val bookmark = bookmarkToRemove
-    LibraryConfirmDialog(bookmark != null, tr("library_delete_bookmark", "取消独立目录收藏"), bookmark?.name, { bookmarkToRemove = null }) {
-        bookmarkToRemove = null
-        if (bookmark != null) apply { library.removeBookmark(bookmark.key) }
+    WindowDialog(bookmark != null, title = bookmark?.name, onDismissRequest = { bookmarkToRemove = null }) {
+        if (bookmark != null) {
+            val entry = bookmark.catalogEntry()
+            if (entry != null && model.cloudEnabled) Preference(tr("library_open_bookmark", "浏览目录")) {
+                bookmarkToRemove = null
+                open(entry.route())
+            }
+            Preference(tr("library_delete_bookmark", "取消独立目录收藏"), enabled = !working) {
+                bookmarkToRemove = null
+                apply { library.removeBookmark(bookmark.key) }
+            }
+        }
     }
 }
 

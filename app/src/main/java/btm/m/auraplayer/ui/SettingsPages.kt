@@ -27,6 +27,7 @@ import btm.m.auraplayer.data.HomeBannerTarget
 import btm.m.auraplayer.data.LibraryFilter
 import btm.m.auraplayer.data.NAVIGATION_OFFSET_DP_RANGE
 import btm.m.auraplayer.data.homeContentSources
+import btm.m.auraplayer.data.REMEMBER_HOME
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
@@ -418,12 +419,17 @@ private fun LazyListScope.cloudGeneralItems(model: AuraViewModel) {
             }
             GlassDropdownPreference(
                 tr("home_content", "首页内容"),
-                listOf(tr("home_content_local", "本地"), tr("netease", "网易云音乐"), tr("qq_music", "QQ音乐")),
-                homeContentSources.indexOf(value.homeContent).coerceAtLeast(0),
+                homeContentSources.map(::homeModeLabel),
+                homeContentSources.indexOf(model.homeMode).coerceAtLeast(0),
                 backdrop = LocalToolbarBackdrop.current,
-            ) { index ->
-                model.updateSettings { it.copy(homeContent = homeContentSources[index]) }
-            }
+            ) { index -> model.selectHomeMode(homeContentSources[index]) }
+            val startupModes = listOf(REMEMBER_HOME) + homeContentSources
+            GlassDropdownPreference(
+                tr("startup_music_mode", "启动时使用的音乐模式"),
+                listOf(tr("remember_music_mode", "记住上次模式")) + homeContentSources.map(::homeModeLabel),
+                startupModes.indexOf(value.startupHomeContent).coerceAtLeast(0),
+                backdrop = LocalToolbarBackdrop.current,
+            ) { index -> model.updateSettings { it.copy(startupHomeContent = startupModes[index]) } }
         }
     }
     item(key = "cloud_general_cache") {

@@ -80,3 +80,9 @@ Release 任务使用 :app:assembleRelease。签名可使用 releaseStoreFile、r
 - 再运行全量 testDebugUnitTest 和 assembleDebug，354 项单测的 6 项失败与上游基线同名。assembleDebug 独立完成。
 - 第二阶段最终 Debug APK 的签名通过 apksigner，SHA-256 为 59F1823DAE4AC76059012C15B717E6D646835772FCC2F7DD150384028FF8182C。
 - 本地单测验证编解码及身份规则。Android SQLite 实际写入、旧数据升级与重启后保留、WorkManager 以及备份选择器尚待 Android 13+ ARM64 设备。
+
+## 第三阶段 2026-12-01
+
+- Wrapper 定向目录、曲库、音源测试通过 13 项，assembleDebug 成功。新增 3 项分别校验模式迁移、网易云与 QQ 匿名模拟搜索返回真实平台结构和原 ID、关闭云端后无请求。
+- 最终全量 357 项中 6 项失败，均与上游基线同名。assembleDebug 成功并通过 apksigner。第三阶段 APK SHA-256 为 32A8AD77B65E86C82724DB9D8DE4DACDCEFA44EE74C6F6664769C146B6845F83。
+- 实网目录、Android 页面和大歌单滚动性能留待设备验收。QQ 榜单和新发行以及其他尚无目录连接的平台均保留明确状态。

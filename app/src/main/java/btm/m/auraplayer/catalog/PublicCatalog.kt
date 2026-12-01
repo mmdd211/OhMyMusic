@@ -37,6 +37,8 @@ internal class PublicCatalog(
     val qq: QqMusicApi,
     private val online: () -> Boolean,
 ) {
+    internal fun requireOnline() = check(online()) { "Cloud features are disabled" }
+
     val providers: List<CatalogProvider> = listOf(
         object : CatalogProvider {
             override val platform = MusicPlatform.NETEASE

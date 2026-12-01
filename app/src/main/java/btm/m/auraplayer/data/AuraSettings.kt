@@ -7,13 +7,19 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal val homeContentSources = listOf("local", "netease", PROVIDER_QQ)
+internal const val AGGREGATE_HOME = "aggregate"
+internal const val REMEMBER_HOME = "remember"
+internal val homeContentSources = listOf("local", "netease", PROVIDER_QQ, AGGREGATE_HOME)
 
 internal fun normalizeHomeContent(value: String?) = when (value) {
     "cloud", "netease" -> "netease"
     PROVIDER_QQ -> PROVIDER_QQ
+    AGGREGATE_HOME -> AGGREGATE_HOME
     else -> "local"
 }
+
+internal fun startupHomeContent(setting: String?, last: String?): String =
+    if (setting in homeContentSources) normalizeHomeContent(setting) else normalizeHomeContent(last)
 
 internal val NAVIGATION_OFFSET_DP_RANGE = -64..96
 internal val LOCAL_BANNER_HEIGHT_DP_RANGE = 80..360
@@ -175,6 +181,7 @@ data class Appearance(
     val colorSpec: Int = 0,
     val language: String = "zh",
     val homeContent: String = "local",
+    val startupHomeContent: String = REMEMBER_HOME,
     val whitelist: Boolean = false,
     val durationFilter: Boolean = false,
     val minimumSeconds: Int = 0,
@@ -324,6 +331,7 @@ class AuraSettings(context: Context) {
             palette = prefs.getInt("palette", 0), colorSpec = prefs.getInt("colorSpec", 0),
             language = prefs.getString("language", "zh")!!,
             homeContent = normalizeHomeContent(prefs.getString("homeContent", null)),
+            startupHomeContent = prefs.getString("startupHomeContent", null)?.takeIf { it in homeContentSources } ?: REMEMBER_HOME,
             whitelist = prefs.getBoolean("whitelist", false),
             durationFilter = prefs.getBoolean("durationFilter", false),
             minimumSeconds = prefs.getInt("minimumSeconds", 0).coerceIn(SCAN_MINIMUM_SECONDS_RANGE),
@@ -393,7 +401,7 @@ class AuraSettings(context: Context) {
             .putString("color", v.color)
             .putInt("customColor", v.customColor).putInt("palette", v.palette).putInt("colorSpec", v.colorSpec)
             .putString("language", v.language).putBoolean("whitelist", v.whitelist)
-            .putString("homeContent", v.homeContent)
+            .putString("homeContent", v.homeContent).putString("startupHomeContent", v.startupHomeContent)
             .putBoolean("durationFilter", v.durationFilter).putInt("minimumSeconds", v.minimumSeconds)
             .putStringSet("blacklist", v.blacklist)
             .putBoolean("filenameBlockEnabled", v.filenameBlockRules.enabled)

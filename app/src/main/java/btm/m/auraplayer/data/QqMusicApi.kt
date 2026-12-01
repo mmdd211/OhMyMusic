@@ -458,6 +458,7 @@ class QqMusicApi(
             type = rawType,
             tracks = embeddedTracks,
             provider = PROVIDER_QQ,
+            platformId = mid.ifBlank { rawId.takeIf { it > 0 }?.toString().orEmpty() },
         )
     }
 
@@ -490,7 +491,10 @@ class QqMusicApi(
             cloud = true, provider = PROVIDER_QQ, vip = vip,
             qqPublicPlayback = !vip && pay?.optInt("pay_play", pay.optInt("payplay", -1)) == 0,
             qqTrackId = trackId, qqMediaMid = o.optJSONObject("file")?.optString("media_mid").orEmpty(),
-            qqAlbumMid = albumMid)
+            qqAlbumMid = albumMid, qqArtistMid = singers.optJSONObject(0)?.let {
+                it.optString("mid").ifBlank { it.optString("singer_mid") }
+                    .ifBlank { it.optLong("id").takeIf { id -> id > 0L }?.toString().orEmpty() }
+            }.orEmpty())
     }
 
     private fun String.https() = if (startsWith("http://")) "https://" + removePrefix("http://") else this

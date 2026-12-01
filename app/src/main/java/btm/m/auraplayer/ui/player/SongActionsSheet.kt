@@ -16,6 +16,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import btm.m.auraplayer.AuraViewModel
+import btm.m.auraplayer.catalog.CatalogKind
+import btm.m.auraplayer.catalog.catalogEntry
 import btm.m.auraplayer.data.*
 import btm.m.auraplayer.library.LibraryTrack
 import btm.m.auraplayer.ui.*
@@ -155,10 +157,21 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
             }
             divider()
             Column(groupModifier, verticalArrangement = Arrangement.spacedBy(if (expressive != null) 2.dp else 0.dp)) {
-                action(MiuixIcons.Regular.Album, tr("album", "专辑"), song.album, song.albumId > 0 || !song.cloud,
-                    position = SheetItemPosition.TOP) { model.openSongAlbum(song); dismiss() }
+                val fromPublicCatalog = song.standaloneCatalog
+                val albumEntry = song.catalogEntry(CatalogKind.ALBUM).takeIf { (fromPublicCatalog || song.isQq) && model.cloudEnabled }
+                val artistEntry = song.catalogEntry(CatalogKind.ARTIST).takeIf { (fromPublicCatalog || song.isQq) && model.cloudEnabled }
+                action(MiuixIcons.Regular.Album, tr("album", "专辑"), song.album, albumEntry != null || song.albumId > 0 || !song.cloud,
+                    position = SheetItemPosition.TOP) {
+                    dismiss()
+                    if (albumEntry != null) openPage(albumEntry.route()) else model.openSongAlbum(song)
+                }
                 val artistPosition = SheetItemPosition.MIDDLE
-                if (artists.size > 1) SheetDropdown(MiuixIcons.Regular.ContactsCircle, tr("artist", "艺术家"), song.artist, request.backdrop,
+                if (artistEntry != null) {
+                    action(MiuixIcons.Regular.ContactsCircle, tr("artist", "艺术家"), artistEntry.title, position = artistPosition) {
+                        dismiss()
+                        openPage(artistEntry.route())
+                    }
+                } else if (artists.size > 1) SheetDropdown(MiuixIcons.Regular.ContactsCircle, tr("artist", "艺术家"), song.artist, request.backdrop,
                     DropdownEntry(artists.map { artist -> DropdownItem(artist.name, enabled = !song.cloud || artist.id > 0,
                         icon = { Artwork(artist.artwork, it.size(30.dp), circular = true) },
                         onClick = { model.openSongArtist(song, artist); dismiss() }) }), expressive = expressive, position = artistPosition)

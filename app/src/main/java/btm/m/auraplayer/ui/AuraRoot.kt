@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import btm.m.auraplayer.AuraApplication
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.BuildConfig
+import btm.m.auraplayer.data.AGGREGATE_HOME
 import btm.m.auraplayer.data.PROVIDER_QQ
 import btm.m.auraplayer.data.SongSort
 import btm.m.auraplayer.data.netease
@@ -461,9 +462,10 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                         saveableTabs.SaveableStateProvider(tab) {
                             val activeHomeTarget = when {
                                 tab != 0 -> null
-                                settings.cloudDisabled || settings.homeContent == "local" -> btm.m.auraplayer.data.HomeBannerTarget.LOCAL
-                                settings.homeContent == "netease" -> btm.m.auraplayer.data.HomeBannerTarget.NETEASE
-                                settings.homeContent == "qq" -> btm.m.auraplayer.data.HomeBannerTarget.QQ
+                                settings.cloudDisabled || model.homeMode == "local" -> btm.m.auraplayer.data.HomeBannerTarget.LOCAL
+                                model.homeMode == "netease" -> btm.m.auraplayer.data.HomeBannerTarget.NETEASE
+                                model.homeMode == "qq" -> btm.m.auraplayer.data.HomeBannerTarget.QQ
+                                model.homeMode == AGGREGATE_HOME -> null
                                 else -> btm.m.auraplayer.data.HomeBannerTarget.LOCAL
                             }
                             val activeBannerConfig = activeHomeTarget?.let { settings.bannerConfig(it) }
@@ -493,7 +495,12 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                 }
                             Box(Modifier.fillMaxSize().blur(tabBlur.dp)) {
                                 AppPage(
-                                    title = if (immersiveHomeBanner) "" else if (tab == 0) "Aura Player" else rootLabels[tab],
+                                    title = when {
+                                        immersiveHomeBanner -> ""
+                                        tab != 0 -> rootLabels[tab]
+                                        settings.cloudDisabled || model.homeMode == "local" -> "OhMyMusic"
+                                        else -> homeModeLabel(model.homeMode)
+                                    },
                                     showLargeTitle = !immersiveHomeBanner,
                                     topBarTint = homeBannerTheme?.topBarTint,
                                     useLegacyTopBarBackdrop = false,
@@ -511,6 +518,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                     },
                                     actions = {
                                         if (tab == 0) {
+                                            if (!settings.cloudDisabled) MusicModeMenu(model)
                                             GlassToolbarIconButton(MiuixIcons.Regular.Playlist, tr("personal_library", "独立音乐库")) { open(PERSONAL_LIBRARY_ROUTE) }
                                             GlassToolbarIconButton(MiuixIcons.Regular.Settings, tr("settings", "设置")) { open("settings") }
                                         } else if (tab == 2) SongsToolbarMenu(model) {
@@ -570,7 +578,8 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                                     }
                                     val immersiveTop = if (immersiveHomeBanner) padding.calculateTopPadding() else 0.dp
                                     when (tab) {
-                                        0 -> when (if (settings.cloudDisabled) "local" else settings.homeContent) {
+                                        0 -> when (if (settings.cloudDisabled) "local" else model.homeMode) {
+                                            AGGREGATE_HOME -> AggregateHomePage(model, homeContentPadding, open)
                                             "netease" -> CloudHomePage(
                                                 model = model,
                                                 padding = homeContentPadding,
@@ -656,7 +665,10 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                     if (playerExpansion < 0.50f || searchProgress > .001f || bannerOverviewProgress > .001f) drawContent()
                 },
                     searchVisible, searchProgress, secondaryProgress,
-                    { if (searchAnchor.width > 0f) { searchVisible = true; searchOpen = true } },
+                    {
+                        if (!settings.cloudDisabled && model.homeMode == AGGREGATE_HOME) open(AGGREGATE_SEARCH_ROUTE)
+                        else if (searchAnchor.width > 0f) { searchVisible = true; searchOpen = true }
+                    },
                     { if (!searchVisible && materialChromeExit < .01f) searchAnchor = it },
                     searchExitProgress = materialChromeExit)
                 Box(
@@ -813,6 +825,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         route.startsWith("spatial_cover_preview:") -> "spatial_cover_preview"
         route.startsWith("home_order:") -> "home_order"
         route.startsWith("$PERSONAL_COLLECTION_ROUTE:") -> PERSONAL_COLLECTION_ROUTE
+        route.startsWith("$CATALOG_DETAIL_ROUTE:") -> CATALOG_DETAIL_ROUTE
         route.substringBefore(':') in setOf("albumInfo", "artistInfo", "artistSongs", "artistAlbums", "artistSingles") -> route.substringBefore(':')
         else -> route
     }
@@ -866,6 +879,8 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         "cloud_settings" -> tr("cloud", "云端")
         "lx_sources" -> tr("lx_sources", "自定义音源")
         PERSONAL_LIBRARY_ROUTE, PERSONAL_COLLECTION_ROUTE -> tr("personal_library", "独立音乐库")
+        AGGREGATE_SEARCH_ROUTE -> tr("aggregate_search", "多平台搜索")
+        CATALOG_DETAIL_ROUTE -> catalogEntryForRoute(route)?.title?.ifBlank { null } ?: tr("aggregate_directory", "音乐目录")
         "local_settings" -> tr("local", "本地")
         "theme" -> tr("theme_color", "主题与颜色")
         "navigation_material" -> tr("nav_material_title", "底部导航栏材质参数调整")
@@ -1250,7 +1265,9 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
             "cloud_settings" -> CloudSettingsPage(model, contentPadding, cloudTab, open)
             "lx_sources" -> LxSourcesPage(model, contentPadding)
             PERSONAL_LIBRARY_ROUTE -> PersonalLibraryPage(model, contentPadding, open)
-            PERSONAL_COLLECTION_ROUTE -> PersonalCollectionPage(model, route.substringAfter(':'), contentPadding, back)
+            PERSONAL_COLLECTION_ROUTE -> PersonalCollectionPage(model, route.substringAfter(':'), contentPadding, back, open)
+            AGGREGATE_SEARCH_ROUTE -> AggregateSearchPage(model, contentPadding, open)
+            CATALOG_DETAIL_ROUTE -> PublicCatalogPage(model, catalogEntryForRoute(route), contentPadding, open)
             "local_settings" -> LocalSettingsPage(model, contentPadding)
             "theme" -> ThemePage(model, contentPadding)
             "navigation_material" -> NavigationMaterialPage(model, contentPadding, NavigationMaterialSettings.styles[materialTab])

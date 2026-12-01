@@ -49,6 +49,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     val settings get() = app.settings
     val history get() = app.history
     internal val personalLibrary get() = app.personalLibrary
+    internal var homeMode by mutableStateOf(startupHomeContent(app.settings.value.startupHomeContent, app.settings.value.homeContent)); private set
     private var personalFavorites by mutableStateOf<Set<String>>(emptySet())
     private var favoriteTarget by mutableStateOf(FavoriteTarget.PERSONAL)
     private val personalWrites = mutableSetOf<String>()
@@ -584,6 +585,11 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         if (before.whitelist != after.whitelist || before.blacklist != after.blacklist || before.filenameBlockRules != after.filenameBlockRules ||
             before.durationFilter != after.durationFilter || before.minimumSeconds != after.minimumSeconds) refreshLibrary(debounce = true)
     }
+    internal fun selectHomeMode(mode: String) {
+        homeMode = normalizeHomeContent(mode)
+        updateSettings { it.copy(homeContent = homeMode) }
+    }
+
     fun refreshLibrary(debounce: Boolean = false, onComplete: ((Int) -> Unit)? = null) {
         hasPermission = ContextCompat.checkSelfPermission(app, Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED
         scanJob?.cancel()
@@ -867,7 +873,21 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             player.play()
         }
     }
-    private fun songFor(item: MediaItem): Song = knownSongs.getOrPut(item.mediaId) {
+    private fun songFor(item: MediaItem): Song {
+        val song = knownSongs.getOrPut(item.mediaId) { restoreSong(item) }
+        val origin = item.localConfiguration?.uri
+        if (origin?.scheme != "aura" || !song.cloud) return song
+        if (origin.getQueryParameter("ohmyStandalone") == "1") return standaloneSong(song)
+        if (!song.standaloneCatalog) return song
+        val uri = android.net.Uri.parse(song.uri)
+        return song.copy(uri = uri.buildUpon().clearQuery().apply {
+            for (name in uri.queryParameterNames) if (name != "ohmyStandalone") {
+                uri.getQueryParameters(name).forEach { appendQueryParameter(name, it) }
+            }
+        }.build().toString())
+    }
+
+    private fun restoreSong(item: MediaItem): Song {
         val md = item.mediaMetadata
         val cloud = item.mediaId.startsWith("cloud:")
         val isQq = item.mediaId.startsWith("cloud:qq:")
@@ -882,7 +902,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
         val numericId = item.mediaId.removePrefix("cloud:qq:").removePrefix("cloud:").toLongOrNull()
             ?: item.mediaId.hashCode().toLong()
-        Song(numericId,
+        return Song(numericId,
             md.title?.toString().orEmpty(), md.artist?.toString().orEmpty(), md.albumTitle?.toString().orEmpty(),
             albumId = md.extras?.getLong("albumId") ?: 0L, artistId = md.extras?.getLong("artistId") ?: 0L,
             duration = item.mediaMetadata.durationMs ?: 0,
@@ -973,7 +993,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         player.repeatMode = Player.REPEAT_MODE_ALL
     }
     fun refreshQualities() {
-        val song = current?.takeIf { it.cloud } ?: return
+        val song = current?.takeIf { it.cloud && cloudEnabled } ?: return
         qualityJob?.cancel()
         val sameSong = qualitySongKey == song.key
         qualityJob = viewModelScope.launch {
@@ -990,7 +1010,13 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }.orEmpty()
             try {
-                val fetched = if (song.isQq) app.qq.qualityDetails(song.qqMid()) else app.api.qualityDetails(song.id)
+                val fetched = if (song.isQq) {
+                    val api = if (song.standaloneCatalog) app.publicCatalog.qq else app.qq
+                    api.qualityDetails(song.qqMid())
+                } else {
+                    val api = if (song.standaloneCatalog) app.publicCatalog.netease else app.api
+                    api.qualityDetails(song.id)
+                }
                 // The stream endpoint can already have resolved a usable level while
                 // detail returns no catalogue (this is common for guest/DRM tracks).
                 val levels = if (fetched.isNotEmpty()) fetched else streamFallback
@@ -1202,13 +1228,17 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     suspend fun loadSongCredits(songId: Long, forceRefresh: Boolean = false): SongCreditsData {
         if (!forceRefresh) songCreditsCache[songId]?.let { return it }
         if (findCloudSongForCredits(songId)?.isQq == true) throw java.io.IOException("UNSUPPORTED")
-        val data = app.api.songCredits(songId, findCloudSongForCredits(songId))
+        val song = findCloudSongForCredits(songId)
+        val api = if (song?.standaloneCatalog == true) app.publicCatalog.netease else app.api
+        val data = api.songCredits(songId, song)
         songCreditsCache[songId] = data
         return data
     }
     suspend fun resolveSongArtists(song: Song): List<SongArtist> = coroutineScope {
+        if (song.cloud && (!cloudEnabled || song.isQq)) return@coroutineScope song.creditedArtists()
+        val api = if (song.standaloneCatalog) app.publicCatalog.netease else app.api
         val credits = if (song.cloud) songArtistCache[song.key] ?: song.artists.ifEmpty {
-            try { app.api.songArtists(song.id) }
+            try { api.songArtists(song.id) }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { emptyList() }
         }.ifEmpty { song.creditedArtists() }.also { if (it.all { artist -> artist.id > 0 }) songArtistCache[song.key] = it }
@@ -1220,7 +1250,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 val cached = artistArtworkCache[artist.id]
                 val artwork = cached ?: artist.artwork.takeIf(String::isNotBlank) ?: if (artist.id > 0) try {
-                    app.api.artistArtwork(artist.id)
+                    api.artistArtwork(artist.id)
                 } catch (e: CancellationException) { throw e } catch (_: Exception) { "" } else ""
                 if (artwork.isNotBlank()) {
                     artistArtworkCache[artist.id] = artwork
