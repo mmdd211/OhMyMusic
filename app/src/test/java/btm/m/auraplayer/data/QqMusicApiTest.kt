@@ -114,12 +114,53 @@ class QqMusicApiTest {
         assertEquals(session.gtk().toString(), request.requestUrl!!.queryParameter("g_tk"))
         assertEquals(session.gtk(modern = true).toString(), request.requestUrl!!.queryParameter("g_tk_new_20200303"))
 
-        reply("""{"code":0,"req_1":{"data":{}}}""")
+        reply("""{"code":0,"req_1":{"data":{"body":{"song":{"list":[{"id":88,"mid":"003Song","name":"测试曲目"}]}}}}}""")
         wechat.search("test", 0, 30, customApi::parseSongs)
         val comm = JSONObject(server.takeRequest().body.readUtf8()).getJSONObject("comm")
         assertEquals("1152921504606846976", comm.getString("uin"))
         assertEquals(session.gtk(), comm.getLong("g_tk"))
         assertEquals(session.gtk(modern = true), comm.getLong("g_tk_new_20200303"))
+    }
+
+    @Test
+    fun officialSearchUsesQqWebCatalogWhenDesktopReturnsAnEmptyPage() {
+        val base = "http://127.0.0.1:${server.port}"
+        val anonymous = OfficialQqClient({ "" }, { "" }, OkHttpClient(), base, base)
+        reply("""{"code":0,"req_1":{"code":0,"data":{"meta":{"sum":0},"body":{"song":{"list":[]}}}}}""")
+        reply("""{"code":0,"data":{"song":{"totalnum":61,"list":[{"songid":77,"songmid":"001Mid","songname":"七里香","singer":[{"name":"周杰伦"}],"albumname":"七里香","interval":299}]}}}""")
+
+        val page = anonymous.search("七里香 周杰伦", 1, 30, customApi::parseSongs)
+
+        val song = page.items.single()
+        assertEquals("七里香", song.title)
+        assertEquals("周杰伦", song.artist)
+        assertEquals("aura://qqmusic/001Mid", song.uri)
+        assertFalse(song.qqPublicPlayback)
+        assertEquals(2, page.nextOffset)
+        assertTrue(page.hasMore)
+        assertEquals(61, page.total)
+        val desktop = server.takeRequest()
+        val request = server.takeRequest()
+        assertEquals("POST", desktop.method)
+        assertEquals("GET", request.method)
+        val url = request.requestUrl!!
+        assertEquals("/soso/fcgi-bin/client_search_cp", url.encodedPath)
+        assertEquals("七里香 周杰伦", url.queryParameter("w"))
+        assertEquals("2", url.queryParameter("p"))
+        assertEquals("30", url.queryParameter("n"))
+        assertNull(request.getHeader("Cookie"))
+    }
+
+    @Test
+    fun officialSearchPropagatesServiceDenialWithoutFallback() {
+        reply("""{"code":0,"req_1":{"code":403}}""")
+        try {
+            official.search("test", 0, 30, customApi::parseSongs)
+            fail("Expected official search denial")
+        } catch (denied: CloudApiException) {
+            assertEquals(403, denied.status)
+        }
+        assertEquals(1, server.requestCount)
     }
 
     @Test

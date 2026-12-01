@@ -311,12 +311,43 @@ internal class OfficialQqClient(
                 put("search_type", 0)
             })
         }))
-        val data = resp.optJSONObject("req_1")?.optJSONObject("data") ?: JSONObject()
-        val songObj = data.optJSONObject("body")?.optJSONObject("song") ?: JSONObject()
-        val songs = parseSongs(songObj.optJSONArray("list") ?: JSONArray())
-        val total = data.optJSONObject("meta")?.optInt("sum") ?: data.optInt("totalnum", 0)
-        return CloudPage(songs, page, songs.isNotEmpty() && (total == 0 || page * pageSize < total), total.takeIf { it > 0 })
+        val block = resp.optJSONObject("req_1") ?: throw IOException("SEARCH_RESPONSE_MISSING")
+        val code = block.optInt("code", 0)
+        if (code != 0) throw CloudApiException(code, "QQ API $code")
+        val data = block.optJSONObject("data")
+        val desktop = data?.optJSONObject("body")?.optJSONObject("song")
+        val desktopSongs = desktop?.optJSONArray("list")
+        if (desktopSongs != null && desktopSongs.length() > 0) {
+            val total = data.optJSONObject("meta")?.optInt("sum", -1)?.takeIf { it >= 0 }
+                ?: desktop.optInt("totalnum", data.optInt("totalnum", -1))
+            return qqSearchPage(desktopSongs, page, pageSize, total, parseSongs)
+        }
+        // QQ's desktop RPC can return an empty list with code 0 for populated searches.
+        val url = "$cOrigin/soso/fcgi-bin/client_search_cp".toHttpUrl().newBuilder()
+            .addQueryParameter("format", "json")
+            .addQueryParameter("p", page.toString())
+            .addQueryParameter("n", pageSize.toString())
+            .addQueryParameter("w", query)
+            .build()
+        val web = getJson(url.toString())
+        val webCode = web.optInt("code", 0)
+        if (webCode != 0) throw CloudApiException(webCode, "QQ API $webCode")
+        val song = web.optJSONObject("data")?.optJSONObject("song") ?: throw IOException("SEARCH_RESPONSE_MISSING")
+        val rows = song.optJSONArray("list") ?: throw IOException("SEARCH_RESPONSE_MISSING")
+        return qqSearchPage(rows, page, pageSize, song.optInt("totalnum", -1), parseSongs)
     }
+
+    private fun qqSearchPage(
+        rows: JSONArray,
+        page: Int,
+        pageSize: Int,
+        total: Int,
+        parseSongs: (JSONArray) -> List<Song>,
+    ): CloudPage<Song> = CloudPage(
+        parseSongs(rows), page, rows.length() > 0 &&
+            if (total >= 0) page.toLong() * pageSize < total else rows.length() >= pageSize,
+        total.takeIf { it >= 0 },
+    )
 
     fun resolveBlocking(songmid: String, level: String = "standard"): String {
         val map = cookies()
