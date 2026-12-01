@@ -142,3 +142,9 @@ Cover themes (Square, 3D Coverflow, and Tiled Cover Wall with MIUIX highlight ou
 
 Aura Player 1.0.1 Original Components (AGPL-3.0-or-later, Copyright 2026 btm_m):
 Multi-size desktop widgets (`btm/m/auraplayer/widget/`), Cutout Ring Indicator & overlay controller (`CutoutRingSettings.kt`, `CutoutRingGeometry.kt`, `CutoutRingOverlayController.kt`, `CutoutRingSettingsPage.kt`), OOBE onboarding flow (`Oobe.kt`, `OobeFeatureArt.kt`), Oklab & Monet curve theming (`OklabThemeEngine.kt`), custom effect visualizers (`CustomEffectsVisuals.kt`), home banner media & Motion Photo playback/export (`HomeBannerMedia.kt`, `BannerThemeColor.kt`, `BannerOverviewOverlay.kt`, `MotionPhotoSupport.kt`, `MotionPhotoExporter.kt`), home section ordering & irregular cover aspect-ratio adaptation (`HomeOrderPage.kt`, `CoverAspectRatio.kt`), NetEase listen report, scrobble tracker, discover albums & categorized charts (`NeteaseListenReport.kt`, `NeteaseListenStore.kt`, `NeteaseScrobbleTracker.kt`, `NeteaseCharts.kt`, `CloudChartsPage.kt`, `NeteaseHomeRecommendations.kt`, `NeteaseListenReportPage.kt`), cloud network policy (`CloudNetworkPolicy.kt`), and blocked songs / filename block rules (`BlockedSongsStore.kt`, `BlockedSongsPage.kt`, `FilenameBlockRules.kt`, `FilenameBlockRulesDialog.kt`).
+
+OhMyMusic uses QuickJS-KT 1.1.0 by dokar3 and contributors (Apache-2.0), with
+QuickJS by Fabrice Bellard and Charlie Gordon (MIT), and c-vector by Evan
+Teran (MIT). See licenses/QuickJS-KT-Apache-2.0.txt, licenses/QuickJS-MIT.txt
+and licenses/c-vector-MIT.txt. The LX 2.0 adapter follows the published
+lx-music-mobile and lx-music-desktop API from lyswhut and contributors.

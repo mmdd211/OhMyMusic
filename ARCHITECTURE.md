@@ -23,3 +23,11 @@
 - **音源运行**使用权限受限的隔离 Service，只接受 LX 脚本和允许传输的曲目信息。宿主按音源授权代理 HTTP，输入、输出和资源有上限。
 - **匹配与取链**从原曲关联一个候选录音，再决定真实线路和音质。播放器只替换流或当前条目的内部解析定位，保留原曲库身份和队列。
 - **界面**沿用现有路由、面板及播放器，四种模式共享曲库、播放会话、音源和策略。关闭云端功能时本机和备份路径独立可用。
+
+## 第一阶段代码
+
+- 应用包名为 **btm.m.ohmymusic**。Kotlin namespace 保持原值。小组件动作和通知入口绑定实际 applicationId，FileProvider 和 Shizuku authority 使用 manifest 的 applicationId。
+- 目录入口为 PublicCatalog。它使用匿名网易云及 QQ 客户端和独立元数据缓存。MusicPlatform、TrackRef 和 Recording 分别表示平台、曲目标识与匹配数据。匹配比较歌名、歌手、专辑、时长、版本及可用 ISRC。
+- LxSourceStore 用 AtomicFile 提交脚本及元数据索引。LxSandboxClient 通过 Binder Messenger 和只读 SharedMemory 将脚本传给 LxSandboxService。Service 在独立 UID 运行，每次初始化或请求使用独立 QuickJS 运行时。
+- SourceNetwork 负责 LX 请求和外部音频 URL，验证 URL、每次重定向、DNS 与实际路由地址。应用侧保留 Cookie 无关的 HTTP 客户端，官方授权 URL 及凭证留在原官方 API。
+- SourceRoutingDataSource 包装原 Media3 DataSource，用原平台完整可播结果约束自定义替代，或用其他平台自己的官方接口尝试同曲。替代流充分打开后，同一 DataSource 的后续读取保持该流，防止按旧字节位置混用多个媒体文件。歌词、曲目原始 ID、收藏和队列仍按原曲维护。

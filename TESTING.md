@@ -19,8 +19,8 @@
 | 检出固定提交、分支与 upstream | 2026-12-01 已验证 |
 | 上游 Debug CI | [通过的上游构建](https://github.com/ColdP/AuraPlayer/actions/runs/45614369310) |
 | Windows JDK | 已执行 `java -version`，JDK 23 可运行 |
-| 本地上游单元测试与 Debug 构建 | 待执行 |
-| OhMyMusic 单元测试、Debug APK 和签名 | 待实现与执行 |
+| 本地上游 Debug 构建 | 已通过，在固定提交的单独工作树运行 :app:assembleDebug |
+| OhMyMusic Debug 包初次检查 | 已打包并核对 V2 签名，包名 btm.m.ohmymusic，最低 API 33，仅 ARM64 |
 | Android 13+ ARM64 真机 | 待检测设备和授权资源 |
 
 ## 待验收
@@ -30,3 +30,46 @@
 - **曲库及迁移**。全模式收藏一致、混排、去重、版本匹配及撤销、重复导入、旧本机数据及重复迁移、备份轮换、官方分页复制、洛雪备份导入及恢复。
 - **界面与原功能**。原两平台登录、推荐、账号切换、点赞和歌单真实写入、歌词、主题、动画、本地、后台、锁屏、蓝牙、大列表及关闭云端功能。
 - **安装与交付**。用 `apksigner` 验证 Debug APK，用 `adb` 在 Android 13+ ARM64 检查新旧应用同装。使用同签名和递增版本覆盖安装检查独立曲库。验证结果应含执行命令、范围及遇到的错误。
+
+## Windows 本地工具链实况
+
+- 2026-12-01 已安装并逐项检查 SDK Platform 37.0、Build Tools 36.0.0、NDK 28.2.13676358、CMake 3.22.1 及 Platform Tools。SDK 在 D:/KAFA/Tools/Android/Sdk。ADB 已运行，当前未列出设备。
+- 整包下载中断后用分段下载恢复，并比对 Google 的 NDK 校验值及 Gradle 发布的 SHA-256。Gradle Wrapper 使用校验过的原版 9.6.1 分发包。
+- 首次本地未改源码构建无法解析 AGP。使用 Windows 系统信任库后已通过插件解析并下载应用依赖。执行详细结果以本文件的最新完成记录为准。对当前环境的 Wrapper 可使用进程级参数 -Djavax.net.ssl.trustStoreType=Windows-ROOT 和 -Djavax.net.ssl.trustStore=NONE。
+- 已执行 node --check app/src/main/assets/lx/runtime.js，语法检查通过。Android 运行环境、实际媒体流、账号与设备场景需分别验证。
+
+## 既有测试基线
+
+原始提交的测试首次卡在 CloudMetadataCacheTest 的旧构造函数调用。分支提交 54173fa 只修正测试夹具的参数，保留断言，并在上游临时工作树用同一夹具重新测量。344 项中有 6 项失败。
+
+- AuraAudioProcessorTest 的 antiClippingTamesInterSampleOversInBypassWhileLeavingNormalSignalsUntouched
+- CloudMetadataCacheTest 的 boundedCacheEvictsAndSelectiveInvalidationKeepsOtherPlaylists 与 repeatedPagesUseDiskButRefreshAndDifferentAccountsUseNetwork
+- OfficialNeteaseClientTest 的 requestsPlaybackAtOfficialEapiWithoutPuttingSessionInUrl 与 musicDetailUsesEapiFirstAndFallsBackToWeapiWhenEmpty
+- QqMusicApiTest 的 customAndOfficialArtistAlbumsAndTrackListsClassifyConsistently
+
+相同 6 项也出现在未修正 QuickJS Promise 取值前的 OhMyMusic 全量测试中。以后的全量报告应对照此列表，保留已有测试覆盖。
+
+## 第一阶段 2026-12-01
+
+- 用 Wrapper 实际运行定向单测与 assembleDebug，7 项新增测试通过。2 项 QuickJS 测试真实加载 Windows x64 QuickJS-KT，使用合成元数据及模拟 HTTP 响应，断言异步事件得到合成音频 URL。
+- 最终全量 testDebugUnitTest 为 351 项、6 项失败。按名称和出错位置对照，失败与上述 344 项上游基线中的 6 项一致。
+- app/build/outputs/apk/debug/app-debug.apk 已用 apksigner 核对 V2 签名，用 aapt 核对 btm.m.ohmymusic、最低 API 33 与 arm64-v8a。第一阶段此包 SHA-256 为 1B2E708699940069EE8454A9B29AD977F77C9F999647116A28CF252A92F44742。
+- 尚无 ADB 设备。真机安装、Service 隔离权限、实际播放和同装验证待进行。代码中官方账号写入仍按原路径，真实账号权限需授权测试。
+
+### LX 2.0 兼容矩阵
+
+| 能力 | 已验证 | 余项 |
+| --- | --- | --- |
+| inited、request、updateAlert 与 musicUrl | QuickJS 主机单测 | Android 真机导入与第三方授权脚本 |
+| HTTP JSON 回调、请求 method、缓冲区 | 模拟网络 QuickJS 单测 | 实网回调、取消、multipart 和二进制响应 |
+| 定时器、UTF-8、hex、MD5、随机数、AES CBC、zlib | QuickJS 主机单测 | RSA、桌面脚本差异及其他编码 |
+| 新版 meta、旧版 songmid、QQ MID、音质降级 | DTO 单测 | 用授权曲库验证实际音质和版本 |
+| 按主机和地址限制私网 | 网络策略单测 | Android DNS、重定向及连接的端到端测试 |
+| 崩溃和资源限制 | 已接入限额和进程隔离 | 真机执行边界和恢复 |
+| 桌面 DOM 或 Node API、LX local 的封面和歌词 | 现阶段沿原播放器处理 | 见兼容边界 |
+
+### 本机复现与签名
+
+在 PowerShell 7 中使用 JAVA_HOME=D:/KAFA/JDK-23、ANDROID_HOME=D:/KAFA/Tools/Android/Sdk 和 GRADLE_USER_HOME=D:/KAFA/Tools/Android/gradle-cache。已缓存时加 --offline。需要重新联网取依赖且遇到信任问题时，使用前文 Windows-ROOT 参数。
+
+Release 任务使用 :app:assembleRelease。签名可使用 releaseStoreFile、releaseStorePassword、releaseKeyAlias 和 releaseKeyPassword Gradle 属性，或者通过 KEYSTORE_FILE、KEYSTORE_PASSWORD、KEY_ALIAS、KEY_PASSWORD 环境变量注入。保持后续包名相同、签名一致及 versionCode 递增。签名不同的渠道通过独立曲库备份迁移。

@@ -201,7 +201,7 @@ internal class NeteaseScrobbleTracker(
 
     private fun parseNeteaseSongId(item: MediaItem?): Long? {
         val uri = item?.localConfiguration?.uri ?: return null
-        if (uri.scheme != "aura" || uri.host != "netease") return null
+        if (uri.scheme != "aura" || uri.host != "netease" || uri.getQueryParameter("ohmyStandalone") == "1") return null
         return uri.lastPathSegment?.toLongOrNull()?.takeIf { it > 0L }
     }
 }

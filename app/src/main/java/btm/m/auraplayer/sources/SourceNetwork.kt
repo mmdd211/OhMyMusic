@@ -1,0 +1,253 @@
+package btm.m.auraplayer.sources
+
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.CookieJar
+import okhttp3.Dns
+import okhttp3.FormBody
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.net.Inet4Address
+import java.net.Inet6Address
+import java.net.InetAddress
+import java.net.Proxy
+import java.net.UnknownHostException
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+internal data class PrivateSourceOrigin(val host: String, val port: Int, val addresses: Set<String>)
+
+internal data class SourceNetworkPermission(
+    val publicHttp: Boolean = false,
+    val privateHttps: PrivateSourceOrigin? = null,
+)
+
+internal class SourceNetwork(
+    private val online: () -> Boolean,
+    private val systemDns: Dns = Dns.SYSTEM,
+) {
+    suspend fun import(url: String, permission: SourceNetworkPermission): ByteArray {
+        val https = permission.copy(publicHttp = false)
+        val address = checkedUrl(url, https)
+        return client(https).newCall(Request.Builder().url(address).get().build()).withResponse(15_000) {
+            if (!it.isSuccessful) throw IOException("Source download returned HTTP ${it.code}")
+            it.body?.byteStream()?.use { stream -> stream.readLimited(MAX_SOURCE_BYTES) }
+                ?: throw IOException("Empty source download")
+        }
+    }
+
+    suspend fun request(
+        rawUrl: String,
+        options: JSONObject,
+        permission: SourceNetworkPermission,
+    ): JSONObject {
+        val url = checkedUrl(rawUrl, permission)
+        val method = options.optString("method", "GET").uppercase(Locale.ROOT)
+        if (method !in supportedMethods) throw IOException("Unsupported request method")
+        val req = Request.Builder().url(url)
+        val headers = options.optJSONObject("headers")
+        headers?.keys()?.forEach { name ->
+            if (name.lowercase(Locale.ROOT) !in transportHeaders &&
+                (url.isHttps || name.lowercase(Locale.ROOT) !in secretHeaders)
+            ) req.header(name, headers.getString(name))
+        }
+        val body = requestBody(options, headers?.optString("Content-Type"))
+        req.method(method, when (method) {
+            "GET", "HEAD" -> null
+            "POST", "PUT", "PATCH" -> body ?: ByteArray(0).toRequestBody()
+            else -> body
+        })
+        val timeout = options.optLong("timeout", 8_000).coerceIn(1, 10_000)
+        return client(permission).newCall(req.build()).withResponse(timeout) { response ->
+            val bodyBytes = response.body?.byteStream()?.use { it.readLimited(131_072) } ?: ByteArray(0)
+            val binary = options.optBoolean("binary")
+            val content = if (binary) {
+                java.util.Base64.getEncoder().encodeToString(bodyBytes)
+            } else {
+                bodyBytes.toString(response.body?.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8)
+            }
+            val headerData = JSONObject()
+            response.headers.names().forEach { name -> headerData.put(name.lowercase(Locale.ROOT), response.header(name)) }
+            JSONObject().put("statusCode", response.code).put("statusMessage", response.message)
+                .put("headers", headerData).put("content", content).put("binary", binary)
+        }
+    }
+
+    fun checkedUrl(raw: String, permission: SourceNetworkPermission): HttpUrl {
+        if (!online()) throw IOException("Cloud functions are disabled")
+        val url = raw.takeIf { it.length <= MAX_LINK_LENGTH }?.toHttpUrlOrNull()
+            ?: throw IOException("Expected an HTTP or HTTPS URL")
+        if (url.username.isNotEmpty() || url.password.isNotEmpty()) throw IOException("Credentials in URLs are unsupported")
+        if (!url.isHttps && !permission.publicHttp) throw IOException("This source requires HTTPS")
+        val host = url.host.trimEnd('.')
+        if (host == "localhost" || host.endsWith(".localhost")) throw IOException("Localhost is blocked")
+        val allowed = permission.privateHttps
+        if (allowed != null && host == allowed.host &&
+            (!url.isHttps || url.port != allowed.port)
+        ) throw IOException("Address is outside the granted HTTPS origin")
+        if (isAddressLiteral(host)) {
+            val address = InetAddress.getByName(host)
+            if (!allowedAddress(host, address, permission)) throw IOException("Connection address is blocked")
+        }
+        return url
+    }
+
+    fun client(permission: SourceNetworkPermission): OkHttpClient =
+        OkHttpClient.Builder()
+            .proxy(Proxy.NO_PROXY)
+            .cookieJar(CookieJar.NO_COOKIES)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .dns(object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> {
+                    val host = hostname.trimEnd('.')
+                    val answers = systemDns.lookup(host).filter { allowedAddress(host, it, permission) }
+                    if (answers.isEmpty()) throw UnknownHostException("DNS did not resolve to a permitted address")
+                    return answers
+                }
+            })
+            .addInterceptor { chain ->
+                var request = chain.request()
+                var redirects = 0
+                while (true) {
+                    checkedUrl(request.url.toString(), permission)
+                    val response = chain.proceed(request)
+                    val location = response.header("Location")
+                    if (response.code !in redirectCodes || location == null) return@addInterceptor response
+                    response.close()
+                    if (++redirects > 4) throw IOException("Too many HTTP redirects")
+                    val destination = request.url.resolve(location) ?: throw IOException("Invalid HTTP redirect")
+                    val sameOrigin = destination.scheme == request.url.scheme &&
+                        destination.host == request.url.host && destination.port == request.url.port
+                    val next = request.newBuilder().url(destination)
+                    if (response.code == 303 || (response.code in 301..302 && request.method == "POST")) {
+                        if (request.method != "HEAD") next.get()
+                        next.removeHeader("Content-Type")
+                    } else if (!sameOrigin && request.body != null) {
+                        throw IOException("A request body cannot be redirected to another origin")
+                    }
+                    if (!sameOrigin) {
+                        secretHeaders.forEach { next.removeHeader(it) }
+                        next.removeHeader("Referer")
+                    }
+                    request = next.build()
+                }
+                @Suppress("UNREACHABLE_CODE")
+                error("HTTP redirect loop exited unexpectedly")
+            }
+            .addNetworkInterceptor { chain ->
+                val request = chain.request()
+                val address = chain.connection()?.route()?.socketAddress?.address
+                    ?: throw IOException("Connection address is unavailable")
+                if (!allowedAddress(request.url.host.trimEnd('.'), address, permission)) {
+                    throw IOException("Connection address is blocked")
+                }
+                chain.proceed(request)
+            }
+            .build()
+
+    private fun requestBody(options: JSONObject, contentType: String?): RequestBody? {
+        val json = options.opt("body")
+        if (json != null && json != JSONObject.NULL) {
+            val content = if (json is String) json else json.toString()
+            if (content.toByteArray(Charsets.UTF_8).size > 131_072) throw IOException("HTTP request body is too large")
+            val type = contentType?.toMediaTypeOrNull()
+                ?: (if (json is String) "text/plain" else "application/json").toMediaTypeOrNull()
+            return content.toRequestBody(type)
+        }
+        options.optJSONObject("form")?.let { form ->
+            return FormBody.Builder().apply { form.keys().forEach { add(it, form.get(it).toString()) } }.build()
+        }
+        options.optJSONObject("formData")?.let { form ->
+            return MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+                form.keys().forEach { name ->
+                    val part = form.get(name)
+                    if (part is JSONObject) {
+                        val filename = part.optString("filename").ifBlank { null }
+                        val content = part.optString("data").toRequestBody(part.optString("contentType").toMediaTypeOrNull())
+                        addFormDataPart(name, filename, content)
+                    } else addFormDataPart(name, part.toString())
+                }
+            }.build().takeIf { it.size > 0 }
+        }
+        return null
+    }
+
+    private suspend fun <T> Call.withResponse(timeoutMs: Long, block: (Response) -> T): T =
+        suspendCancellableCoroutine { continuation ->
+            timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
+            continuation.invokeOnCancellation { cancel() }
+            enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) { continuation.resumeWith(Result.failure(e)) }
+                override fun onResponse(call: Call, response: Response) {
+                    continuation.resumeWith(runCatching { response.use(block) })
+                }
+            })
+        }
+
+    private companion object {
+        val redirectCodes = setOf(301, 302, 303, 307, 308)
+        val secretHeaders = setOf("cookie", "authorization", "proxy-authorization")
+        val transportHeaders = setOf("host", "connection", "content-length", "transfer-encoding", "upgrade", "proxy-authorization")
+        val supportedMethods = setOf("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+    }
+}
+
+internal fun InputStream.readLimited(limit: Int): ByteArray {
+    val bytes = ByteArrayOutputStream()
+    val buffer = ByteArray(8_192)
+    while (true) {
+        val count = read(buffer)
+        if (count == -1) break
+        if (bytes.size() + count > limit) throw IOException("Data exceeds the size limit")
+        bytes.write(buffer, 0, count)
+    }
+    return bytes.toByteArray()
+}
+
+internal fun allowedAddress(host: String, address: InetAddress, permission: SourceNetworkPermission): Boolean {
+    if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress || address.isMulticastAddress) {
+        return false
+    }
+    if (address.isSiteLocalAddress || isIpv6UniqueLocal(address)) {
+        val rule = permission.privateHttps
+        return rule != null && rule.host == host && address.hostAddress?.let(rule.addresses::contains) == true
+    }
+    val bytes = address.address.map { it.toInt() and 255 }
+    if (address is Inet4Address) {
+        val (first, second, third) = bytes
+        return first in 1..223 && first !in setOf(10, 127) &&
+            !(first == 100 && second in 64..127) &&
+            !(first == 169 && second == 254) &&
+            !(first == 172 && second in 16..31) &&
+            !(first == 192 && second == 168) &&
+            !(first == 192 && second == 0 && third in setOf(0, 2)) &&
+            !(first == 198 && second in setOf(18, 19)) &&
+            !(first == 198 && second == 51 && third == 100) &&
+            !(first == 203 && second == 0 && third == 113)
+    }
+    return address is Inet6Address && bytes[0] in 0x20..0x3f &&
+        !(bytes[0] == 0x20 && bytes[1] == 2) &&
+        !(bytes[0] == 0x20 && bytes[1] == 1 && bytes[2] == 0x0d && bytes[3] == 0xb8)
+}
+
+private fun isIpv6UniqueLocal(address: InetAddress): Boolean =
+    address is Inet6Address && (address.address[0].toInt() and 0xfe) == 0xfc
+
+private fun isAddressLiteral(host: String): Boolean =
+    host.contains(':') || host.isNotEmpty() && host.all { it == '.' || it in '0'..'9' }

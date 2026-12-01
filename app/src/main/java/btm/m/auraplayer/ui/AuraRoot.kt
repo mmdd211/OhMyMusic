@@ -218,6 +218,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     var songActionsOpen by remember { mutableStateOf(false) }
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(AppUpdateManager.startupUpdatePending) }
     LaunchedEffect(Unit) {
+        if (!AppUpdateManager.updateChecksAvailable) return@LaunchedEffect
         if (AppUpdateManager.startupUpdateChecked) {
             pendingUpdate = AppUpdateManager.startupUpdatePending
             return@LaunchedEffect
@@ -860,6 +861,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         "tagEditor" -> tr("tag_editor", "标签编辑器")
         "settings" -> tr("settings", "设置")
         "cloud_settings" -> tr("cloud", "云端")
+        "lx_sources" -> tr("lx_sources", "自定义音源")
         "local_settings" -> tr("local", "本地")
         "theme" -> tr("theme_color", "主题与颜色")
         "navigation_material" -> tr("nav_material_title", "底部导航栏材质参数调整")
@@ -1242,6 +1244,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         when (page) {
             "settings" -> SettingsPage(model, contentPadding, open)
             "cloud_settings" -> CloudSettingsPage(model, contentPadding, cloudTab, open)
+            "lx_sources" -> LxSourcesPage(model, contentPadding)
             "local_settings" -> LocalSettingsPage(model, contentPadding)
             "theme" -> ThemePage(model, contentPadding)
             "navigation_material" -> NavigationMaterialPage(model, contentPadding, NavigationMaterialSettings.styles[materialTab])

@@ -12,12 +12,17 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <application android:name=".AuraApplication" android:allowBackup="false"
-        android:label="Aura Player" android:icon="@mipmap/ic_launcher"
+        android:label="OhMyMusic" android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true" android:theme="@style/Theme.Aura"
         android:enableOnBackInvokedCallback="true" android:usesCleartextTraffic="true">
         <uses-native-library android:name="libcdsprpc.so" android:required="false" />
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <service
+            android:name=".sources.LxSandboxService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":lx_source" />
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -124,10 +129,10 @@
             android:name=".widget.WidgetActionReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="btm.m.auraplayer.widget.ACTION_PLAY_PAUSE" />
-                <action android:name="btm.m.auraplayer.widget.ACTION_PREV" />
-                <action android:name="btm.m.auraplayer.widget.ACTION_NEXT" />
-                <action android:name="btm.m.auraplayer.widget.ACTION_PLAY_QUEUE_INDEX" />
+                <action android:name="${applicationId}.widget.ACTION_PLAY_PAUSE" />
+                <action android:name="${applicationId}.widget.ACTION_PREV" />
+                <action android:name="${applicationId}.widget.ACTION_NEXT" />
+                <action android:name="${applicationId}.widget.ACTION_PLAY_QUEUE_INDEX" />
             </intent-filter>
         </receiver>
         <provider android:name="androidx.core.content.FileProvider"

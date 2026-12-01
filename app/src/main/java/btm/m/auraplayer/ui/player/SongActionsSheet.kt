@@ -123,6 +123,7 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
             divider()
             val groupModifier = if (expressive != null) Modifier.fillMaxWidth().padding(horizontal = 16.dp) else Modifier.fillMaxWidth()
             Column(groupModifier, verticalArrangement = Arrangement.spacedBy(if (expressive != null) 2.dp else 0.dp)) {
+                LxPlaybackPreference(model, song, request.backdrop, expressive)
                 if (song.netease) SongDownloadPreference(model, song, show, request.backdrop, expressive = expressive, position = SheetItemPosition.TOP)
                 action(MiuixIcons.Regular.Layers, tr("play_next", "下一首播放"),
                     position = if (song.netease) SheetItemPosition.MIDDLE else SheetItemPosition.TOP) { model.enqueueNext(song); dismiss() }

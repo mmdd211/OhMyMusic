@@ -36,10 +36,10 @@ class WidgetActionReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val ACTION_PLAY_PAUSE = "btm.m.auraplayer.widget.ACTION_PLAY_PAUSE"
-        const val ACTION_PREV = "btm.m.auraplayer.widget.ACTION_PREV"
-        const val ACTION_NEXT = "btm.m.auraplayer.widget.ACTION_NEXT"
-        const val ACTION_PLAY_QUEUE_INDEX = "btm.m.auraplayer.widget.ACTION_PLAY_QUEUE_INDEX"
+        const val ACTION_PLAY_PAUSE = btm.m.auraplayer.BuildConfig.APPLICATION_ID + ".widget.ACTION_PLAY_PAUSE"
+        const val ACTION_PREV = btm.m.auraplayer.BuildConfig.APPLICATION_ID + ".widget.ACTION_PREV"
+        const val ACTION_NEXT = btm.m.auraplayer.BuildConfig.APPLICATION_ID + ".widget.ACTION_NEXT"
+        const val ACTION_PLAY_QUEUE_INDEX = btm.m.auraplayer.BuildConfig.APPLICATION_ID + ".widget.ACTION_PLAY_QUEUE_INDEX"
         const val EXTRA_QUEUE_INDEX = "queue_index"
 
         val SUPPORTED_ACTIONS = setOf(

@@ -24,6 +24,10 @@ data class Song(
     val provider: String = "",
     val fileName: String = "",
     val vip: Boolean = false,
+    val qqPublicPlayback: Boolean = false,
+    val qqTrackId: Long? = null,
+    val qqMediaMid: String = "",
+    val qqAlbumMid: String = "",
 ) { val key: String get() = if (cloud) (if (provider == "qq") "cloud:qq:$id" else "cloud:$id") else "local:$uri" }
 
 data class MusicCollection(val key: String, val title: String, val subtitle: String, val songs: List<Song>, val artwork: String = "")

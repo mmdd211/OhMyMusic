@@ -2,6 +2,7 @@ package btm.m.auraplayer
 
 import android.Manifest
 import android.app.Application
+import btm.m.auraplayer.catalog.trackRef
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.database.ContentObserver
@@ -418,7 +419,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 qualityError = false
                 availableQualities = emptyList()
                 qualityDetails = emptyList()
-                streamInfo = current?.let(btm.m.auraplayer.playback.PlaybackStreams::forSong)
+                streamInfo = current?.let(::playingStreamInfo)
             }
             queue = (0 until player.mediaItemCount).map { songFor(player.getMediaItemAt(it)) }
             queueIndex = player.currentMediaItemIndex
@@ -464,7 +465,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             while (isActive) {
                 controller?.let { player ->
-                    streamInfo = current?.let(btm.m.auraplayer.playback.PlaybackStreams::forSong)
+                    streamInfo = current?.let(::playingStreamInfo)
                     position = player.currentPosition.coerceAtLeast(0)
                     duration = player.duration.takeIf { it > 0 } ?: current?.duration ?: 0
                     sleepRemaining = (playbackPreferences.sleepDeadline - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0L)
@@ -769,6 +770,15 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 appendQueryParameter("quality", targetQuality.level)
+                appendQueryParameter("lxTitle", song.title.take(256))
+                appendQueryParameter("lxArtist", song.artist.take(256))
+                appendQueryParameter("lxAlbum", song.album.take(256))
+                appendQueryParameter("lxDuration", song.duration.toString())
+                if (song.albumId > 0) appendQueryParameter("lxAlbumId", song.albumId.toString())
+                if (song.qqPublicPlayback) appendQueryParameter("lxQqPublic", "1")
+                song.qqTrackId?.let { appendQueryParameter("lxQqSongId", it.toString()) }
+                if (song.qqMediaMid.isNotBlank()) appendQueryParameter("lxMediaMid", song.qqMediaMid)
+                if (song.qqAlbumMid.isNotBlank()) appendQueryParameter("lxAlbumMid", song.qqAlbumMid)
                 if (manualQuality) appendQueryParameter("manual", "1")
             }.build().toString()
         } else song.uri
@@ -780,6 +790,34 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 putString("artists", encodeSongArtists(song.artists))
             })
             .setDurationMs(song.duration).setArtworkUri(song.artwork.takeIf { it.isNotBlank() }?.let(android.net.Uri::parse)).build()).build()
+    }
+
+    internal fun selectLxPlaybackSource(song: Song, sourceId: String?) {
+        if (!cloudEnabled || !song.cloud) return
+        val ref = song.trackRef() ?: return
+        app.lxSources.remember(ref, sourceId)
+        val player = controller ?: return
+        if (player.currentMediaItem?.mediaId != song.key) return
+        val item = player.currentMediaItem ?: return
+        val uri = item.localConfiguration?.uri ?: return
+        val next = uri.buildUpon().clearQuery().apply {
+            for (name in uri.queryParameterNames) {
+                if (name != "sourceRevision") uri.getQueryParameters(name).forEach { appendQueryParameter(name, it) }
+            }
+            appendQueryParameter("sourceRevision", android.os.SystemClock.elapsedRealtime().toString())
+        }
+        val index = player.currentMediaItemIndex
+        val position = player.currentPosition.coerceAtLeast(0L)
+        val resume = player.playWhenReady
+        player.replaceMediaItem(index, item.buildUpon().setUri(next.build()).build())
+        player.seekTo(index, position)
+        player.prepare()
+        player.playWhenReady = resume
+    }
+
+    private fun playingStreamInfo(song: Song): btm.m.auraplayer.playback.StreamInfo? {
+        if (song.cloud && song.trackRef()?.let { app.lxSources.activeRoutes.value[it]?.sourceName } != null) return null
+        return btm.m.auraplayer.playback.PlaybackStreams.forSong(song)
     }
 
     /** Retro home suggestions queue immediately after the current song. */

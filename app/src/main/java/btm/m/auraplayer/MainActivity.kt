@@ -14,7 +14,7 @@ import androidx.activity.viewModels
 import btm.m.auraplayer.ui.AuraRoot
 
 class MainActivity : ComponentActivity() {
-    companion object { const val ACTION_MEDIA_PLAYER = "btm.m.auraplayer.OPEN_PLAYER" }
+    companion object { const val ACTION_MEDIA_PLAYER = (BuildConfig.APPLICATION_ID + ".OPEN_PLAYER") }
     var mediaPlayerRequest by mutableIntStateOf(0); private set
     private val model by viewModels<AuraViewModel>()
     override fun onCreate(savedInstanceState: Bundle?) {

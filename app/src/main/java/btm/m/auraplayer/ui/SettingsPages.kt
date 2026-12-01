@@ -81,7 +81,10 @@ fun SettingsPage(model: AuraViewModel, padding: PaddingValues, open: (String) ->
                     tr("disable_cloud_summary", "开启后隐藏并关闭网易云音乐、QQ音乐等所有云端功能，成为纯本地播放器"),
                     checked = value.cloudDisabled, onCheckedChange = { checked -> model.updateSettings { it.copy(cloudDisabled = checked) } })
                 BlurAnimatedVisibility(visible = !value.cloudDisabled, label = "cloud-settings-entry") {
-                    Preference(tr("cloud", "云端")) { open("cloud_settings") }
+                    Column {
+                        Preference(tr("cloud", "云端")) { open("cloud_settings") }
+                        Preference(tr("lx_sources", "自定义音源")) { open("lx_sources") }
+                    }
                 }
                 Preference(tr("local", "本地")) { open("local_settings") }
                 Preference(tr("artist_and_album", "艺术家与专辑")) { open("artist_album_settings") }

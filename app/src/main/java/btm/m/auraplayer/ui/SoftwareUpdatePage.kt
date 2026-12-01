@@ -128,6 +128,20 @@ fun SoftwareUpdatePage(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val backdrop = LocalToolbarBackdrop.current
+    if (!AppUpdateManager.updateChecksAvailable) {
+        LazyColumn(pageContentModifier(), contentPadding = padding) {
+            item {
+                Group(tr("software_update", "软件更新")) {
+                    Preference(
+                        title = "OhMyMusic",
+                        summary = tr("ohmymusic_update_unavailable", "当前版本通过项目源码和 APK 发布。"),
+                        enabled = false,
+                    ) {}
+                }
+            }
+        }
+        return
+    }
     var state by remember { mutableStateOf<UpdateState>(UpdateState.Checking) }
     var downloadId by remember { mutableStateOf<Long?>(null) }
     var downloadProgress by remember { mutableIntStateOf(0) }

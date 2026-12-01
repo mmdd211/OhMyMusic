@@ -79,13 +79,22 @@ class PlaybackService : MediaSessionService() {
         val http = OkHttpDataSource.Factory(btm.m.auraplayer.data.CloudHttpClient.media)
             .setDefaultRequestProperties(mapOf("Referer" to "https://music.163.com/"))
         val audioCache = PlaybackAudioCache.get(this)
+        fun nativeScope(uri: Uri, qq: Boolean): String {
+            if (!app.lxSources.nativeUsesAccount(uri)) return "ohmy-public"
+            return if (qq) app.qqAudioCacheScope() else app.neteaseAudioCacheScope()
+        }
+        fun netease(uri: Uri) = if (app.lxSources.nativeUsesAccount(uri)) app.api else app.publicCatalog.netease
+        fun qq(uri: Uri) = if (app.lxSources.nativeUsesAccount(uri)) app.qq else app.publicCatalog.qq
         val resolving = ResolvingDataSource.Factory(http) { spec ->
             if (spec.uri.scheme == "aura" && spec.uri.host == "netease") {
                 val id = spec.uri.lastPathSegment?.toLongOrNull() ?: throw java.io.IOException("INVALID_SONG")
                 val level = spec.uri.getQueryParameter("quality") ?: PlaybackPreferences(this).defaultQualityFor(isQq = false).level
-                val resolvedUrl = app.api.resolveBlocking(id, level)
-                val cacheKey = playbackAudioCacheKey("netease", "$id", level, app.neteaseAudioCacheScope())
+                val resolvedUrl = netease(spec.uri).resolveBlocking(id, level)
+                val cacheKey = playbackAudioCacheKey("netease", "$id", level, nativeScope(spec.uri, qq = false))
                 val resolvedInfo = PlaybackStreams.records[id]
+                if (app.lxSources.options.value.strictQuality && resolvedInfo?.level != level &&
+                    spec.uri.getQueryParameter("ohmyMeteredCap") != "1"
+                ) throw java.io.IOException("REQUESTED_QUALITY_UNAVAILABLE")
                 if (cacheKey != null) {
                     if (resolvedInfo?.isTrial == true) {
                         PlaybackAudioCache.markTrialKey(cacheKey)
@@ -101,9 +110,12 @@ class PlaybackService : MediaSessionService() {
             } else if (spec.uri.scheme == "aura" && spec.uri.host == "qqmusic") {
                 val mid = spec.uri.lastPathSegment ?: throw java.io.IOException("INVALID_SONG")
                 val level = spec.uri.getQueryParameter("quality") ?: PlaybackPreferences(this).defaultQualityFor(isQq = true).level
-                val resolvedUrl = app.qq.resolveBlocking(mid, level)
-                val cacheKey = playbackAudioCacheKey("qqmusic", mid, level, app.qqAudioCacheScope())
+                val resolvedUrl = qq(spec.uri).resolveBlocking(mid, level)
+                val cacheKey = playbackAudioCacheKey("qqmusic", mid, level, nativeScope(spec.uri, qq = true))
                 val resolvedInfo = PlaybackStreams.qqRecords[mid]
+                if (app.lxSources.options.value.strictQuality && resolvedInfo?.level != level &&
+                    spec.uri.getQueryParameter("ohmyMeteredCap") != "1"
+                ) throw java.io.IOException("REQUESTED_QUALITY_UNAVAILABLE")
                 if (cacheKey != null && resolvedInfo != null) {
                     PlaybackAudioCache.saveStreamInfo(this, cacheKey, resolvedInfo)
                 }
@@ -126,8 +138,8 @@ class PlaybackService : MediaSessionService() {
                     val requestedQuality = StreamQuality.entries.firstOrNull { it.level == requestedLevel } ?: StreamQuality.STANDARD
                     val metered = !manualOverride && btm.m.auraplayer.data.NetworkTrafficPolicy.isMetered(this)
                     val targetQuality = prefs.effectiveQuality(requestedQuality, metered)
-                    val scope = if (host == "netease") app.neteaseAudioCacheScope() else app.qqAudioCacheScope()
-                    val effectiveLevel = if (metered && targetQuality != requestedQuality) {
+                    val scope = nativeScope(uri, qq = host == "qqmusic")
+                    val effectiveLevel = if (metered && targetQuality != requestedQuality && scope != "ohmy-public") {
                         val cached = if (host == "netease") {
                             trackId.toLongOrNull()?.let { songId ->
                                 PlaybackAudioCache.findCachedQuality(this, songId, requestedQuality, targetQuality)
@@ -146,6 +158,9 @@ class PlaybackService : MediaSessionService() {
                     if (key != null && PlaybackAudioCache.isFullyCached(this, key)) {
                         val restored = PlaybackAudioCache.readStreamInfo(this, key)
                             ?: StreamInfo(level = effectiveLevel, codec = "", bitrate = 0, sampleRate = 0)
+                        if (app.lxSources.options.value.strictQuality && !metered && restored.level != effectiveLevel) {
+                            throw java.io.IOException("REQUESTED_QUALITY_UNAVAILABLE")
+                        }
                         if (host == "netease") {
                             trackId.toLongOrNull()?.let { songId -> PlaybackStreams.records[songId] = restored }
                         } else {
@@ -153,7 +168,15 @@ class PlaybackService : MediaSessionService() {
                         }
                     }
                     val effectiveUri = if (effectiveLevel != uri.getQueryParameter("quality") || manualOverride) {
-                        uri.buildUpon().clearQuery().appendQueryParameter("quality", effectiveLevel).build()
+                        uri.buildUpon().clearQuery().apply {
+                            for (name in uri.queryParameterNames) {
+                                if (name != "quality" && name != "manual") {
+                                    uri.getQueryParameters(name).forEach { appendQueryParameter(name, it) }
+                                }
+                            }
+                            appendQueryParameter("quality", effectiveLevel)
+                            if (metered && targetQuality != requestedQuality) appendQueryParameter("ohmyMeteredCap", "1")
+                        }.build()
                     } else {
                         uri
                     }
@@ -169,7 +192,34 @@ class PlaybackService : MediaSessionService() {
                 spec
             }
         }
-        val source = DefaultDataSource.Factory(this, cloudSource)
+        val routeFactory = androidx.media3.datasource.DataSource.Factory {
+            SourceRoutingDataSource(this, cloudSource, app.lxSources, app.publicCatalog, hasAccount = { platform ->
+                when (platform) {
+                    btm.m.auraplayer.catalog.MusicPlatform.NETEASE -> app.cookie.isNotBlank()
+                    btm.m.auraplayer.catalog.MusicPlatform.QQ -> app.qqCookie.isNotBlank()
+                    else -> false
+                }
+            }) { uri, quality ->
+                val ref = uri.playbackTrackRef()
+                when (ref?.platform) {
+                    btm.m.auraplayer.catalog.MusicPlatform.NETEASE -> {
+                        val id = ref.id.toLongOrNull()
+                        if (id == null) false else {
+                            val stream = netease(uri).resolveFullStream(id, quality.level)
+                            !stream.info.isTrial && stream.info.level == quality.level
+                        }
+                    }
+                    btm.m.auraplayer.catalog.MusicPlatform.QQ -> {
+                        if (uri.getQueryParameter("lxQqPublic") != "1") false else {
+                            qq(uri).resolveBlocking(ref.id, quality.level)
+                            PlaybackStreams.qqRecords[ref.id]?.let { !it.isTrial && it.level == quality.level } == true
+                        }
+                    }
+                    else -> false
+                }
+            }
+        }
+        val source = DefaultDataSource.Factory(this, routeFactory)
         val mediaSourceFactory = DefaultMediaSourceFactory(source, AuraExtractorsFactory())
         val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 30_000, 1_500, 3_000)

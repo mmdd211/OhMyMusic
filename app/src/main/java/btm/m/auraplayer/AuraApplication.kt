@@ -13,6 +13,17 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import okio.Path.Companion.toOkioPath
 
 class AuraApplication : Application(), SingletonImageLoader.Factory {
+    internal val publicCatalog by lazy {
+        val cache = CloudMetadataCache(cacheDir.resolve("public-metadata"))
+        btm.m.auraplayer.catalog.PublicCatalog(
+            NeteaseApi({ "" }, { "" }, metadataCache = cache),
+            QqMusicApi({ "" }, { "" }, { "" }, metadataCache = cache),
+        ) { ::settings.isInitialized && !settings.value.cloudDisabled }
+    }
+
+    internal val lxSources by lazy {
+        btm.m.auraplayer.sources.LxSources(this) { ::settings.isInitialized && !settings.value.cloudDisabled }
+    }
     lateinit var nowPlaying: btm.m.auraplayer.playback.NowPlayingSettings; private set
     lateinit var rearScreen: btm.m.auraplayer.rear.RearScreenSettings; private set
     lateinit var llmTranslation: btm.m.auraplayer.lyrics.LlmTranslationSettings; private set
@@ -38,6 +49,7 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
     @Volatile var endpoint: String = ""; private set
     override fun onCreate() {
         super.onCreate()
+        if (getProcessName().startsWith(packageName + ":lx_source")) return
         settings = AuraSettings(this)
         navigationMaterial = btm.m.auraplayer.ui.navigation.NavigationMaterialStore(this)
         nowPlaying = btm.m.auraplayer.playback.NowPlayingSettings(this)
@@ -80,6 +92,7 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
     }
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (!::settings.isInitialized) return
         cutoutRingController.onConfigurationChanged()
         if (btm.m.auraplayer.widget.WidgetUpdateCoordinator.hasActiveWidgets(this)) {
             btm.m.auraplayer.widget.WidgetUpdateCoordinator.requestUpdate(this)

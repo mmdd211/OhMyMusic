@@ -1056,13 +1056,17 @@ class NeteaseApi(
     private fun usableSongUrl(song: JSONObject?): String? =
         song?.optString("url")?.takeIf { it.isNotBlank() && it != "null" }
 
-    fun resolveBlocking(id: Long, level: String = "standard"): String {
+    fun resolveBlocking(id: Long, level: String = "standard"): String = resolveFullStream(id, level).url
+
+    internal data class NativeStream(val url: String, val info: btm.m.auraplayer.playback.StreamInfo)
+
+    internal fun resolveFullStream(id: Long, level: String): NativeStream {
         val urlKey = "${cacheScope()}:$id:$level"
         val now = System.currentTimeMillis()
         synchronized(resolvedUrlCache) {
             resolvedUrlCache[urlKey]?.takeIf { it.expiresAtMs > now }?.let { cached ->
                 btm.m.auraplayer.playback.PlaybackStreams.records[id] = cached.info
-                return cached.url
+                return NativeStream(cached.url, cached.info)
             }
         }
         val response = requestBlocking("song/url/v1", mapOf("id" to "$id", "level" to level, "unblock" to "false"))
@@ -1113,7 +1117,7 @@ class NeteaseApi(
         synchronized(resolvedUrlCache) {
             resolvedUrlCache[urlKey] = CachedStreamUrl(resolved, streamInfo, now + STREAM_URL_CACHE_MS)
         }
-        return resolved
+        return NativeStream(resolved, streamInfo)
     }
     private fun parseAccount(profile: JSONObject) = CloudAccount(profile.getLong("userId"), profile.optString("nickname"), profile.optString("avatarUrl"))
     internal fun parseSongs(array: JSONArray): List<Song> = List(array.length()) { i ->

@@ -33,6 +33,8 @@ internal data class UpdateInfo(
 )
 
 internal object AppUpdateManager {
+    // The upstream feeds publish AuraPlayer packages. A fork needs its own release feed.
+    val updateChecksAvailable: Boolean get() = BuildConfig.APPLICATION_ID == "btm.m.auraplayer"
     private const val PREFS_NAME = "software_update"
     private const val KEY_UPDATE_CHANNEL = "update_channel"
     private const val PRIMARY_UPDATE_URL = "https://coldp.github.io/auraplayer-updateinfo/update.json"
@@ -60,6 +62,7 @@ internal object AppUpdateManager {
     }
 
     fun fetchUpdateInfo(channel: UpdateChannel = UpdateChannel.GITHUB): UpdateInfo {
+        check(updateChecksAvailable) { "No update feed is configured for this application" }
         val urls = when (channel) {
             UpdateChannel.GITHUB -> listOf(PRIMARY_UPDATE_URL, RAW_UPDATE_URL)
             UpdateChannel.CLOUD_DISK -> listOf(CLOUD_DISK_UPDATE_URL)
@@ -119,6 +122,7 @@ internal object AppUpdateManager {
     }.getOrDefault(false)
 
     fun installDownloadedApk(context: Context, downloadId: Long): Boolean = runCatching {
+        if (!updateChecksAvailable) return@runCatching false
         val manager = context.getSystemService(DownloadManager::class.java) ?: return@runCatching false
         val cursor = manager.query(DownloadManager.Query().setFilterById(downloadId)) ?: return@runCatching false
         val uri = cursor.use {

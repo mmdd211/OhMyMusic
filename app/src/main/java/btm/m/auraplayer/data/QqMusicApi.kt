@@ -475,7 +475,8 @@ class QqMusicApi(
         val o = array.optJSONObject(i)?.let { it.optJSONObject("songInfo") ?: it } ?: return@mapNotNull null
         val mid = o.optString("songmid", o.optString("mid"))
         if (mid.isBlank()) return@mapNotNull null
-        val id = o.optLong("songid", o.optLong("id")).takeIf { it > 0 } ?: (mid.hashCode().toLong() and 0x7fffffffL)
+        val trackId = o.optLong("songid", o.optLong("id")).takeIf { it > 0 }
+        val id = trackId ?: (mid.hashCode().toLong() and 0x7fffffffL)
         val singers = o.optJSONArray("singer") ?: JSONArray()
         val artist = (0 until singers.length()).mapNotNull { singers.optJSONObject(it)?.optString("name")?.takeIf(String::isNotBlank) }.joinToString(" / ")
         val albumMid = o.optString("albummid", o.optJSONObject("album")?.optString("mid").orEmpty())
@@ -486,7 +487,10 @@ class QqMusicApi(
         val vip = pay?.optInt("pay_play", pay.optInt("payplay", 0)) == 1 || o.optInt("isvip", 0) == 1
         Song(id, o.optString("songname", o.optString("name", o.optString("title"))), artist, album, 0, 0, seconds * 1000L,
             "aura://qqmusic/$mid", albumMid.takeIf { it.isNotBlank() }?.let { "https://y.qq.com/music/photo_new/T002R500x500M000$it.jpg" }.orEmpty(),
-            cloud = true, provider = PROVIDER_QQ, vip = vip)
+            cloud = true, provider = PROVIDER_QQ, vip = vip,
+            qqPublicPlayback = !vip && pay?.optInt("pay_play", pay.optInt("payplay", -1)) == 0,
+            qqTrackId = trackId, qqMediaMid = o.optJSONObject("file")?.optString("media_mid").orEmpty(),
+            qqAlbumMid = albumMid)
     }
 
     private fun String.https() = if (startsWith("http://")) "https://" + removePrefix("http://") else this
