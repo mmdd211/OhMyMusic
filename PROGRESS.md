@@ -4,7 +4,7 @@
 
 - 日期为 2026-12-01。
 - 工作目录为 `D:/KAFA/Workspace/ohter/OhMymusic`。
-- 已检出 AuraPlayer `ff00e1de6b0b99beb37b13e2ceea1ee771b2774c`，开发分支为 `ohmymusic`，上游 remote 为 `upstream`。
+- 已检出 AuraPlayer `ff00e1de6b0b99beb37b13e2ceea1ee771b2774c`，原四阶段工作由 `ohmymusic` 分支保留，AuraPlayer 上游为 `upstream`。
 - 已查阅 AuraPlayer 播放、账号、曲库与导航，以及洛雪两端脚本运行、匹配和备份实现。基线的上游 Debug CI 通过。实际本机构建记录见 [TESTING.md](TESTING.md)。
 - 建立七份项目文档，用文档交接各阶段，完成情况以 Git 和实际测试证据为准。
 
@@ -54,7 +54,12 @@
 - 等待合法可用目录的功能包括 QQ 榜单和新发行，以及酷狗、酷我、咪咕等平台目录。后续的本机个性化推荐仍待实现。
 - QQ 的官方歌曲收藏、歌单写入与专辑状态回读，以及网易云官方建歌单或歌单收藏等缺少已验证的接口。QQ 已有的专辑写入保留，并核对操作响应。
 - Android 13+ ARM64 ADB 设备及授权账号和真实音源当前未接入。真实登录、官方实写、授权媒体、隔离进程异常恢复、覆盖安装、备份调度、视觉和后台控制等待实机验证。
-- 新会话从 AGENTS.md 开始核对，再依 TESTING.md 在授权设备上完成回归。当前开发分支为 ohmymusic，四阶段提交均保留在 Git 历史。
+- 新会话从 AGENTS.md 开始核对，再依 TESTING.md 在授权设备上完成回归。四阶段提交均保留在 Git 历史。后续工作以 `main` 的稳定版本为基础。
+
+## GitHub 仓库与分支
+
+- [OhMyMusic](https://github.com/mmdd211/OhMyMusic) 是权威 `origin`，AuraPlayer 保留为 `upstream`。`main` 继承全部原始提交与四阶段进度，原 `ohmymusic` 分支作为本机里程碑保留。
+- 功能开发使用 `feature/*`，上游同步使用 `maintenance/*`。凭证、签名、构建产物、环境和私人曲库的忽略规则已补齐。Debug CI 随主分支运行，签名 Release 由明确的标签或手动操作触发。
 
 ## 本机临时目录
 

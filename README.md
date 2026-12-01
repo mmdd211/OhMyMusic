@@ -1,8 +1,18 @@
+# OhMyMusic
+
+OhMyMusic 是基于 [AuraPlayer](https://github.com/ColdP/AuraPlayer) 的独立 Android 音乐播放器，包名为 `btm.m.ohmymusic`，要求 Android 13+ 和 ARM64。它沿用上游的 MIUIX、Backdrop 和 Media3，并提供匿名多平台搜索、独立 SQLite 曲库、洛雪兼容音源和全局换源。设备与账号验收状态见 [PROGRESS.md](PROGRESS.md)。
+
+从 [AGENTS.md](AGENTS.md) 开始阅读仓库约定。构建、签名与同步上游的步骤见 [TESTING.md](TESTING.md)。本项目沿用 [AGPL-3.0](LICENSE)，并保留 [上游版权与第三方归属](NOTICE.md)。
+
+## 上游 AuraPlayer 文档
+
+以下原项目介绍和语言版本保留其原有项目链接。
+
 <p align="center">
   <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Aura Player 图标" width="128">
 </p>
 
-<h1 align="center"><strong>Aura Player</strong></h1>
+<h3 align="center"><strong>Aura Player</strong></h3>
 
 <p align="center">基于 MIUIX 与 Backdrop 的开源 Android 本地与云端（网易云音乐 / QQ音乐）播放器。</p>
 

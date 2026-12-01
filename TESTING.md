@@ -110,13 +110,21 @@ Release 任务使用 :app:assembleRelease。签名可使用 releaseStoreFile、r
 
 ### 合并 AuraPlayer 上游
 
-先在干净的 ohmymusic 工作树分出维护分支。在维护分支解决冲突后，检查 Android Manifest、包名、公开目录和原账号、播放与音源、独立曲库各边界，再比较全量测试及签名安装结果。
+先从已同步的 `main` 分出维护分支。在维护分支解决冲突后，检查 Android Manifest、包名、公开目录和原账号、播放与音源、独立曲库各边界，再比较全量测试及签名安装结果。
 
 ```powershell
 git fetch upstream
-git switch -c maintenance/upstream-merge ohmymusic
+git switch main
+git pull --ff-only origin main
+git switch -c maintenance/upstream-merge
 git merge --no-ff upstream/main
 .\gradlew.bat --no-daemon --continue :app:testDebugUnitTest :app:assembleDebug
 ```
 
-当前基线是 ff00e1d。若需重测原版单测，可另建临时工作树，使用提交 54173fa 的测试夹具修正，依照本文件的既有测试基线对照失败项。验收完更新 PROGRESS.md、ARCHITECTURE.md、DECISIONS.md 和本文件，再把通过核对的维护分支提交并合入 ohmymusic。
+当前基线是 ff00e1d。若需重测原版单测，可另建临时工作树，使用提交 54173fa 的测试夹具修正，依照本文件的既有测试基线对照失败项。验收完更新 PROGRESS.md、ARCHITECTURE.md、DECISIONS.md 和本文件，再将维护分支推送到 `origin`，复核通过后合入 `main`。
+
+## GitHub 接入复验 2026-12-01
+
+- 验证 23 个应忽略样例、7 份交接文档及脚本运行时应纳入版本控制，暂无匹配新增忽略规则的已跟踪文件。对发布前 50 个可达提交做敏感路径与高置信度凭证模式检查，结果无匹配。
+- 重新运行全量 testDebugUnitTest 与 assembleDebug。367 项中 361 项通过，6 项失败仍与既有基线一致。Debug 打包及签名核验通过，本次 SHA-256 为 0344213C28397D3DF849FA7BD11D51A7A6E6606C2F53039C3BAC1D9AD115F18F。
+- 本机运行 Issue 表单脚本的 17 项单测，全部通过。GitHub 签名 Release 可通过版本标签或手动任务触发，常规 main 推送运行 Debug CI。

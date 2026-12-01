@@ -106,3 +106,4 @@
 - 交付编译、开发、Release 签名、LX 兼容、数据库迁移、备份、测试及合并上游说明。区分已实现、未实现、未经验证。
 - 项目根目录持续维护 AGENTS、REQUIREMENTS、PLAN、PROGRESS、ARCHITECTURE、DECISIONS、TESTING 七份文档。AGENTS 简洁并给出阅读顺序。
 - 每阶段实际编译与测试，检查原功能，更新文档，创建可追溯 Git commit，记录完成情况、剩余问题和下一阶段。后续从仓库和文档即可接手。
+- 项目托管在 [OhMyMusic](https://github.com/mmdd211/OhMyMusic)。保留完整 AuraPlayer 提交历史和 `upstream`，`origin` 用于发布已确认提交。`main` 作为稳定分支，独立功能分别测试和提交。已有远端历史通过常规合并或快进保留。

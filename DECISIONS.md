@@ -2,7 +2,7 @@
 
 ## 已确认
 
-- **版本与合并**。从 AuraPlayer `ff00e1d` 新建 `ohmymusic` 分支，`upstream` 指向官方仓库。保持原组件边界，未来在专用分支合并 `upstream/main`，构建和回归过关后进入开发分支。
+- **版本与合并**。AuraPlayer `ff00e1d` 及其完整提交历史保留在 OhMyMusic 的 `main`。`origin` 为 OhMyMusic，`upstream` 为 AuraPlayer。新增功能使用 `feature/*`。在 `maintenance/*` 分支合并 `upstream/main`，构建和回归通过后再合入 `main`。
 - **独立安装**。计划采用 `btm.m.ohmymusic` 作为 APK applicationId，源码 namespace 仍为 `btm.m.auraplayer`。复核 FileProvider、Shizuku、内部 Intent、登录结果和更新渠道。原版数据使用授权导出文件迁移。同包同签名且版本递增时验证覆盖升级。
 - **运行时**。QuickJS-KT 1.1.0 加 Android 隔离 Service，兼顾移动端语义、同步工具与中断能力。上游库 ARM64 ELF 对齐已检查。AndroidX JavaScriptEngine 依赖设备 WebView，普通 WebView 还涉及更广的运行能力与账号会话。应用将使用 LX API，避免重复设计脚本规范。
 - **网络**。公网 HTTPS 默认可用，公网 HTTP 逐音源确认，自建 HTTPS 的授权限于对应主机、端口及地址。默认屏蔽未授权内网及本机地址。每次重定向验证连接地址，账号客户端和脚本网络严格隔离。
