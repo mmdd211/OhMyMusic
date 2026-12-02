@@ -9,7 +9,6 @@ import android.media.ExifInterface
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.provider.MediaStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -39,7 +38,6 @@ internal enum class MotionPhotoVendorProtocol {
  * into MediaStore.
  */
 internal object MotionPhotoExporter {
-    private const val SAVE_DIR_NAME = "Aura Player"
     private const val XMP_APP1_HEADER = "http://ns.adobe.com/xap/1.0/\u0000"
     private const val OPLUS_USER_COMMENT = "oplus_8388608"
     private const val SAMSUNG_FIELD_NAME = "MotionPhoto_Data"
@@ -485,7 +483,7 @@ internal object MotionPhotoExporter {
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Images.Media.MIME_TYPE, mimeType)
-            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/$SAVE_DIR_NAME")
+            put(MediaStore.Images.Media.RELATIVE_PATH, PublicMediaPaths.PICTURES)
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
@@ -514,7 +512,7 @@ internal object MotionPhotoExporter {
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/$SAVE_DIR_NAME")
+            put(MediaStore.Video.Media.RELATIVE_PATH, PublicMediaPaths.MOVIES)
             put(MediaStore.Video.Media.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return false

@@ -10,7 +10,10 @@ import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.work.*
 import btm.m.auraplayer.R
+import btm.m.auraplayer.data.PublicMediaPaths
 import btm.m.auraplayer.data.Song
+import btm.m.auraplayer.data.decodeSongArtists
+import btm.m.auraplayer.data.encodeSongArtists
 import btm.m.auraplayer.playback.DownloadSource
 import btm.m.auraplayer.playback.PlaybackAudioCache
 import btm.m.auraplayer.ui.tr
@@ -23,6 +26,14 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
+internal fun decodeDownloadedSong(record: JSONObject): Song = Song(
+    record.getLong("id"), record.optString("title"), record.optString("artist"), record.optString("album"),
+    record.optLong("albumId"), record.optLong("artistId"), record.optLong("duration"), record.optString("uri"),
+    record.optString("artwork"),
+    relativePath = record.optString("relativePath").ifBlank { PublicMediaPaths.LEGACY_MUSIC },
+    artists = decodeSongArtists(record.optString("artists")),
+)
+
 /** DownloadManager owns network transfer; WorkManager durably owns conversion, tagging and publishing. */
 object MusicDownloads {
     private val cachedDownloadIds = AtomicLong(0L)
@@ -33,28 +44,20 @@ object MusicDownloads {
         completedPreferences(context).contains("${song.id}:${quality.level}")
 
     fun downloadedSongs(context: Context): List<Song> = completedPreferences(context).all.values.mapNotNull { value ->
-        runCatching {
-            val o = JSONObject(value as String)
-            Song(o.getLong("id"), o.optString("title"), o.optString("artist"), o.optString("album"),
-                o.optLong("albumId"), o.optLong("artistId"), o.optLong("duration"), o.optString("uri"),
-                o.optString("artwork"), relativePath = "Music/Aura Player/", cloud = false,
-                artists = btm.m.auraplayer.data.decodeSongArtists(o.optString("artists")))
-        }.getOrNull()
+        runCatching { decodeDownloadedSong(JSONObject(value as String)) }.getOrNull()
     }.distinctBy { it.key }
 
-    internal fun markDownloaded(context: Context, song: Song, quality: String, publishedUri: String) {
+    internal fun markDownloaded(context: Context, info: JSONObject, publishedUri: String) {
+        val song = decodeDownloadedSong(info)
+        val quality = info.optString("quality")
         check(completedPreferences(context).edit().putString("${song.id}:$quality", JSONObject().apply {
             put("id", song.id); put("title", song.title); put("artist", song.artist); put("album", song.album)
             put("albumId", song.albumId); put("artistId", song.artistId); put("duration", song.duration)
-            put("uri", publishedUri); put("artwork", song.artwork); put("artists", btm.m.auraplayer.data.encodeSongArtists(song.artists))
+            put("uri", publishedUri); put("artwork", song.artwork); put("artists", encodeSongArtists(song.artists))
+            put("relativePath", song.relativePath)
         }.toString()).commit())
     }
 
-    internal fun markDownloaded(context: Context, info: JSONObject, publishedUri: String) {
-        markDownloaded(context, Song(info.getLong("id"), info.optString("title"), info.optString("artist"), info.optString("album"),
-            info.optLong("albumId"), info.optLong("artistId"), info.optLong("duration"), publishedUri, info.optString("artwork"),
-            artists = btm.m.auraplayer.data.decodeSongArtists(info.optString("artists"))), info.optString("quality"), publishedUri)
-    }
     fun enqueue(context: Context, song: Song, source: DownloadSource): Long {
         val cacheKey = PlaybackAudioCache.key(context, song.id, source.quality)
         val cachedId = -(System.currentTimeMillis() * 1000L + (cachedDownloadIds.incrementAndGet() % 1000L))
@@ -95,7 +98,7 @@ object MusicDownloads {
         JSONObject().put("id", song.id).put("title", song.title).put("artist", song.artist)
             .put("album", song.album).put("albumId", song.albumId).put("artistId", song.artistId).put("duration", song.duration)
             .put("artwork", song.artwork).put("track", song.track).put("year", song.year)
-            .put("artists", btm.m.auraplayer.data.encodeSongArtists(song.artists))
+            .put("artists", encodeSongArtists(song.artists))
             .put("quality", source.quality.level).put("codec", source.codec).put("name", name)
             .put("cachedSource", cachedSource ?: "").put("started", System.currentTimeMillis())
 }
@@ -144,16 +147,18 @@ class MusicDownloadWorker(context: Context, parameters: WorkerParameters) : Coro
                 put(MediaStore.Audio.Media.MIME_TYPE, if (audio.codec == "flac") "audio/flac" else "audio/mpeg")
                 put(MediaStore.Audio.Media.TITLE, audio.tags.title); put(MediaStore.Audio.Media.ARTIST, audio.tags.artist)
                 put(MediaStore.Audio.Media.ALBUM, audio.tags.album)
-                put(MediaStore.Audio.Media.RELATIVE_PATH, "Music/Aura Player/"); put(MediaStore.Audio.Media.IS_PENDING, 1)
+                put(MediaStore.Audio.Media.RELATIVE_PATH, PublicMediaPaths.MUSIC)
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
             }
             val uri = context.contentResolver.insert(MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values) ?: error("MEDIASTORE_INSERT_FAILED")
             published = uri
-            MusicDownloads.save(context, id, info.put("published", uri.toString()))
+            info.put("published", uri.toString()).put("relativePath", PublicMediaPaths.MUSIC)
+            MusicDownloads.save(context, id, info)
             context.contentResolver.openOutputStream(uri, "w")!!.use { output -> tagged.inputStream().use { it.copyTo(output) } }
             context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Audio.Media.IS_PENDING, 0) }, null, null)
             published = null // The completed library entry must survive later cleanup/notification failures.
             MusicDownloads.markDownloaded(context, info, uri.toString())
-            notify(context, id, info.optString("title"), tr("download_complete", "下载完成，已保存到 Music/Aura Player"), uri,
+            notify(context, id, info.optString("title"), tr("download_complete", "下载完成，已保存到 Music/OhMyMusic"), uri,
                 if (audio.codec == "flac") "audio/flac" else "audio/mpeg")
             source.delete(); MusicDownloads.remove(context, id)
             Result.success()

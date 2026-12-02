@@ -861,7 +861,7 @@ private fun OobeFeaturesPage(
         OobeFeatureItem(
             artwork = OobeFeatureArtwork.AURA_SING,
             badge = tr("oobe_feat_sing_badge", "端侧 AI"),
-            title = tr("oobe_feat_sing_title", "Aura Sing 人声伴奏分离"),
+            title = tr("oobe_feat_sing_title", "人声与伴奏分离"),
             description = tr(
                 "oobe_feat_sing_desc",
                 "本地端侧模型实时分离人声与伴奏，无需上传云端，随时调节人声音量开启伴唱。",

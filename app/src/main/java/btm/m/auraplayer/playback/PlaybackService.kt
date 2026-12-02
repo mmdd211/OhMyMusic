@@ -80,6 +80,14 @@ class PlaybackService : MediaSessionService() {
     private var playbackFailureToast: Toast? = null
     override fun onCreate() {
         super.onCreate()
+        val notificationManager = getSystemService(NotificationManager::class.java)
+        notificationManager?.getNotificationChannel(WIDGET_FALLBACK_CHANNEL_ID)?.let { channel ->
+            val name = getString(R.string.widget_playback_channel)
+            if (channel.name != name) {
+                channel.name = name
+                notificationManager.createNotificationChannel(channel)
+            }
+        }
         activeInstance = this
         val app = application as AuraApplication
         val http = OkHttpDataSource.Factory(btm.m.auraplayer.data.CloudHttpClient.media)
@@ -613,14 +621,14 @@ class PlaybackService : MediaSessionService() {
             nm.createNotificationChannel(
                 NotificationChannel(
                     WIDGET_FALLBACK_CHANNEL_ID,
-                    "Aura Player Playback",
+                    getString(R.string.widget_playback_channel),
                     NotificationManager.IMPORTANCE_LOW,
                 ),
             )
         }
         val notification: Notification = NotificationCompat.Builder(this, WIDGET_FALLBACK_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_aura)
-            .setContentTitle("Aura Player")
+            .setContentTitle(getString(R.string.app_name))
             .setSilent(true)
             .build()
         startForeground(WIDGET_FALLBACK_NOTIFICATION_ID, notification)

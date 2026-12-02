@@ -133,6 +133,11 @@
 - `maintenance/app-identity` 将关于页、首次使用流程及中英日三语协议统一为 OhMyMusic。关于页和协议的反馈信息使用 OhMyMusic GitHub 仓库。已移除原作者个人主页、社区群、捐赠入口、头像和赞赏码。应用内开源声明继续列出上游版权与依赖归属。
 - 396 项单测及 Debug 构建通过。小米 11 已覆盖安装并检查中文设置、关于、协议和首次使用页面。三语协议均已从 APK 核对，英文和日文界面待真机复验。
 
+## App 品牌与公共目录
+
+- `maintenance/app-branding` 将播放通知、小组件、听歌报告、歌词分享和导出名称统一为 OhMyMusic。已有下载记录保留原 URI，原目录中的图片和视频保留原位，歌词分享读取新旧字体目录。
+- 398 项单测和 Debug 构建通过。已核对 APK 中的三语文案、公共目录及开源署名。真机覆盖安装、字体选择和实际导出待复验。
+
 ## 本机临时目录
 
 上游基线临时工作树已从 Git 登记移除。Windows 长路径中断了其目录清理，自动审核拦截后续删除命令并返回策略禁止。D:/KAFA/Tools/Android 下的 ohmymusic-baseline、独立 gradle-9.6.1 和 Sdk/.ohmymusic-bootstrap 临时内容仍在。实际 SDK、Wrapper 缓存、源码和 APK 保留。

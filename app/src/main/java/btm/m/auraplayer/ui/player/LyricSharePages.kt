@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.R
+import btm.m.auraplayer.data.PublicMediaPaths
 import btm.m.auraplayer.lyrics.LyricLine
 import btm.m.auraplayer.lyrics.LyricSize
 import btm.m.auraplayer.playback.LyricCopyMode
@@ -317,7 +318,7 @@ internal fun LyricShareRoute(model: AuraViewModel, onBack: () -> Unit, isActive:
                     }
                     LyricExportAction.SAVE_TO_GALLERY -> {
                         val ok = saveLyricBitmapToGallery(context, bitmap, song?.title.orEmpty())
-                        val message = if (ok) tr("lyric_share_saved", "已保存到相册 Pictures/Aura Player")
+                        val message = if (ok) tr("lyric_share_saved", "已保存到相册 Pictures/OhMyMusic")
                         else tr("lyric_share_save_failed", "保存失败，请重试")
                         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                         if (ok) exportDialogOpen = false
@@ -561,7 +562,7 @@ internal fun LyricShareRoute(model: AuraViewModel, onBack: () -> Unit, isActive:
                 val previewFamily = draftFontFamily
                 if (previewFamily != null) {
                     Text(
-                        text = song?.title?.ifBlank { "Aura Player" } ?: "Aura Player",
+                        text = song?.title?.ifBlank { "OhMyMusic" } ?: "OhMyMusic",
                         color = MiuixTheme.colorScheme.onSurface,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -589,7 +590,7 @@ internal fun LyricShareRoute(model: AuraViewModel, onBack: () -> Unit, isActive:
             Text(
                 text = tr(
                     "share_custom_font_folder_hint",
-                    "支持自动读取 Download/Aura Player/Fonts 目录下的字体并添加到字体菜单，使用过的自定义字体也会自动复制到该目录",
+                    "字体菜单会继续读取此前保存的字体。新导入的字体会复制到 Download/OhMyMusic/Fonts。",
                 ),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = .85f),
                 fontSize = 12.sp,
@@ -1396,7 +1397,7 @@ private fun SharePosterStep(
                 SwitchPreference(tr("show_translation", "显示翻译"), checked = showTranslation, onCheckedChange = onTranslationChange)
                 SwitchPreference(tr("show_pronunciation", "显示发音"), checked = showPronunciation, onCheckedChange = onPronunciationChange)
                 SwitchPreference(tr("share_show_song_info", "显示封面与曲目信息"), checked = showSongInfo, onCheckedChange = onSongInfoChange)
-                SwitchPreference(tr("share_show_brand", "显示 AURA PLAYER 行"), checked = showBrand, onCheckedChange = onBrandChange)
+                SwitchPreference(tr("share_show_brand", "显示 OhMyMusic 行"), checked = showBrand, onCheckedChange = onBrandChange)
                 SwitchPreference(tr("share_export_rounded", "导出圆角图片"), checked = showRoundedCorners, onCheckedChange = onRoundedCornersChange)
                 GlassDropdownPreference(
                     title = tr("lyrics_size", "歌词大小"),
@@ -1496,7 +1497,7 @@ private enum class LyricExportAction {
 }
 
 internal fun buildLyricExportFileName(songTitle: String, timestampMs: Long = System.currentTimeMillis()): String {
-    val safeName = songTitle.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifBlank { "Aura_Lyrics" }
+    val safeName = songTitle.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().ifBlank { "OhMyMusic_Lyrics" }
     return "${safeName}_${timestampMs}.png"
 }
 
@@ -1516,7 +1517,7 @@ private suspend fun saveLyricBitmapToGallery(context: Context, bitmap: Bitmap, s
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Aura Player")
+            put(MediaStore.Images.Media.RELATIVE_PATH, PublicMediaPaths.PICTURES)
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val resolver = context.contentResolver
@@ -1539,7 +1540,7 @@ private suspend fun shareLyricBitmap(context: Context, bitmap: Bitmap) {
     val file = withContext(Dispatchers.IO) {
         val dir = context.cacheDir.resolve("lyric-share").apply { mkdirs() }
         dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 7L * 86400000 }?.forEach { it.delete() }
-        dir.resolve("Aura-Lyrics-${System.currentTimeMillis()}.png").apply {
+        dir.resolve("OhMyMusic-Lyrics-${System.currentTimeMillis()}.png").apply {
             outputStream().use { out -> check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) }
         }
     }
@@ -1548,7 +1549,7 @@ private suspend fun shareLyricBitmap(context: Context, bitmap: Bitmap) {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        clipData = ClipData.newRawUri("Aura Lyrics", uri)
+        clipData = ClipData.newRawUri("OhMyMusic Lyrics", uri)
     }
     context.startActivity(Intent.createChooser(intent, tr("share_lyrics", "分享歌词")))
 }
@@ -1570,8 +1571,6 @@ internal fun isSupportedFontHeader(header: ByteArray): Boolean {
     val tag = String(header, 0, 4, Charsets.US_ASCII)
     return isTtf || tag == "OTTO" || tag == "ttcf" || tag == "true"
 }
-
-private const val FONT_DOWNLOAD_SUBDIR = "Aura Player/Fonts"
 
 private data class SavedShareFont(
     val fileName: String,
@@ -1641,19 +1640,20 @@ private suspend fun copyFontToDownloadsFolder(context: Context, sourceFile: File
     withContext(Dispatchers.IO) {
         if (!sourceFile.isFile) return@withContext
         val safeName = sanitizeFontFileName(fileName)
-        val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/$FONT_DOWNLOAD_SUBDIR"
+        val relativePath = "${Environment.DIRECTORY_DOWNLOADS}/${PublicMediaPaths.FONT_DIRECTORY}/"
         val resolver = context.contentResolver
         val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val alreadyInMediaStore = runCatching {
             resolver.query(
                 collection,
                 arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME),
-                "${MediaStore.Downloads.RELATIVE_PATH} LIKE ? AND ${MediaStore.Downloads.DISPLAY_NAME} = ?",
-                arrayOf("%$FONT_DOWNLOAD_SUBDIR%", safeName),
+                "${MediaStore.Downloads.RELATIVE_PATH} = ? AND ${MediaStore.Downloads.DISPLAY_NAME} = ?",
+                arrayOf(relativePath, safeName),
                 null,
             )?.use { cursor -> cursor.moveToFirst() }
         }.getOrDefault(false) == true
-        val publicFile = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "$FONT_DOWNLOAD_SUBDIR/$safeName")
+        val publicFile = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            .resolve(PublicMediaPaths.FONT_DIRECTORY).resolve(safeName)
         if (alreadyInMediaStore || publicFile.isFile) return@withContext
 
         val mime = when (safeName.substringAfterLast('.', "").lowercase()) {
@@ -1687,57 +1687,60 @@ private suspend fun scanDownloadFonts(context: Context): List<SavedShareFont> =
         val discovered = linkedMapOf<String, Pair<String, FontFamily>>()
         val resolver = context.contentResolver
         val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        runCatching {
-            resolver.query(
-                collection,
-                arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads.DATE_MODIFIED),
-                "${MediaStore.Downloads.RELATIVE_PATH} LIKE ?",
-                arrayOf("%$FONT_DOWNLOAD_SUBDIR%"),
-                "${MediaStore.Downloads.DISPLAY_NAME} ASC",
-            )?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
-                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME)
-                val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DATE_MODIFIED)
-                while (cursor.moveToNext()) {
-                    val fileName = cursor.getString(nameCol) ?: continue
-                    if (!isSupportedFontFileName(fileName)) continue
-                    val key = fileName.lowercase()
-                    if (key in discovered) continue
-                    val id = cursor.getLong(idCol)
-                    val stamp = cursor.getLong(dateCol)
-                    val safeFile = sanitizeFontFileName(fileName)
-                    val cached = cacheDir.resolve("${stamp}_$safeFile")
-                    if (!cached.isFile) {
-                        val contentUri = Uri.withAppendedPath(collection, id.toString())
-                        val ok = runCatching {
-                            resolver.openInputStream(contentUri)?.use { input ->
-                                cached.outputStream().use { output -> input.copyTo(output) }
-                            } != null
-                        }.getOrDefault(false)
-                        if (!ok) {
-                            cached.delete()
-                            continue
+        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        for (directory in listOf(PublicMediaPaths.FONT_DIRECTORY, PublicMediaPaths.LEGACY_FONT_DIRECTORY)) {
+            runCatching {
+                resolver.query(
+                    collection,
+                    arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads.DATE_MODIFIED),
+                    "${MediaStore.Downloads.RELATIVE_PATH} LIKE ?",
+                    arrayOf("${Environment.DIRECTORY_DOWNLOADS}/$directory/%"),
+                    "${MediaStore.Downloads.DISPLAY_NAME} ASC",
+                )?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
+                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DISPLAY_NAME)
+                    val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads.DATE_MODIFIED)
+                    while (cursor.moveToNext()) {
+                        val fileName = cursor.getString(nameCol) ?: continue
+                        if (!isSupportedFontFileName(fileName)) continue
+                        val key = fileName.lowercase()
+                        if (key in discovered) continue
+                        val id = cursor.getLong(idCol)
+                        val stamp = cursor.getLong(dateCol)
+                        val safeFile = sanitizeFontFileName(fileName)
+                        val cached = cacheDir.resolve("${id}_${stamp}_$safeFile")
+                        if (!cached.isFile) {
+                            val contentUri = Uri.withAppendedPath(collection, id.toString())
+                            val ok = runCatching {
+                                resolver.openInputStream(contentUri)?.use { input ->
+                                    cached.outputStream().use { output -> input.copyTo(output) }
+                                } != null
+                            }.getOrDefault(false)
+                            if (!ok) {
+                                cached.delete()
+                                continue
+                            }
                         }
+                        decodeValidatedFontFile(cached)?.let { family ->
+                            discovered[key] = fileName to family
+                        } ?: cached.delete()
                     }
-                    decodeValidatedFontFile(cached)?.let { family ->
-                        discovered[key] = fileName to family
-                    } ?: cached.delete()
                 }
             }
-        }
-        runCatching {
-            val publicDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FONT_DOWNLOAD_SUBDIR)
-            publicDir.listFiles()
-                ?.filter { it.isFile && isSupportedFontFileName(it.name) }
-                ?.sortedBy { it.name.lowercase() }
-                ?.forEach { file ->
-                    val key = file.name.lowercase()
-                    if (key !in discovered) {
-                        decodeValidatedFontFile(file)?.let { family ->
-                            discovered[key] = file.name to family
+            runCatching {
+                val publicDir = downloads.resolve(directory)
+                publicDir.listFiles()
+                    ?.filter { it.isFile && isSupportedFontFileName(it.name) }
+                    ?.sortedBy { it.name.lowercase() }
+                    ?.forEach { file ->
+                        val key = file.name.lowercase()
+                        if (key !in discovered) {
+                            decodeValidatedFontFile(file)?.let { family ->
+                                discovered[key] = file.name to family
+                            }
                         }
                     }
-                }
+            }
         }
         val allNames = discovered.values.map { it.first }
         discovered.values.map { (fileName, family) ->

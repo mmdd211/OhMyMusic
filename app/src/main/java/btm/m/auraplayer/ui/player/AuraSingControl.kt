@@ -45,9 +45,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
 /**
- * Right-side Aura Sing microphone trigger matching [LyricOptionsMenu]'s glass material, 44.dp size,
+ * Right-side 人声与伴奏分离 microphone trigger matching [LyricOptionsMenu]'s glass material, 44.dp size,
  * and spring expansion animation. Expands vertically upward into a capsule slider controlling
- * separated Vocal track volume; dragging vocal volume to full (>= 99%) exits Aura Sing.
+ * separated Vocal track volume; dragging vocal volume to full (>= 99%) exits 人声与伴奏分离.
  */
 @Composable
 internal fun AuraSingControl(
@@ -111,11 +111,11 @@ internal fun AuraSingControl(
             )
         }
 
-        // Status hint pill when Aura Sing is active & missing models or actively separating.
+        // Status hint pill when 人声与伴奏分离 is active & missing models or actively separating.
         val statusHint = when {
             !uiState.activeInPlayer -> null
             uiState.trackState is AuraSingTrackState.MissingModels ->
-                tr("aura_sing_player_missing_model", "请先在 设置-音频-Aura Sing 下载模型")
+                tr("aura_sing_player_missing_model", "请先在 设置-音频-人声与伴奏分离 下载模型")
             uiState.trackState is AuraSingTrackState.Separating -> {
                 val pct = ((uiState.trackState as AuraSingTrackState.Separating).progress * 100f).roundToInt().coerceIn(0, 100)
                 tr("aura_sing_player_separating", "音轨分离中 %d%%").format(pct)
@@ -219,7 +219,7 @@ internal fun AuraSingControl(
                 .playerMenuMaterial(backdrop, tint, radius)
                 .clip(shape)
                 .then(pillInteractionModifier)
-                .semantics { contentDescription = tr("aura_sing_title", "Aura Sing") },
+                .semantics { contentDescription = tr("aura_sing_title", "人声与伴奏分离") },
             contentAlignment = Alignment.BottomCenter,
         ) {
             if (p > 0.01f) {
@@ -285,7 +285,7 @@ internal fun AuraSingControl(
             ) {
                 Icon(
                     imageVector = MiuixIcons.Regular.Mic,
-                    contentDescription = tr("aura_sing_title", "Aura Sing"),
+                    contentDescription = tr("aura_sing_title", "人声与伴奏分离"),
                     tint = iconColor,
                     modifier = Modifier.size(20.dp),
                 )

@@ -907,7 +907,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         "llm_auto_language_rules" -> tr("llm_auto_rules_title", "自动翻译语言规则")
         "song_credits" -> tr("production_team", "制作团队")
         "now_playing_settings" -> tr("now_playing_page", "正在播放界面")
-        "aura_sing" -> tr("aura_sing_title", "Aura Sing")
+        "aura_sing" -> tr("aura_sing_title", "人声与伴奏分离")
         "aura_sing_downloads" -> tr("spatial_model_downloads", "模型下载")
         "aura_sing_cache" -> tr("aura_sing_cache_title", "伴奏与人声分离缓存")
         "spatial_cover_downloads" -> tr("spatial_model_downloads", "模型下载")
