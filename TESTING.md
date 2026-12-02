@@ -21,9 +21,9 @@
 | Windows JDK | 已执行 `java -version`，JDK 23 可运行 |
 | 本地上游 Debug 构建 | 已通过，在固定提交的单独工作树运行 :app:assembleDebug |
 | OhMyMusic Debug 包初次检查 | 已打包并核对 V2 签名，包名 btm.m.ohmymusic，最低 API 33，仅 ARM64 |
-| Android 13+ ARM64 真机 | 待检测设备和授权资源 |
+| Android 13+ ARM64 真机 | 小米 11 已接入，阶段结果见下方真机验收记录 |
 
-## 待验收
+## 验收范围
 
 - **LX 兼容与安全**。文件和远程导入、启停、排序、诊断、失败更新保留、两版 API 覆盖、超时、内存和地址验证、进程异常隔离。用自编可授权脚本和合成音频验证，按 API 列出通过及未验证能力。
 - **播放与账号权益**。自动及手动换源、三档权益、音质严格与自动降级、蜂窝限制、试播和 DRM、实际来源、队列与进度、旧请求取消。使用授权账号和服务核验真实场景。
@@ -141,3 +141,190 @@ git merge --no-ff upstream/main
 - 使用 YAML 解析器核对两个 Issue 表单及模板选择器。检查三语 README 和贡献指南的本地链接、OhMyMusic 反馈地址、上游引用及群链接移除结果。
 - 执行 `node --test .github/scripts/issue-triage.test.cjs`。17 项测试全部通过。
 - 在当前默认分支的独立工作树执行 `:app:testDebugUnitTest :app:assembleDebug`。Debug APK 构建通过。369 项 Android 单测中 363 项通过，6 项失败均与「既有测试基线」的用例相同。
+
+## 上游基线单测整修 2026-12-01
+
+`maintenance/upstream-baseline-tests` 从已复核的 `main`（`e2925bf`）分出。下表按既有基线实际失败的位置记录修正。
+
+| 失败用例 | 分类 | 原因与修正 |
+| --- | --- | --- |
+| `AuraAudioProcessorTest.antiClippingTamesInterSampleOversInBypassWhileLeavingNormalSignalsUntouched` | 测试夹具 | Media3 输出缓冲区被读取两次，第二次得到空缓冲区。用例现保存一次读取的结果，并确认限幅一侧的输出长度。 [Media3 输出契约](https://developer.android.com/reference/androidx/media3/common/audio/AudioProcessor#getOutput()) |
+| `CloudMetadataCacheTest.boundedCacheEvictsAndSelectiveInvalidationKeepsOtherPlaylists` | JVM 平台差异 | JVM 单测的 Android stub 在 `JsonReader.beginObject()` 抛错，缓存无法读取键前缀。测试用 JVM 读键器验证容量和定向失效。 [Android 本地单测文档](https://developer.android.com/training/testing/local-tests) |
+| `CloudMetadataCacheTest.repeatedPagesUseDiskButRefreshAndDifferentAccountsUseNetwork` | JVM 平台差异 | 同一读键错误令刷新后的请求继续命中旧磁盘页。测试用相同的磁盘键格式检查重复页、缓存刷新及账号隔离。 |
+| `OfficialNeteaseClientTest.requestsPlaybackAtOfficialEapiWithoutPuttingSessionInUrl` | 测试夹具 | MockWebServer 漏配 EAPI origin。测试将五个客户端 origin 全部指向同一模拟服务，并核对取链只发出一次请求。 |
+| `OfficialNeteaseClientTest.musicDetailUsesEapiFirstAndFallsBackToWeapiWhenEmpty` | 测试夹具 | EAPI 漏配令回退请求消耗了首条模拟响应。测试现断言 EAPI、WEAPI 请求顺序及准确次数。 |
+| `QqMusicApiTest.customAndOfficialArtistAlbumsAndTrackListsClassifyConsistently` | 应用缺陷 | `albumMID` 大小写别名漏解析，导致丢失专辑平台标识，缺省封面也无法生成。新增该别名，空字段继续查找其他别名，同时保留专辑分类、曲目和原有字段断言。 |
+
+Android 端缓存保留原有流式 `JsonReader` 和磁盘格式。网易云测试客户机只允许连接本次模拟服务。QQ 修复使用模拟专辑响应验证，公开接口与页面须在设备上复验。 [QQMusicApi 歌手专辑路由](https://github.com/jsososo/QQMusicApi/blob/master/routes/singer.js)
+
+夹具修正后，音频、缓存和网易云三个类共 18 项定向测试全部通过。完整复验命令如下。
+
+```powershell
+.\gradlew.bat --offline --no-daemon --console=plain --continue :app:testDebugUnitTest :app:assembleDebug
+```
+
+- 全量 74 个测试类共 369 项全部通过，无失败、错误或跳过。JUnit XML 见 `app/build/test-results/testDebugUnitTest`，HTML 见 `app/build/reports/tests/testDebugUnitTest/index.html`。
+- 维护分支的 `app/build/outputs/apk/debug/app-debug.apk` 通过 APK Signature Scheme v2 与 16 KiB 对齐核验。包名 `btm.m.ohmymusic`，最低 API 33，仅 `arm64-v8a`。SHA-256 为 C3A7E18BB7BF2F2991902069E4FBA7D5C263251A1F4F8B948DB4B78ADFF8858F。
+- `adb devices -l` 未列出设备。Android 流式读键、真实 QQ 接口和页面、洛雪隔离进程与实流播放等待真机验收。
+
+## 小米 11 真机验收 2026-12-01
+
+设备为小米 11（M2011K2C），Android 17（API 37），`arm64-v8a`。样本是维护分支 `3a8d718` 的 Debug APK，版本号 1010040。安装后在设备上计算的 APK SHA-256 与构建记录一致。
+
+| 项目 | 结果与证据 |
+| --- | --- |
+| 安装与同装 | `adb -d install -r` 成功，`am start -W` 冷启动到首次使用流程。使用本机留存的上游 Debug APK 验证 `btm.m.auraplayer` 和 `btm.m.ohmymusic` 同时安装，并各自解析出启动 Activity。 |
+| Android 元数据缓存 | 在 `app_process` 中从已安装的 APK 加载 `CloudMetadataCache`，使用默认构造函数与设备的流式 `JsonReader`。合成样本验证两页定向失效、其他账号与目录缓存保留、损坏条目跳过以及刷新后的写回读取。 |
+| 主机构建回归 | 本机重新执行 `:app:testDebugUnitTest :app:assembleDebug` 成功，Gradle 复用了已有输出。原始 JUnit XML 共 369 项通过。 |
+| LX 本地导入与诊断 | 原 APK 选择有效脚本后显示 `Illegal instanceName`。修正 UUID 实例名后的 APK 通过本地导入和可用性检测，正确显示网易云 128k 和 QQ flac。脚本在 `inited` 前断言移动端 binary 保持字节对象、ArrayBuffer 按偏移取值，并断言宿主拒绝未授权的回环 HTTPS 请求。 |
+| LX 错误处理 | 从音源详情选择会抛出异常的新版 JS，应用显示脚本错误并保留上一版名称、版本与平台。播放器仍处于前台。 |
+| 独立曲库与洛雪迁移 | 通过文件选择器导入 GZIP `playListPart_v2`，预览显示 1 个歌单。私有 JSON 备份验证网易云与 QQ 原始 ID、两首曲目的次序和重复项目去重。 |
+| 曲库备份与恢复 | 删除本次生成的测试歌单后，从私有备份预览并恢复，重新打开确认两首曲目及原顺序。经系统文件选择器导出的 JSON v1 保留测试收藏和歌单。开启每日备份后 WorkManager 周期任务注册，实际执行刷新私有备份，测试结束后恢复关闭。 |
+| 同版本覆盖安装 | 修正 APK 以相同签名及相同版本号执行 `adb -d install -r`。端侧 SHA-256 一致，私有备份保持字节一致，重开后歌单及两首原有曲目继续可见。 |
+| 本地播放与收藏 | 使用合成 30 秒 WAV。通过本地曲目菜单独立收藏，再从聚合首页的独立曲库确认同一首曲目可见。MediaSession 显示 `PLAYING`，返回系统桌面后位置从 0 增至约 3 秒，Android 媒体键可暂停。私有备份文件包含该收藏和播放历史。歌词页面可打开，歌词文本及同步样式待人工核对。 |
+| 音乐模式与匿名目录 | 观察到聚合、网易云、QQ 与本地入口，网易云和 QQ 匿名首页显示登录提示。匿名聚合搜索 `JayChou` 在网易云区返回真实曲目。QQ 指定搜索 `JayChou` 和 `Adele` 均显示空结果。同一手机以匿名请求复核 `Adele`，上游 HTTP 200、外层与子请求均返回 0，歌曲数组为空。QQ 实网返回曲目以及歌手专辑实网复验仍待继续。 |
+| 全局关闭云端 | 打开开关后返回本地首页，模式切换隐藏，独立曲库入口仍可用。随后恢复开关，模式切换重新显示。 |
+| 两平台官方登录与歌单复制 | 用户在手机登录两平台。冷启动后仍识别两平台账号，官方歌单均有返回。网易云 162 首与 QQ 17 首的预览完整，写入独立曲库后再次打开，并从私有备份核对数量和原始平台标识。另对 QQ 的 116 首歌单验证完整分页预览。测试收藏在登录和进程重启后继续可见。 |
+| 官方播放 | 从已登录的网易云和 QQ 官方歌单分别选一首曲目，两端均通过 MediaSession 进入 `PLAYING`，随后使用媒体键暂停。此次验证的是在线流启动。 |
+| 网易云官方歌单写入与回读 | 在用户授权的空私密测试歌单中，通过歌曲菜单添加一首现有网易云曲目。每次操作后重新打开歌单，通过复制预览触发首批曲目刷新，读取服务器报数和曲目数后取消预览。添加后两者均为 1，核对曲目标题和艺人后从该歌单移除同一首。再次读取两者均为 0，测试歌单恢复为空。 |
+
+真机复现的 LX 故障来自 `bindIsolatedService` 对实例名的字符限制，修复保留随机 UUID 的十六进制字符。修复后实际重新编译运行 369 项单测，全部通过，无跳过。Debug APK 通过 v2 签名与 16 KiB 对齐核验。修正包 SHA-256 为 714B55114775E38FDDD4F8896CB8E03FFC99344A568AC75CE3AF14172018926B。 [Android 隔离服务实例名规范](https://android.googlesource.com/platform/frameworks/base/%2B/46de7bfccac1ad469c3f59d53e863fa3a2cbac65/core/java/android/content/Context.java)
+
+本轮歌单写入复验运行 `:app:testDebugUnitTest --rerun :app:assembleDebug`。369 项单测通过，无跳过。Debug 构建成功并复用已验签的 APK。
+
+### 待补的真机验收
+
+- 官方收藏、歌单排序及其他官方写入场景，同平台多账号切换和退出账号后的曲库保留，仍需使用对应账号和获授权的测试条目验证。
+- 使用有合法授权的可播曲目及 LX 音源验收真实在线播放、音质、自动与手动换源。继续验证 HTTPS 导入、连接重定向、超时和资源限制。
+- 另验版本号递增的覆盖安装、数据库迁移、锁屏媒体控制、蓝牙输出、歌词文本与同步、主题及视觉效果。本次仅验证同版本覆盖后的数据保留。
+
+## 网易云官方歌单管理 2026-12-01
+
+- 执行 `:app:testDebugUnitTest :app:assembleDebug`，377 项单测全部通过，无跳过。新增 8 项覆盖三种官方 POST 路由、私密及公开创建参数、归属和系统歌单保护、写后回读、删除分页和账号会话隔离。自建代理由 MockWebServer 验证。
+- 小米 11 使用已登录的网易云账号覆盖安装新版。通过「云端」新建一份空私密歌单，回读确认名字、归属和私密状态。用详情菜单重命名，重新刷新确认新名称与 0 首曲目。删除确认只指向这份本轮新建的歌单，服务端分页确认删除后返回云端列表。重新冷启动并刷新后，两次测试名称均无记录，此前的空私密测试歌单继续显示 0 首。
+- 真机功能验收包 SHA-256 为 7EF2B5FDA9135DF4BEE851DD13962BF96B8945D7BB0209EC4C86E7D314CD8EB4。清理源码末尾空行后重新构建和执行全量单测，377 项继续通过。最终 APK 通过 v2 签名和 16 KiB 对齐核验，覆盖安装后端侧 SHA-256 为 46D834AD9D9C2161F7C025BD94324313412CB7C957B212024C3047E52BD74E1C，与本机一致。
+
+## 手动换源与 QQ 搜索回归 2026-12-02
+
+- `.\gradlew.bat --offline --no-daemon --console=plain --continue :app:testDebugUnitTest :app:assembleDebug` 成功。JUnit XML 记录 381 项通过，无失败、错误或跳过。新增用例覆盖官方完整流降级及缓存、拒绝试播和未知音质、QQ 空响应的网页目录回退、分页与匿名凭据隔离，以及拒绝响应直传。
+- 修复前，小米 11 聚合模式按 QQ 音乐搜索《七里香》无结果。主机按应用原请求形状复核时，《七里香》《周杰伦》《光年之外》和 Taylor Swift 均返回空列表；同一 QQ 网页目录接口返回真实结果。修改后，小米 11 在聚合模式限定 QQ 音乐，首条结果为周杰伦同名专辑原版《七里香》。 [杰威尔音乐原版曲目与 QQ 音乐入口](https://www.jvrmusic.com/artist/gallery/detail/1152151605810958336?lang=zh_CN&type=album)
+- QQ 网页目录将原版《七里香》标记为需付费播放。用现有设置复验自动播放和播放页手动选源，两者均显示「原平台未确认完整播放授权」。应用未将这首歌交给第三方脚本取链。
+- 在小米 11 导入并启用临时 LX 测试脚本。网易云对照曲目进入 MediaSession 的 PLAYING 状态，暂停后手动选源触发重新解析。界面显示实际播放仍为网易云，以及对应音源的授权拦截原因。本次场景尚未完成自定义音频解码，脚本可用性不由导入成功推定。 [合成测试音频与 CC0 授权](https://commons.wikimedia.org/wiki/File:440_Sine_wave.ogg)
+- 清理本轮临时脚本及下载文件，停用早期仅用于验证 LX 初始化和隔离的脚本，并恢复测试前的「自定义音源优先」。用户导入的脚本继续启用。
+- 真机功能验收包 SHA-256 为 0A44905FF1C76ABF39FB08806FEE18F1F128F7FE82873FA257066F7BB5371F4F。简化 QQ 搜索空值处理后重新构建并执行全量单测。最终 APK 通过 v2 签名、16 KiB 对齐及覆盖安装后的端侧校验，SHA-256 为 BD0CD3DAEFADF2649171775AAFAEEB276A9CDA19DE5A6D39EF62D68DD8BBCBAA。
+
+## 独立授权音源 2026-12-02
+
+- 运行 `:app:testDebugUnitTest :app:assembleDebug`。JUnit XML 记录 383 项通过，无失败、错误或跳过。新增用例覆盖独立来源不查询原平台、原音质上限、旧索引默认关闭、授权写回及撤销。
+- 改动前在小米 11 核对《爱情讯息》的播放器来源，QQ 为原曲平台，实际线路为网易云音乐账号权益。
+- 真机导入专用 LX 夹具后确认「独立播放授权」初始关闭。对该夹具确认后，重开详情后的开关为开启。更新文件内容后开关恢复关闭，重新确认后可再次使用。
+- QQ 原版《七里香》的目录条目仅用作复现原平台无法完整播放时的路由条件。验收脚本只返回公开授权的合成音频。首轮手动选源已到达媒体网络阶段，Wikimedia 对通用客户端标识返回 HTTP 403，备用 CDN 返回连接重置。主机使用明确标识 OhMyMusic 的 User-Agent 重新验证 Wikimedia 音频可读。 [合成音频的 CC0 声明](https://commons.wikimedia.org/wiki/File:440_Sine_wave.ogg) · [Wikimedia 客户端标识要求](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy)
+- 最终 APK 中，手动选用的独立线路返回 10 秒合成音频，MediaSession 进入 PLAYING，缓冲时间约 9.997 秒，来源面板显示测试源及 QQ 原曲平台。保留「原平台优先」和匿名配置，清除手动选择后通过「按播放策略」复验，MediaSession 再次进入 PLAYING，实际来源为同一测试源。
+- 最终 APK 的 SHA-256 为 3508A90B0413B326D25A167E35B4B3455DCAFDCA09A804E21881C3F81BD1F348，经 v2 签名、16 KiB 对齐和小米 11 覆盖安装核验。用户音源保持原授权设置。其真实候选流以及原平台确实返回试听的场景仍待专项验证。
+- 停止测试播放，移除本轮专用音源及临时文件，并核对原有的「自定义音源优先」和「自动使用」账号权益设置已恢复。
+
+## 酷我与酷狗接入前核验 2026-12-02
+
+| 曲目 | 酷狗官方目录 | 酷我官方目录 |
+| --- | --- | --- |
+| 周杰伦《七里香》 | 歌曲页标明同名专辑和原唱。 [酷狗曲目页](https://www.kugou.com/song/1iwi8c0.html) | 官方歌手页列出同名原唱条目。 [酷我周杰伦歌手页](https://kuwo.cn/newh5/artist/artistDetail?id=336) |
+| 林俊杰《江南》 | 官方精选集列出林俊杰的《江南》，粤语版和现场版另有条目。 [酷狗林俊杰精选集](https://www.kugou.com/yy/special/single/collection_3_572438474_41_0.html) | 官方歌手页列出同名原唱条目。 [酷我林俊杰歌手页](https://kuwo.cn/newh5/artist/artistDetail?id=1062) |
+| 郭静《爱情讯息》 | 歌曲页标明《下一个天亮》专辑。 [酷狗曲目页](https://www.kugou.com/song-36/fl417.html) | 官方歌手页分别列出《爱情讯息》和现场版。 [酷我郭静歌手页](https://kuwo.cn/newh5/artist/artistDetail?id=788) |
+
+- 小米 11 上观察到 QQ《江南》经网易云回退可播。该次 JS 线路提示需要 HTTPS。当前 `PublicCatalog` 接入网易云和 QQ。LX `musicUrl` 接收歌曲的平台及 ID，换到另一平台需要先匹配该平台的曲目，再按该候选取流。新增第三个平台时，候选搜索还需遍历多个目录。 [洛雪自定义源规范](https://lxmusic.toside.cn/desktop/custom-source)
+- 酷狗公开 Android SDK 文档确认搜索和播放能力，调用需开放平台发放的应用 ID 和密钥。开放组件协议要求应用审核，FAQ 说明音频通过其 SDK 播放，对接文档未提供给现有 Media3 播放器使用的播放地址。酷我公开歌手页可核对目录，未找到面向本类独立播放器的公开对接说明。 [酷狗 Android SDK 文档](https://open.kugou.com/docs/open-player/android-sdk.md) · [酷狗组件 FAQ](https://open.kugou.com/docs/open-player/question.md) · [酷狗组件协议](https://open.kugou.com/docs/mini-player/player_sdk_agreement.html?v=1)
+- 小米 11 的官方客户端验收条件未满足。打开手机公共网页的自动化动作被策略拦截，备用浏览器未能初始化。两家仍待核实游客或经批准的测试凭证能否播放这些条目的完整音频。本轮更新调研记录，暂无新增平台 APK。
+- 运行 `:app:testDebugUnitTest`，Gradle 复用既有结果，JUnit XML 仍为 383 项通过，无失败、错误或跳过。
+
+## 跨平台脚本换源 2026-12-02
+
+- 运行 `:app:testDebugUnitTest :app:assembleDebug`，385 项单测通过，无失败、错误或跳过。两项新增回归覆盖多平台候选顺序、每平台的歧义排除、用户确认的同曲，以及脚本请求中的目标平台曲目 ID 和独立尝试标识。
+- 小米 11 覆盖安装 Debug APK，签名校验为 v2 且 16 KiB 对齐。本机和设备 SHA-256 均为 963057DDBD65491422BED3D3D1690A4CFBD4B6967F8F7C2D8F32873DD3607049。
+- 在聚合搜索限定 QQ，从《第二天堂》选林俊杰《江南》，保持「自定义音源优先」并手动指定本次测试脚本。该脚本故意拒绝 QQ 取流，只接受匹配后传入的网易云平台和数值曲目 ID，并返回十秒合成音频。MediaSession 显示 PLAYING 且约 10 秒音频缓冲，来源面板显示「实际播放 OhMyMusic Cross-platform Probe (网易云音乐) · 原曲平台 QQ 音乐」。原曲歌名及专辑显示保持一致。 [测试音频的 CC0 声明](https://commons.wikimedia.org/wiki/File:440_Sine_wave.ogg)
+- 此轮真机使用一个脚本验证跨平台重新取流。多个脚本串行失败时的网络超时和酷我、酷狗的真实线路仍待专项验收。
+- 复验后恢复《江南》原手动选源和手机原有的「关闭所有云端功能」设置，移除本次测试脚本及临时文件。
+
+## 《江南》酷狗与酷我线路复核 2026-12-02
+
+- 通过现有 QQ 匿名目录搜索「江南 林俊杰」，核对《第二天堂》录音，时长 267 秒。酷狗官方歌单列有这一专辑版本。MusicBrainz 的对应录音条目有 ISRC，但 URL 关联中没有酷狗或酷我条目，无法据此建立这两个平台的取流 ID 映射。 [酷狗官方目录](https://www2.kugou.kugou.com/yueku/v9/special/single/9506029-7-1084.html) · [MusicBrainz 专辑记录](https://musicbrainz.org/release/2c46f03f-7b5b-41df-b1d2-ea5676324929)
+- 酷狗 Android SDK 发放的应用 ID 与密钥用于 SDK 鉴权，公开 FAQ 将搜索和播放限定在 SDK 内。当前项目无获批应用配置或适用于现有播放器的独立目录与取流接口。酷我暂无已核实可用于本项目的开发接口。 [酷狗 SDK 接入文档](https://open.kugou.com/docs/open-player/android-sdk.md) · [酷狗开放组件 FAQ](https://open.kugou.com/docs/open-player/question.md) · [酷我用户服务协议](https://2496.kuwo.cn/regterm.html)
+- 对小米 11 执行设备端 APK SHA-256 校验，与此前用合成音频验收 QQ 至网易云换源的 Debug APK 一致。来源面板已有原曲平台、实际播放平台和脚本名称字段。
+
+## 酷狗及酷我官网游客搜索与点播 2026-12-02
+
+在两个官方网页保持游客状态，提交「江南 林俊杰」。QQ 匿名目录中的比对目标为林俊杰《第二天堂》录音，时长 4 分 27 秒。
+
+| 平台 | 游客搜索 | 在官方网页点播 |
+| --- | --- | --- |
+| 酷狗 | 首条为林俊杰《江南》，专辑《第二天堂》，时长 4 分 27 秒。 | 打开播放页后显示扫码登录，播放器未加载音频。 [酷狗曲目页](https://www.kugou.com/mixsong/j4jw929.html) |
+| 酷我 | 首条为林俊杰《江南》，专辑《第二天堂》。 | 点「立即播放」后提示该曲为付费内容，播放器未加载音频。 [酷我曲目页](https://www.kuwo.cn/play_detail/93157) |
+
+- 两家官网关联的服务协议均要求第三方接入获得平台授权。酷狗开放组件提供应用审核及应用级鉴权的搜索路径，公开文档将播放限定在其 SDK 内。酷我未找到可供 OhMyMusic 接入的已授权公开目录。本项目仍缺少同时覆盖目录接入和应用内完整播放的授权路径。 [酷狗官网用户服务协议第 5.1.8 条](https://activity.kugou.com/privacy4pcweb/v-e010f2d0/index.html) · [酷狗开放组件 FAQ](https://open.kugou.com/docs/open-player/question.md) · [酷我官网用户服务协议第 5.1.7 条](https://h5app.kuwo.cn/m/9c0092e0/kwpcuseragreement.html)
+- 重新运行 `:app:testDebugUnitTest --rerun :app:assembleDebug`，385 项单测通过，无失败、错误或跳过。Debug 构建成功，复用既有 APK。小米 11 已安装包与本机构建输出的 SHA-256 均为 `963057DDBD65491422BED3D3D1690A4CFBD4B6967F8F7C2D8F32873DD3607049`。酷狗和酷我的应用内取流、自动换源及来源显示仍待授权线路验收。
+
+## 已保存的酷我曲目信息与独立音源 2026-12-02
+
+- 运行 `:app:testDebugUnitTest :app:assembleDebug`，387 项单测通过，无失败、错误或跳过。新增回归覆盖已导入的洛雪酷我曲目、目标平台 ID 和专辑 ID 映射、录音版本冲突、可信度和用户确认。
+- Debug APK 通过 v2 签名和 16 KiB 对齐校验，成功覆盖安装到小米 11。设备和本地 SHA-256 均为 `4944BCF97CFB1A79797113F003014C5BA4DC91103C2848F2CDB4CA59A3D223DD`。
+- 小米文件选择器默认进入「最近」。切到「浏览 → 下载」后，分别导入测试 `.lxmc` 和 `.js`，在脚本详情确认独立播放授权，开启该脚本。用聚合搜索限定 QQ，选择林俊杰《第二天堂》版《江南》。测试脚本故意拒绝 QQ 取流，收到备份中的合成酷我 ID 才返回十秒 CC0 合成音频。 [测试音频的 CC0 声明](https://commons.wikimedia.org/wiki/File:440_Sine_wave.ogg)
+- 指定测试脚本后，MediaSession 进入 PLAYING，随后暂停时缓冲到 10 秒。清除逐曲手动选源，保持「自定义音源优先」复验，MediaSession 再次进入 PLAYING。两轮均看到「实际播放 OhMyMusic Kuwo QA 1202 (酷我音乐) · 原曲平台 QQ 音乐」。本次验证取流和来源标识，待用获授权音源验证《江南》的酷我录音。
+- 已移除应用中的专用验收音源和测试歌单，并删除手机「下载」中的两份夹具。Windows 自动审核以策略限制驳回本机临时文件删除，文件位于 Git 忽略的 `app/build/verification/lx-saved-kuwo-1202`。
+
+## QQ 搜索的源优先级与酷狗换源 2026-12-02
+
+- 从小米 11 的 OhMyMusic 配置核对，当前为「自定义音源优先」，已启用的首位脚本声明支持 QQ 和酷狗，并确认了该脚本的独立播放授权。QQ《七里香》当时按全局策略选源，MediaSession 记录为取源失败。常规 QQ 歌曲搜索及聚合歌曲搜索均进入共用播放路由。
+- 补充复现使用 QQ 搜出的林俊杰《江南》。即使测试脚本已排第一且有独立播放授权，旧版仍沿用此前对该曲记住的另一音源。新版给搜索点播建立全局策略入口，并增加逐曲旧选择与手动切换的回归用例。
+- 执行 `:app:testDebugUnitTest :app:assembleDebug`，最终 390 项单测通过，无失败、错误或跳过。新用例覆盖现代与旧版洛雪酷狗资料、备份回读、原生 ID 与哈希、音质匹配、录音排除及搜索点播选源。
+- 最终 Debug APK 通过 v2 签名及 16 KiB 对齐校验，已覆盖安装到小米 11。设备端和本机 SHA-256 相同，均为 `611D435DBDB6F58C751C93B2E21592D4376CEDC6AA94FA4EBD5556309B83CF14`。
+- QQ 搜索得到周杰伦《七里香》的 4 分 59 秒版本。首份测试的 4 分 04 秒条目未参与自动回退，来源面板提示缺少可匹配的酷狗版本。随后使用匹配时长的合成酷狗条目继续复验。
+- 从聚合搜索限定 QQ，直接点周杰伦《七里香》。测试脚本主动拒绝 QQ 取链，收到合成酷狗 ID 及普通、无损哈希后才返回 CC0 合成音频。MediaSession 进入 PLAYING，缓冲到 10 秒。来源面板显示「实际播放 OhMyMusic Kg QA 1202 (酷狗音乐) · 原曲平台 QQ 音乐」。 [测试音频的 CC0 声明](https://commons.wikimedia.org/wiki/File:440_Sine_wave.ogg)
+- 从同一搜索入口直接点林俊杰《第二天堂》版《江南》，确认此前记住的逐曲音源仍已保存。MediaSession 进入 PLAYING，来源面板显示「实际播放 OhMyMusic Kg QA 1202 (QQ 音乐) · 原曲平台 QQ 音乐」，证实此次点播采用全局优先脚本。两轮均用合成音频验证，用户自备脚本的完整歌曲尚待单独验证。
+- 真机验收完成后移除了专用测试脚本、测试歌单及手机下载目录中的两份验收文件。
+
+## 同一音源的全平台换源 2026-12-02
+
+- 执行 `:app:testDebugUnitTest :app:assembleDebug`，392 项单测通过，无失败、错误或跳过。新增用例覆盖所有已建模在线平台的曲库候选、咪咕及 QQ 曲目字段和多次恢复排除已试线路。
+- Debug APK 通过 v2 签名和 16 KiB 对齐检查，已覆盖安装到小米 11。设备和本机 APK 的 SHA-256 均为 `9298603FBFB7E0B4C2B56474ABE99E266066758F94E649F1031F0999409E8926`。
+- 在小米 11 导入包含四条同录音资料的专用测试歌单，使用声明五个平台的单个测试脚本。它为 QQ 和酷狗配置取链失败，为网易云和酷我配置非音频响应，只有在拿到正确的咪咕曲目信息时返回 CC0 合成音频。 [合成音频](https://commons.wikimedia.org/wiki/File:440_Sine_wave.ogg)
+- QQ 搜索限定歌曲《七里香》，常规点播和手动指定同一个测试脚本均进入 PLAYING。两轮缓冲到 10 秒，来源面板均显示「实际播放 OhMyMusic All LX QA 1202 (咪咕音乐) · 原曲平台 QQ 音乐」。手动用例核对了所选脚本并恢复了测试前的逐曲设置。已确认同一脚本的多平台回退，实际商业录音和用户自备脚本待单独验证。
+- 验收后移除了专用测试脚本、测试歌单及下载目录中的两份验收文件。
+
+## 播放失败自动跳歌 2026-12-02
+
+- 执行 `:app:testDebugUnitTest :app:assembleDebug`。396 项单测通过，失败、错误及跳过均为 0。新增四项回归覆盖列表循环停止、随机顺序与重复曲目、顺序队尾及单曲、队列变化或重置。
+- Debug APK 通过 v2 签名及 16 KiB 对齐检查。本机与覆盖安装到小米 11 的包 SHA-256 均为 `14CF5FE3A1B0655F372366E3ADC2CD5446202BE9A60A4CC19198F6DDECEC0133`。
+- 在小米 11 导入两个专用队列并给验收曲目指定临时脚本。让第一首的脚本等待 10 秒，超过单次取源的 8 秒预算。看到系统短提示「播放失败，已切换到下一首」，第二首自动进入 `PLAYING`，暂停时实播进度为 1.2 秒。重新读取界面时歌单仍可操作。 [合成测试音频与 CC0 授权](https://commons.wikimedia.org/wiki/File:440_Sine_wave.ogg)
+- 在列表循环模式使用两首都由脚本拒绝取流的验收曲目。确认每首尝试一轮，在第二首终止并显示「播放失败，没有可切换的下一首」，继续观察 10 秒未回到第一首。随机及单曲循环的这项行为本轮仅做了单测。
+- 在首曲加载期间让应用退到后台。复验时看到跳歌短提示，本地合成 WAV 自动开始播放，暂停时进度为 1.951 秒。首次后台用例已切换到下一首，但该在线音频与 Wikimedia 的 HTTPS 连接超时，本轮后台实际续播仅验证至本地音频。
+- 验收后移除了临时脚本、三个测试歌单、四条测试曲目的逐曲选源以及当前测试队列，并验证设备上的四份验收文件已删除。应用正常记录了合成曲目的播放历史。
+
+## App 项目信息 2026-12-02
+
+- 执行 `:app:testDebugUnitTest :app:assembleDebug`。396 项单测通过，无失败、错误或跳过。
+- ARM64 Debug APK 已验证 v2 签名和 16 KiB 对齐，并覆盖安装到小米 11。本机和设备 SHA-256 均为 `085505CCBC48AFE80E35F1CE0DEE8F46D1E8C31B1C1424F24CB96CB994AC4BA8`。
+- 在 APK 中核对中、英、日九份协议与政策的项目名称及反馈地址。头像、赞赏码、旧字标和原个人链接均已从包内移除。开源声明和 AGPL 许可证已核对。
+- 真机中文界面已检查设置中的「信息」分组、关于页标题与仓库地址、用户协议、开源声明，以及首次使用页的欢迎标题、协议勾选说明和隐私政策标题。英文和日文界面未在设备上逐页验证。
+
+## App 品牌与公共目录 2026-12-02
+
+- 执行 `:app:testDebugUnitTest :app:assembleDebug`，398 项单测通过，无失败、错误或跳过。新增用例核对新旧下载记录的目录和原 URI。歌词图片和音效预设的导出文件名断言已同步更新。
+- ARM64 Debug APK 通过 v2 签名和 16 KiB 对齐校验。SHA-256 为 `9AC4E56D7821EB28DC5298EF5541CE43DFF2A67F27BD37EF9DBB6BCD57D97DF7`。包内核对了三语小组件文案、听歌报告与歌词分享文案、新文件目录和旧目录回退。
+- 小米 11 仍在播放音乐。本轮保留当前播放会话，真机覆盖安装、旧字体选择及新目录实际写入待复验。
+
+## 自适应应用图标 2026-12-02
+
+- 执行 `:app:testDebugUnitTest :app:assembleDebug`，398 项单测通过。APK 中已核对普通及圆形自适应图标的前景、背景与单色层，以及浅色和深色的黑白资源。
+- Debug APK 通过 v2 签名和 16 KiB 对齐。覆盖安装到小米 11 后设备端和本机 SHA-256 一致，均为 `00E293EE5864A30B3A66825F769412B43AED1DD12B965CCBC205A88F4BBC14C9`。
+- 两套图标静态预览通过。小米 11 锁屏，桌面显示待解锁后复验。系统主题已恢复原先的自动模式。
+
+### 小米 11 桌面图标复验
+
+- 复现桌面有 OhMyMusic 入口但显示 Android 默认机器人。只重启桌面仍能复现。改用浅色及深色位图并给启动 Activity 显式设置图标后，覆盖安装的桌面入口显示 OhMyMusic 音符。
+- 已在同一桌面入口看到浅色白底黑符和深色黑底白符。切换系统主题后观察到桌面保留旧缓存，重新加载桌面后复核。测试结束恢复自动主题，桌面布局保留。
+- Debug 构建及 398 项单测通过，APK 的 v2 签名和 16 KiB 对齐通过。设备和本机 SHA-256 均为 `284E831C478F9A0C31AE62BA6EEC18C5D275886DB9EB7F26BBD5B3F93C1DFE13`。
+
+## 主分支合并回归 2026-12-02
+
+- 从 `main` 的 `ae79525` 合并 `maintenance/app-branding` 的 `fc9e24f`。合并冲突只涉及本文件，两个来源的测试记录均已核对保留。
+- 从独立工作树执行 `:app:testDebugUnitTest :app:assembleDebug`，398 项 Android 单测通过，失败、错误及跳过均为 0。另有 17 项 Issue 自动处理测试通过，三语文档的本地链接和 Issue 表单 YAML 已核对。
+- 本地 Debug APK 的 v2 签名和 16 KiB 对齐通过。包名为 `btm.m.ohmymusic`，最低 API 33，ABI 为 `arm64-v8a`。SHA-256 为 `2BBF790F1232393906209E4974785DF343E1140D6D17EEECF5E46B7E1872D4FA`。本轮未再次安装到设备。

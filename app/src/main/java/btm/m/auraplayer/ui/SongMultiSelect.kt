@@ -679,6 +679,7 @@ internal fun PlaylistToolbarMenu(
     onAddSongs: () -> Unit,
     onEnterMultiSelect: () -> Unit,
     onSelectSort: (SongSort) -> Unit,
+    onManageNeteasePlaylist: ((NeteasePlaylistAction) -> Unit)? = null,
 ) {
     val iconColor = MiuixTheme.colorScheme.onSurface
     var menuOpen by remember { mutableStateOf(false) }
@@ -718,6 +719,9 @@ internal fun PlaylistToolbarMenu(
             tr("sort", "排序"),
             icon = { modifier -> Image(MiuixIcons.Regular.Sort, null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) },
         ),
+    ) + if (onManageNeteasePlaylist == null) emptyList() else listOf(
+        DropdownItem(tr("netease_playlist_rename", "重命名网易云歌单")),
+        DropdownItem(tr("netease_playlist_delete", "删除网易云歌单")),
     )
     Box {
         GlassToolbarIconButton(AuraMoreHorizontalIcon, tr("more", "更多")) {
@@ -771,7 +775,9 @@ internal fun PlaylistToolbarMenu(
                                         }
                                     }
                                     2 -> select(onEnterMultiSelect)
-                                    else -> sortExpanded = !sortExpanded
+                                    3 -> sortExpanded = !sortExpanded
+                                    4 -> onManageNeteasePlaylist?.let { select { it(NeteasePlaylistAction.RENAME) } }
+                                    5 -> onManageNeteasePlaylist?.let { select { it(NeteasePlaylistAction.DELETE) } }
                                 }
                             },
                         )

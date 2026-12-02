@@ -6,17 +6,35 @@ import java.io.File
 import java.security.MessageDigest
 
 /** Bounded, disposable metadata only. Session cookies and expiring audio URLs are never stored. */
-class CloudMetadataCache(
+class CloudMetadataCache internal constructor(
     private val directory: File,
     private val now: () -> Long = System::currentTimeMillis,
-    private val maxBytes: Long = 32L * 1024 * 1024,
+    private val maxBytes: Long = DEFAULT_MAX_BYTES,
+    private val keyReader: (File) -> String?,
 ) {
+    constructor(
+        directory: File,
+        now: () -> Long = System::currentTimeMillis,
+        maxBytes: Long = DEFAULT_MAX_BYTES,
+    ) : this(directory, now, maxBytes, ::readEntryKey)
+
     companion object {
         const val FRESH_MS = 15L * 60 * 1000
         private const val RETAIN_MS = 7L * 24 * 60 * 60 * 1000
         private const val MAX_ENTRIES = 1024
+        private const val DEFAULT_MAX_BYTES = 32L * 1024 * 1024
+
         fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
+
+        private fun readEntryKey(file: File): String? = JsonReader(file.bufferedReader()).use { reader ->
+            reader.beginObject()
+            while (reader.hasNext()) {
+                if (reader.nextName() == "key") return@use reader.nextString()
+                reader.skipValue()
+            }
+            null
+        }
     }
 
     @Synchronized
@@ -52,20 +70,6 @@ class CloudMetadataCache(
         }
     }
 
-    private fun readEntryKey(file: File): String? = runCatching {
-        JsonReader(file.bufferedReader()).use { reader ->
-            reader.beginObject()
-            while (reader.hasNext()) {
-                if (reader.nextName() == "key") {
-                    return@runCatching reader.nextString()
-                } else {
-                    reader.skipValue()
-                }
-            }
-            null
-        }
-    }.getOrNull()
-
     @Synchronized
     fun remove(key: String) {
         runCatching { File(directory, digest(key) + ".json").delete() }
@@ -80,7 +84,7 @@ class CloudMetadataCache(
     fun removePrefixes(prefixes: Collection<String>) {
         if (prefixes.isEmpty()) return
         directory.listFiles { f -> f.extension == "json" }.orEmpty().forEach { file ->
-            val key = readEntryKey(file) ?: return@forEach
+            val key = runCatching { keyReader(file) }.getOrNull() ?: return@forEach
             if (prefixes.any { key.startsWith(it) }) {
                 runCatching { file.delete() }
             }

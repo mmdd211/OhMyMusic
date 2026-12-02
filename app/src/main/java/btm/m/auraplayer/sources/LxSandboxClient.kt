@@ -103,8 +103,9 @@ internal class LxSandboxClient(
             true
         })
         val intent = Intent(context, LxSandboxService::class.java)
+        val instanceName = UUID.randomUUID().toString().replace("-", "")
         val bound = context.bindIsolatedService(intent, Context.BIND_AUTO_CREATE,
-            UUID.randomUUID().toString(), context.mainExecutor, connection)
+            instanceName, context.mainExecutor, connection)
         if (!bound) throw IOException("Unable to bind the source sandbox")
         try {
             val peer = ready.await()

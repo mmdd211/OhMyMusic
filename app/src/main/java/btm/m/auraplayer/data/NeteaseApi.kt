@@ -1,6 +1,7 @@
 package btm.m.auraplayer.data
 
 import btm.m.auraplayer.catalog.validIsrc
+import btm.m.auraplayer.playback.StreamQuality
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,6 +17,10 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class CloudApiException(val status: Int, message: String) : IOException(message)
+
+internal const val NETEASE_PLAYLIST_NAME_LIMIT = 100
+
+internal class PlaylistWriteUnconfirmed(cause: IOException) : IOException("PLAYLIST_WRITE_UNCONFIRMED", cause)
 
 internal suspend fun <T> cloudSection(fetch: suspend () -> T): T? = try {
     fetch()
@@ -42,6 +47,7 @@ class NeteaseApi(
     private data class CachedStreamUrl(
         val url: String,
         val info: btm.m.auraplayer.playback.StreamInfo,
+        val confirmedFullQuality: StreamQuality?,
         val expiresAtMs: Long,
     )
 
@@ -487,12 +493,118 @@ class NeteaseApi(
         val result = mutableListOf<CloudPlaylist>()
         val response = request("user/playlist", mapOf("uid" to "$uid", "limit" to "$limit", "offset" to "$offset"))
         val items = response.optJSONArray("playlist") ?: JSONArray()
-        for (i in 0 until items.length()) items.getJSONObject(i).let {
-            result += CloudPlaylist(it.getLong("id"), it.optString("name"), it.optInt("trackCount"), it.optString("coverImgUrl"), it.optInt("specialType"), it.optJSONObject("creator")?.optLong("userId") ?: 0L)
-        }
+        for (i in 0 until items.length()) result += parsePlaylist(items.getJSONObject(i))
         return CloudPage(result.distinctBy { it.id }, offset + items.length(),
             items.length() > 0 && response.optBoolean("more", items.length() == limit))
     }
+    private fun parsePlaylist(row: JSONObject) = CloudPlaylist(
+        row.getLong("id"), row.optString("name"), row.optInt("trackCount"), row.optString("coverImgUrl"),
+        row.optInt("specialType"), row.optJSONObject("creator")?.optLong("userId")?.takeIf { it > 0 }
+            ?: row.optLong("userId"),
+    )
+
+    internal fun playlistWriteSession(): NeteaseApi {
+        val server = endpoint()
+        val session = cookie()
+        if (session.isBlank()) throw CloudApiException(301, "SESSION_EXPIRED")
+        return NeteaseApi({ server }, { session }, client.newBuilder().retryOnConnectionFailure(false).build(), metadataCache)
+    }
+
+    internal suspend fun createOfficialPlaylist(uid: Long, name: String, isPrivate: Boolean): CloudPlaylist {
+        require(uid > 0)
+        val title = validPlaylistName(name)
+        val privacy = if (isPrivate) "10" else "0"
+        val response = submitPlaylistWrite("playlist/create", mapOf("name" to title, "privacy" to privacy, "type" to "NORMAL"))
+        return verifyPlaylistWrite {
+            invalidateOfficialPlaylistList(uid)
+            val id = response.optLong("id").takeIf { it > 0 }
+                ?: response.optJSONObject("playlist")?.optLong("id")?.takeIf { it > 0 }
+                ?: throw IOException("CREATED_PLAYLIST_ID_MISSING")
+            val (playlist, detail) = ownedPlaylistDetail(uid, id)
+            if (playlist.name != title || detail.optInt("privacy", -1) != privacy.toInt()) {
+                throw IOException("CREATED_PLAYLIST_DIFFERS")
+            }
+            playlist
+        }
+    }
+
+    internal suspend fun renameOfficialPlaylist(uid: Long, id: Long, name: String): CloudPlaylist {
+        val title = validPlaylistName(name)
+        val existing = ownedPlaylistDetail(uid, id).first
+        if (existing.name == title) return existing
+        submitPlaylistWrite("playlist/name/update", mapOf("id" to "$id", "name" to title))
+        return verifyPlaylistWrite {
+            invalidateOfficialPlaylistList(uid)
+            val playlist = ownedPlaylistDetail(uid, id).first
+            if (playlist.name != title) throw IOException("RENAMED_PLAYLIST_DIFFERS")
+            playlist
+        }
+    }
+
+    internal suspend fun deleteOfficialPlaylist(uid: Long, id: Long) {
+        ownedPlaylistDetail(uid, id)
+        submitPlaylistWrite("playlist/delete", mapOf("id" to "$id"))
+        verifyPlaylistWrite {
+            invalidateOfficialPlaylistList(uid)
+            invalidatePlaylist(id)
+            verifyPlaylistAbsent(uid, id)
+        }
+    }
+
+    private fun validPlaylistName(name: String): String = name.trim().also {
+        require(it.isNotEmpty() && it.length <= NETEASE_PLAYLIST_NAME_LIMIT)
+    }
+
+    private suspend fun ownedPlaylistDetail(uid: Long, id: Long): Pair<CloudPlaylist, JSONObject> {
+        require(uid > 0 && id > 0)
+        val detail = request("playlist/detail", mapOf("id" to "$id")).optJSONObject("playlist")
+            ?: throw IOException("PLAYLIST_DETAIL_MISSING")
+        if (detail.optLong("id") != id) throw IOException("PLAYLIST_ID_DIFFERS")
+        val playlist = parsePlaylist(detail)
+        if (playlist.creatorId != uid || playlist.specialType != 0) throw CloudApiException(403, "PLAYLIST_NOT_MANAGEABLE")
+        return playlist to detail
+    }
+
+    private suspend fun invalidateOfficialPlaylistList(uid: Long) = withContext(Dispatchers.IO) {
+        metadataCache?.removePrefix(cacheScope() + "/user/playlist/$uid/")
+    }
+
+    private suspend fun verifyPlaylistAbsent(uid: Long, id: Long) = withContext(Dispatchers.IO) {
+        // A failed detail request is ambiguous. Confirm absence in a complete, uncached account listing.
+        val seen = hashSetOf<Long>()
+        val limit = 100
+        var offset = 0
+        repeat(400) {
+            val response = requestNetwork("user/playlist", mapOf("uid" to "$uid", "limit" to "$limit", "offset" to "$offset"), true)
+            val rows = response.optJSONArray("playlist")
+            if (response.optInt("code", -1) != 200 || rows == null) throw IOException("PLAYLIST_LIST_MISSING")
+            for (index in 0 until rows.length()) {
+                val rowId = rows.optJSONObject(index)?.optLong("id") ?: 0
+                if (rowId == id || rowId <= 0 || !seen.add(rowId)) throw IOException("PLAYLIST_ABSENCE_UNCONFIRMED")
+            }
+            if (!response.optBoolean("more", rows.length() == limit)) return@withContext
+            if (rows.length() == 0) throw IOException("PLAYLIST_PAGING_STALLED")
+            offset += rows.length()
+        }
+        throw IOException("PLAYLIST_PAGING_INCOMPLETE")
+    }
+
+    private suspend fun submitPlaylistWrite(path: String, values: Map<String, String>): JSONObject =
+        try {
+            request(path, values)
+        } catch (failure: CloudApiException) {
+            if (failure.status >= 500) throw PlaylistWriteUnconfirmed(failure)
+            throw failure
+        } catch (failure: IOException) {
+            throw PlaylistWriteUnconfirmed(failure)
+        }
+
+    private suspend fun <T> verifyPlaylistWrite(check: suspend () -> T): T = try {
+        check()
+    } catch (failure: IOException) {
+        throw PlaylistWriteUnconfirmed(failure)
+    }
+
     suspend fun playlistSongs(id: Long, offset: Int = 0, limit: Int = 50, refresh: Boolean = false): CloudPage<Song> {
         require(offset >= 0 && limit in 1..100)
         if (refresh) withContext(Dispatchers.IO) {
@@ -1070,7 +1182,9 @@ class NeteaseApi(
 
     fun resolveBlocking(id: Long, level: String = "standard"): String = resolveFullStream(id, level).url
 
-    internal data class NativeStream(val url: String, val info: btm.m.auraplayer.playback.StreamInfo)
+    internal data class NativeStream(
+        val url: String, val info: btm.m.auraplayer.playback.StreamInfo, val confirmedFullQuality: StreamQuality?,
+    )
 
     internal fun resolveFullStream(id: Long, level: String): NativeStream {
         val urlKey = "${cacheScope()}:$id:$level"
@@ -1078,7 +1192,7 @@ class NeteaseApi(
         synchronized(resolvedUrlCache) {
             resolvedUrlCache[urlKey]?.takeIf { it.expiresAtMs > now }?.let { cached ->
                 btm.m.auraplayer.playback.PlaybackStreams.records[id] = cached.info
-                return NativeStream(cached.url, cached.info)
+                return NativeStream(cached.url, cached.info, cached.confirmedFullQuality)
             }
         }
         val response = requestBlocking("song/url/v1", mapOf("id" to "$id", "level" to level, "unblock" to "false"))
@@ -1126,10 +1240,13 @@ class NeteaseApi(
         val parsed = url.toHttpUrl()
         // NetEase occasionally returns HTTP CDN URLs. HTTPS is supported by its CDN.
         val resolved = parsed.newBuilder().scheme("https").build().toString()
+        val confirmed = if (!isTrial && selectedSong.optInt("code", 200) == 200) {
+            StreamQuality.entries.firstOrNull { it.level == selectedSong.optString("level") }
+        } else null
         synchronized(resolvedUrlCache) {
-            resolvedUrlCache[urlKey] = CachedStreamUrl(resolved, streamInfo, now + STREAM_URL_CACHE_MS)
+            resolvedUrlCache[urlKey] = CachedStreamUrl(resolved, streamInfo, confirmed, now + STREAM_URL_CACHE_MS)
         }
-        return NativeStream(resolved, streamInfo)
+        return NativeStream(resolved, streamInfo, confirmed)
     }
     private fun parseAccount(profile: JSONObject) = CloudAccount(profile.getLong("userId"), profile.optString("nickname"), profile.optString("avatarUrl"))
     internal fun parseSongs(array: JSONArray): List<Song> = List(array.length()) { i ->

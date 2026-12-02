@@ -4,7 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import btm.m.auraplayer.catalog.TrackRef
-import btm.m.auraplayer.playback.PlaybackOrigin
+import btm.m.auraplayer.playback.PlaybackRoute
 import btm.m.auraplayer.playback.StreamQuality
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -54,11 +54,11 @@ internal class LxSources(private val context: Context, private val online: () ->
     val options: StateFlow<SourceOptions> = sourceOptions.asStateFlow()
     val storageError: String? get() = store.storageError
     val onlineEnabled: Boolean get() = online()
-    private val recentRoutes = MutableStateFlow<Map<TrackRef, PlaybackOrigin>>(emptyMap())
-    val activeRoutes: StateFlow<Map<TrackRef, PlaybackOrigin>> = recentRoutes.asStateFlow()
+    private val recentRoutes = MutableStateFlow<Map<Uri, PlaybackRoute>>(emptyMap())
+    val activeRoutes: StateFlow<Map<Uri, PlaybackRoute>> = recentRoutes.asStateFlow()
 
-    internal fun report(ref: TrackRef, origin: PlaybackOrigin) {
-        recentRoutes.update { ((it - ref) + (ref to origin)).entries.toList().takeLast(128).associate { entry -> entry.toPair() } }
+    internal fun report(uri: Uri, route: PlaybackRoute) {
+        recentRoutes.update { ((it - uri) + (uri to route)).entries.toList().takeLast(128).associate { entry -> entry.toPair() } }
     }
 
     @Synchronized fun updateOptions(transform: (SourceOptions) -> SourceOptions) {
@@ -131,6 +131,13 @@ internal class LxSources(private val context: Context, private val online: () ->
         store.change(id) { it.copy(enabled = enabled) }
     }
 
+    suspend fun confirmIndependentPlayback(source: LxSource, confirmed: Boolean) = withContext(Dispatchers.IO) {
+        store.change(source.id) {
+            if (it.sha256 != source.sha256) throw IOException("The source changed during confirmation")
+            it.copy(independentPlayback = confirmed)
+        }
+    }
+
     suspend fun move(id: String, delta: Int) = withContext(Dispatchers.IO) { store.move(id, delta) }
     suspend fun delete(id: String) = withContext(Dispatchers.IO) { store.delete(id) }
 
@@ -147,7 +154,7 @@ internal class LxSources(private val context: Context, private val online: () ->
     ): SelectedLxStream = withContext(Dispatchers.IO) {
         requireOnline()
         if (sources.value.none { it == source && it.enabled }) throw IOException("Source is disabled or was changed")
-        val lxQuality = source.capabilities.select(track.recording.ref.platform, quality, options.value.strictQuality)
+        val lxQuality = track.selectQuality(source.capabilities, quality, options.value.strictQuality)
             ?: throw IOException("Source does not support the requested quality")
         val result = try {
             sandbox.evaluate(store.script(source), source.metadata, source.permission, track.request(lxQuality))

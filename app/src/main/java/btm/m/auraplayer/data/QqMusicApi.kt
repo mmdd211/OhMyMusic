@@ -437,7 +437,10 @@ class QqMusicApi(
 
     internal fun parseAlbums(items: JSONArray, defaultArtistId: Long = 0L): List<CatalogAlbum> = (0 until items.length()).mapNotNull { i ->
         val album = items.optJSONObject(i) ?: return@mapNotNull null
-        val mid = album.optString("albumMid", album.optString("albummid", album.optString("album_mid", album.optString("mid"))))
+        val mid = sequenceOf("albumMid", "albumMID", "albummid", "album_mid", "mid")
+            .map { album.optString(it) }
+            .firstOrNull { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
+            .orEmpty()
         val rawId = album.optLong("albumID", album.optLong("albumid", album.optLong("albumId", album.optLong("id"))))
         val id = rawId.takeIf { it > 0L } ?: mid.takeIf { it.isNotBlank() }?.let { it.hashCode().toLong() and 0x7fffffffL } ?: 0L
         val title = album.optString("albumName", album.optString("albumname", album.optString("album_name", album.optString("name"))))

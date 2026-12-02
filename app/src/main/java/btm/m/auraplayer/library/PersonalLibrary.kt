@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import btm.m.auraplayer.catalog.MusicPlatform
 import btm.m.auraplayer.data.LocalPlaylist
 import btm.m.auraplayer.data.Song
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +34,18 @@ internal class PersonalLibrary(private val context: Context) {
 
     suspend fun favoriteKeys(): Set<String> = withContext(Dispatchers.IO) {
         helper.readableDatabase.rawQuery("SELECT track FROM favorites", emptyArray()).mapRows { it.getString(0) }.toSet()
+    }
+
+    suspend fun tracksForPlatforms(platforms: Collection<MusicPlatform>): List<LibraryTrack> = withContext(Dispatchers.IO) {
+        if (platforms.isEmpty()) return@withContext emptyList()
+        val providers = platforms.joinToString(" OR ") { "id GLOB ?" }
+        helper.readableDatabase.rawQuery(
+            """
+            SELECT data FROM tracks WHERE ($providers) AND id IN (
+                SELECT track FROM members UNION SELECT track FROM favorites UNION SELECT track FROM history
+            )
+            """.trimIndent(), platforms.map { "${it.lxId}:*" }.toTypedArray(),
+        ).mapRows { libraryTrack(it.getString(0)) }
     }
 
     suspend fun toggleFavorite(track: LibraryTrack): Boolean = change {

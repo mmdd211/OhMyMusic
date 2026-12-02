@@ -6,7 +6,8 @@ import kotlinx.coroutines.Job
 data class CloudPage<T>(val items: List<T>, val nextOffset: Int, val hasMore: Boolean, val total: Int? = null)
 
 /** Shared by the visible collection and its playback queue, including after the page is closed. */
-class CloudPlaylistContent(val playlist: CloudPlaylist, val source: String = "playlist") {
+class CloudPlaylistContent(playlist: CloudPlaylist, val source: String = "playlist") {
+    var playlist by mutableStateOf(playlist); internal set
     var songs by mutableStateOf<List<Song>>(emptyList()); internal set
     var loading by mutableStateOf(false); internal set
     var failed by mutableStateOf(false); internal set

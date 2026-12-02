@@ -43,10 +43,10 @@ object AuraSingExport {
         val uniqueSongs = targets.map { it.entry.id }.distinct()
         if (uniqueSongs.size == 1 && targets.isNotEmpty()) {
             val title = sanitizeFileName(targets[0].entry.title.ifBlank { targets[0].entry.songKey })
-            return "${title}_AuraSing_Stems.zip"
+            return "${title}_OhMyMusic_Stems.zip"
         }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date(nowMs))
-        return "AuraSing_Export_$stamp.zip"
+        return "OhMyMusic_Stems_$stamp.zip"
     }
 
     fun buildWavHeader(

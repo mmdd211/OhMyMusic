@@ -14,7 +14,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -27,7 +26,8 @@ import btm.m.auraplayer.library.collectOfficialPlaylist
 import btm.m.auraplayer.library.libraryKey
 import btm.m.auraplayer.library.safeTrackRef
 import btm.m.auraplayer.playback.PlaybackService
-import btm.m.auraplayer.playback.revisedPlaybackSource
+import btm.m.auraplayer.playback.SEARCH_PLAYBACK_PARAM
+import btm.m.auraplayer.playback.playbackTrackRef
 import btm.m.auraplayer.ui.tr
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
@@ -210,6 +210,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     private var likesJob: Job? = null
     private val liking = mutableSetOf<Long>()
     private val playlistWrites = mutableSetOf<Long>()
+    private var playlistManagementJob: Job? = null
     var followedArtistStates by mutableStateOf<Map<Long, Boolean>>(emptyMap()); private set
     private val followingArtists = mutableSetOf<Long>()
     var subscribedAlbums by mutableStateOf<List<CatalogAlbum>>(emptyList()); private set
@@ -413,6 +414,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         cloudPlaylists = emptyList(); qqPlaylists = emptyList(); qqRecommended = emptyList(); cloudBusy = false
     }
     private var controller: MediaController? = null
+    internal var playbackRouteUri by mutableStateOf<android.net.Uri?>(null)
+        private set
     private val knownSongs = mutableMapOf<String, Song>()
     private val artistArtworkCache = mutableStateMapOf<Long, String>()
     private val songArtistCache = mutableMapOf<String, List<SongArtist>>()
@@ -424,6 +427,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             current = player.currentMediaItem?.let(::songFor)
+            playbackRouteUri = PlaybackService.activeInstance?.currentAudioRouteUri()
             if (current?.key != lastCurrentKey) {
                 lastCurrentKey = current?.key
                 qualityJob?.cancel()
@@ -461,16 +465,6 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             knownSongs[mediaItem?.mediaId]?.let(history::record)
-        }
-        override fun onPlayerError(e: PlaybackException) {
-            val failedItem = controller?.currentMediaItem?.mediaId
-            viewModelScope.launch {
-                delay(500)
-                val active = controller
-                if (active?.playerError != null && active.currentMediaItem?.mediaId == failedItem) {
-                    error = tr("playback_error", "播放失败，请检查文件、网络或歌曲播放权限")
-                }
-            }
         }
     }
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -767,7 +761,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         val collator = java.text.Collator.getInstance()
         return byUri.values.sortedWith { first, second -> collator.compare(first.title, second.title) }
     }
-    fun play(queue: List<Song>, start: Int = 0, shuffle: Boolean = false, sourceId: Long = 0L) {
+    fun play(queue: List<Song>, start: Int = 0, shuffle: Boolean = false, sourceId: Long = 0L, fromSearch: Boolean = false) {
         if (queue.isEmpty()) return
         val player = controller ?: run { error = tr("player_connecting", "播放服务正在连接，请稍后重试"); return }
         cancelHeartbeat()
@@ -779,7 +773,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         if (playbackMode == HEARTBEAT_PLAYBACK_MODE || playbackMode == ROAMING_PLAYBACK_MODE) playbackMode = 0
         cloudQueue = null
         knownSongs.putAll(queue.associateBy { it.key })
-        val items = queue.map { mediaItem(it, sourceId) }
+        val items = queue.map { mediaItem(it, sourceId, fromSearch = fromSearch) }
         val startIndex = if (shuffle) items.indices.random() else start.coerceIn(0, items.lastIndex)
         if (shuffle) {
             player.repeatMode = Player.REPEAT_MODE_ALL
@@ -804,18 +798,22 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun mediaItem(song: Song): MediaItem = mediaItem(song, 0L, false, null)
+    private fun MediaItem.fromSearchPlayback(): Boolean =
+        localConfiguration?.uri?.takeIf { it.scheme == "aura" }?.getQueryParameter(SEARCH_PLAYBACK_PARAM) == "1"
+
     private fun mediaItem(
         song: Song,
         sourceId: Long = 0L,
         manualQuality: Boolean = false,
         qualityOverride: btm.m.auraplayer.playback.StreamQuality? = null,
+        fromSearch: Boolean = false,
     ): MediaItem {
         val targetQuality = qualityOverride ?: if (song.isQq) qqQuality else neteaseQuality
         val uri = if (song.cloud) {
             val base = android.net.Uri.parse(song.uri)
             base.buildUpon().clearQuery().apply {
                 for (name in base.queryParameterNames) {
-                    if (name != "quality" && name != "manual") {
+                    if (name != "quality" && name != "manual" && name != SEARCH_PLAYBACK_PARAM) {
                         base.getQueryParameters(name).forEach { value -> appendQueryParameter(name, value) }
                     }
                 }
@@ -833,6 +831,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 if (song.isrc.isNotBlank()) appendQueryParameter("ohmyIsrc", song.isrc)
                 if (song.recordingVersion.isNotBlank()) appendQueryParameter("ohmyVersion", song.recordingVersion)
                 if (manualQuality) appendQueryParameter("manual", "1")
+                if (fromSearch) appendQueryParameter(SEARCH_PLAYBACK_PARAM, "1")
             }.build().toString()
         } else song.uri
         return MediaItem.Builder().setMediaId(song.key).setUri(uri)
@@ -855,23 +854,19 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         if (!cloudEnabled || !song.cloud) return
         val ref = song.trackRef() ?: return
         app.lxSources.remember(ref, sourceId)
-        val player = controller ?: return
-        if (player.currentMediaItem?.mediaId != song.key) return
-        val item = player.currentMediaItem ?: return
-        val uri = item.localConfiguration?.uri ?: return
-        val next = uri.revisedPlaybackSource()
-        val index = player.currentMediaItemIndex
-        val position = player.currentPosition.coerceAtLeast(0L)
-        val resume = player.playWhenReady
-        player.replaceMediaItem(index, item.buildUpon().setUri(next).build())
-        player.seekTo(index, position)
-        player.prepare()
-        player.playWhenReady = resume
+        PlaybackService.activeInstance?.reloadAudioRoute(song.key)?.let {
+            playbackRouteUri = it
+            streamInfo = null
+        }
     }
 
     private fun playingStreamInfo(song: Song): btm.m.auraplayer.playback.StreamInfo? {
-        val route = song.trackRef()?.let { app.lxSources.activeRoutes.value[it] }
-        return if (route == null) btm.m.auraplayer.playback.PlaybackStreams.forSong(song) else route.info
+        val ref = song.trackRef()
+        val uri = PlaybackService.activeInstance?.currentAudioRouteUri()?.takeIf { it.playbackTrackRef() == ref && ref != null }
+        val route = uri?.let { app.lxSources.activeRoutes.value[it] }
+        return if (route != null) route.origin?.info
+        else if (uri?.getQueryParameter("sourceRevision") != null) null
+        else btm.m.auraplayer.playback.PlaybackStreams.forSong(song)
     }
 
     /** Retro home suggestions queue immediately after the current song. */
@@ -1087,8 +1082,10 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         val resume = player.playWhenReady
         // Replace cloud URIs so ExoPlayer resolves the newly requested level, preserving queue/time.
         val items = (0 until player.mediaItemCount).map { i ->
-            val itemSong = songFor(player.getMediaItemAt(i))
-            mediaItem(itemSong, manualQuality = itemSong.isQq == activeIsQq, qualityOverride = if (itemSong.isQq == activeIsQq) value else null)
+            val item = player.getMediaItemAt(i)
+            val itemSong = songFor(item)
+            mediaItem(itemSong, manualQuality = itemSong.isQq == activeIsQq,
+                qualityOverride = if (itemSong.isQq == activeIsQq) value else null, fromSearch = item.fromSearchPlayback())
         }
         if (items.isNotEmpty()) { player.setMediaItems(items, index.coerceIn(items.indices), pos); player.prepare(); player.playWhenReady = resume }
     }
@@ -1118,15 +1115,19 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             }
             val pos = player.currentPosition
             val resume = player.playWhenReady
-            val items = (0 until player.mediaItemCount).map { i -> mediaItem(songFor(player.getMediaItemAt(i))) }
+            val items = (0 until player.mediaItemCount).map { i ->
+                val item = player.getMediaItemAt(i)
+                mediaItem(songFor(item), fromSearch = item.fromSearchPlayback())
+            }
             player.setMediaItems(items, index.coerceIn(items.indices), pos)
             player.prepare()
             player.playWhenReady = resume
         } else {
             for (i in 0 until player.mediaItemCount) {
-                val itemSong = songFor(player.getMediaItemAt(i))
+                val item = player.getMediaItemAt(i)
+                val itemSong = songFor(item)
                 if (itemSong.cloud && itemSong.isQq == targetIsQq) {
-                    player.replaceMediaItem(i, mediaItem(itemSong, qualityOverride = value))
+                    player.replaceMediaItem(i, mediaItem(itemSong, qualityOverride = value, fromSearch = item.fromSearchPlayback()))
                 }
             }
         }
@@ -1616,7 +1617,9 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun openSearchHit(hit: MusicSearchHit) {
         when (hit.kind) {
-            SearchCategory.SONG, SearchCategory.LYRICS -> hit.song?.let { song -> play(searchResults, searchResults.indexOf(song)) }
+            SearchCategory.SONG, SearchCategory.LYRICS -> hit.song?.let { song ->
+                play(searchResults, searchResults.indexOf(song), fromSearch = true)
+            }
             SearchCategory.ALBUM -> openSongAlbum(hit.song ?: Song(0, "", hit.subtitle, hit.title, hit.id, hit.artistId, uri = "", artwork = hit.artwork, cloud = hit.cloud))
             SearchCategory.ARTIST -> openSongArtist(hit.song ?: Song(0, "", hit.title, "", artistId = hit.id, uri = "", artwork = hit.artwork, cloud = hit.cloud))
             SearchCategory.VOICE -> viewModelScope.launch { try { app.api.voiceSong(hit.id)?.let { play(listOf(it)) } }
@@ -1782,6 +1785,99 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
         checkAccount()
         return preview
+    }
+
+    internal fun canManageNeteasePlaylist(content: CloudPlaylistContent?): Boolean {
+        if (!cloudEnabled || content == null || !isOwnedNeteasePlaylist(content)) return false
+        val listed = cloudPlaylists.firstOrNull { it.id == content.playlist.id }
+        return content.playlist.specialType == 0 && (listed == null || listed.specialType == 0)
+    }
+
+    internal fun createNeteasePlaylist(
+        accountId: Long, name: String, isPrivate: Boolean, complete: (Result<Unit>) -> Unit,
+    ) = manageNeteasePlaylist(accountId, null, complete) { createOfficialPlaylist(accountId, name, isPrivate) }
+
+    internal fun renameNeteasePlaylist(
+        accountId: Long, content: CloudPlaylistContent, name: String, complete: (Result<Unit>) -> Unit,
+    ) = manageNeteasePlaylist(accountId, content, complete) { renameOfficialPlaylist(accountId, content.playlist.id, name) }
+
+    internal fun deleteNeteasePlaylist(
+        accountId: Long, content: CloudPlaylistContent, complete: (Result<Unit>) -> Unit,
+    ) = manageNeteasePlaylist(accountId, content, complete) {
+        deleteOfficialPlaylist(accountId, content.playlist.id)
+        null
+    }
+
+    private fun manageNeteasePlaylist(
+        accountId: Long,
+        content: CloudPlaylistContent?,
+        complete: (Result<Unit>) -> Unit,
+        write: suspend NeteaseApi.() -> CloudPlaylist?,
+    ) {
+        if (!cloudEnabled || accountId <= 0 || account?.userId != accountId ||
+            (content != null && !canManageNeteasePlaylist(content))) {
+            complete(Result.failure(CloudApiException(403, "PLAYLIST_NOT_MANAGEABLE")))
+            return
+        }
+        val id = content?.playlist?.id ?: 0L
+        if (playlistManagementJob?.isActive == true || !playlistWrites.add(id)) {
+            complete(Result.failure(CloudApiException(409, "PLAYLIST_WRITE_BUSY")))
+            return
+        }
+        val generation = cloudGeneration
+        playlistManagementJob = viewModelScope.launch {
+            try {
+                checkCloudMutation(generation, accountId)
+                val confirmed = app.api.playlistWriteSession().write()
+                checkCloudMutation(generation, accountId)
+                cloudPlaylistJob?.cancelAndJoin()
+                checkCloudMutation(generation, accountId)
+                applyManagedNeteasePlaylist(id, confirmed, accountId)
+                loadCloudPlaylists(reset = true, refresh = true)
+                complete(Result.success(Unit))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (generation == cloudGeneration && account?.userId == accountId) {
+                    complete(Result.failure(failure))
+                    if (failure is CloudApiException && failure.status == 301) cloudFailure(failure)
+                }
+            } finally {
+                playlistWrites.remove(id)
+            }
+        }
+    }
+
+    private fun applyManagedNeteasePlaylist(id: Long, confirmed: CloudPlaylist?, accountId: Long) {
+        if (id == 0L && confirmed != null) {
+            cloudPlaylists = (listOf(confirmed) + cloudPlaylists.filterNot { it.id == confirmed.id })
+                .sortedByDescending { it.specialType == 5 && it.creatorId == accountId }
+            return
+        }
+        fun matches(content: CloudPlaylistContent?) = content != null && content.source == "playlist" &&
+            content.playlist.provider != PROVIDER_QQ && content.playlist.id == id
+        val destinations = collectionDestinations.values.filter { matches(it.cloud) }
+        if (confirmed == null) {
+            cloudPlaylists = cloudPlaylists.filterNot { it.id == id }
+            cloudContents.remove(id)?.job?.cancel()
+            if (matches(cloudQueue)) {
+                cloudQueue?.job?.cancel()
+                cloudQueue = null
+            }
+            destinations.forEach { destination ->
+                destination.cloud?.job?.cancel()
+                closeCollection(destination.id)
+            }
+            return
+        }
+        cloudPlaylists = cloudPlaylists.map { if (it.id == id) confirmed else it }
+        cloudContents[id]?.takeIf(::matches)?.playlist = confirmed
+        cloudQueue?.takeIf(::matches)?.playlist = confirmed
+        destinations.forEach { destination ->
+            destination.cloud?.playlist = confirmed
+            destination.collection = destination.collection.copy(title = confirmed.name, artwork = confirmed.artwork)
+            if (destination.id == activeCollectionId) collection = destination.collection
+        }
     }
 
     fun addSongToCloudPlaylist(playlist: CloudPlaylist, song: Song, complete: (Boolean) -> Unit = {}) {
@@ -2349,6 +2445,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         loginMessage = message; error = message
     }
     private fun resetCloudPaging() {
+        playlistManagementJob?.cancel()
         likesJob?.cancel(); subscribedAlbumJob?.cancel()
         cloudHomeJob?.cancel(); cloudChartsJob?.cancel(); cloudHomePlayJob?.cancel(); dailySongsJob?.cancel(); rankPreviewJob?.cancel(); tasteProfileJob?.cancel(); discoverAlbumsJob?.cancel(); leaveHeartbeat()
         dailySongsJob = null; dailySongsUserId = null

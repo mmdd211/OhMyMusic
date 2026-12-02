@@ -14,10 +14,12 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
@@ -35,6 +37,7 @@ import btm.m.auraplayer.R
 import btm.m.auraplayer.auramix.AuraMixManager
 import btm.m.auraplayer.data.LocalAudioArtwork
 import btm.m.auraplayer.library.LibraryTrack
+import btm.m.auraplayer.ui.tr
 import btm.m.auraplayer.widget.WidgetActionReceiver
 import btm.m.auraplayer.widget.WidgetPlaybackSnapshot
 import btm.m.auraplayer.widget.WidgetPlaybackState
@@ -74,8 +77,17 @@ class PlaybackService : MediaSessionService() {
     private var auraMix: AuraMixManager? = null
     private var neteaseScrobble: NeteaseScrobbleTracker? = null
     private var lastLibraryPlay: String? = null
+    private var playbackFailureToast: Toast? = null
     override fun onCreate() {
         super.onCreate()
+        val notificationManager = getSystemService(NotificationManager::class.java)
+        notificationManager?.getNotificationChannel(WIDGET_FALLBACK_CHANNEL_ID)?.let { channel ->
+            val name = getString(R.string.widget_playback_channel)
+            if (channel.name != name) {
+                channel.name = name
+                notificationManager.createNotificationChannel(channel)
+            }
+        }
         activeInstance = this
         val app = application as AuraApplication
         val http = OkHttpDataSource.Factory(btm.m.auraplayer.data.CloudHttpClient.media)
@@ -87,6 +99,8 @@ class PlaybackService : MediaSessionService() {
         }
         fun netease(uri: Uri) = if (app.lxSources.nativeUsesAccount(uri)) app.api else app.publicCatalog.netease
         fun qq(uri: Uri) = if (app.lxSources.nativeUsesAccount(uri)) app.qq else app.publicCatalog.qq
+        val officialNetease by lazy { btm.m.auraplayer.data.NeteaseApi({ "" }, { app.cookie }) }
+        val officialQq by lazy { btm.m.auraplayer.data.QqMusicApi({ "" }, { app.qqUin }, { app.qqCookie }) }
         val resolving = ResolvingDataSource.Factory(http) { spec ->
             if (spec.uri.scheme == "aura" && spec.uri.host == "netease") {
                 val id = spec.uri.lastPathSegment?.toLongOrNull() ?: throw java.io.IOException("INVALID_SONG")
@@ -197,7 +211,7 @@ class PlaybackService : MediaSessionService() {
             }
         }
         val routeFactory = androidx.media3.datasource.DataSource.Factory {
-            SourceRoutingDataSource(this, cloudSource, app.lxSources, app.publicCatalog, hasAccount = { platform ->
+            SourceRoutingDataSource(this, cloudSource, app.lxSources, app.playbackCatalog, hasAccount = { platform ->
                 when (platform) {
                     btm.m.auraplayer.catalog.MusicPlatform.NETEASE -> app.cookie.isNotBlank()
                     btm.m.auraplayer.catalog.MusicPlatform.QQ -> app.qqCookie.isNotBlank()
@@ -208,20 +222,23 @@ class PlaybackService : MediaSessionService() {
                 when (ref?.platform) {
                     btm.m.auraplayer.catalog.MusicPlatform.NETEASE -> {
                         val id = ref.id.toLongOrNull()
-                        if (id == null) false else {
-                            val stream = netease(uri).resolveFullStream(id, quality.level)
-                            !stream.info.isTrial && stream.info.level == quality.level
+                        if (id == null) null else {
+                            val api = if (app.lxSources.nativeUsesAccount(uri) && app.endpoint.isNotBlank()) officialNetease
+                            else netease(uri)
+                            api.resolveFullStream(id, quality.level).confirmedFullQuality
                         }
                     }
                     btm.m.auraplayer.catalog.MusicPlatform.QQ -> {
                         val publicPlayback = uri.getQueryParameter("lxQqPublic") == "1" ||
                             app.publicCatalog.qq.confirmsPublicPlayback(ref.id)
-                        if (!publicPlayback) false else {
-                            qq(uri).resolveBlocking(ref.id, quality.level)
-                            PlaybackStreams.qqRecords[ref.id]?.let { !it.isTrial && it.level == quality.level } == true
+                        if (!publicPlayback) null else {
+                            val api = qq(uri).let { if (it.usingCustomEndpoint) officialQq else it }
+                            val url = api.resolveBlocking(ref.id, quality.level)
+                            val verifiedLevel = btm.m.auraplayer.data.QqMusicApi.streamInfoFromUrl(url, "").level
+                            StreamQuality.entries.firstOrNull { it.level == verifiedLevel }
                         }
                     }
-                    else -> false
+                    else -> null
                 }
             }
         }
@@ -262,28 +279,62 @@ class PlaybackService : MediaSessionService() {
             neteaseScrobble = it
             it.syncInitial(player)
         }
-        player.addListener(object : androidx.media3.common.Player.Listener {
+        val failureSkips = PlaybackFailureSkips()
+        player.addListener(object : Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
-                if (!app.lxSources.onlineEnabled || !player.playWhenReady ||
-                    app.lxSources.options.value.order == btm.m.auraplayer.sources.PlaybackSourceOrder.MANUAL
-                ) return
-                val failure = generateSequence<Throwable>(error) { it.cause }.take(12)
-                    .filterIsInstance<RoutedStreamReadException>().firstOrNull() ?: return
                 val item = player.currentMediaItem ?: return
-                val uri = item.localConfiguration?.uri ?: return
-                if (uri != failure.original || uri.getQueryParameter(FAILED_AUDIO_ROUTE_PARAM) != null) return
+                val uri = item.localConfiguration?.uri
+                val failure = generateSequence<Throwable>(error) { it.cause }.take(12)
+                    .filterIsInstance<RoutedStreamReadException>().firstOrNull()
+                if (failure != null && uri != failure.original) return
+                val route = uri?.let { app.lxSources.activeRoutes.value[it] }
+                val origin = route?.origin
+                val failedRoute = failure?.route ?: origin?.customRouteId
+                if (uri != null && origin?.customRouteId != null) {
+                    app.lxSources.report(uri, route.copy(origin = null, issue = SourceRouteIssue(
+                        SourceRouteIssueKind.STREAM, origin.sourceName,
+                    )))
+                }
                 val index = player.currentMediaItemIndex
                 val position = player.currentPosition.coerceAtLeast(0L)
                 serviceScope.launch {
                     kotlinx.coroutines.yield()
+                    val transport = transportInstance ?: return@launch
                     if (player.currentMediaItemIndex != index || player.currentMediaItem != item ||
-                        player.playerError !== error || !player.playWhenReady || !app.lxSources.onlineEnabled
+                        player.playerError !== error || !player.playWhenReady || !transport.isPlayRequested
                     ) return@launch
-                    val replacement = item.buildUpon().setUri(uri.revisedPlaybackSource(failure.route)).build()
-                    player.replaceMediaItem(index, replacement)
-                    player.seekTo(index, position)
-                    player.prepare()
+                    if (uri != null && failedRoute != null && app.lxSources.onlineEnabled && app.lxSources.canRecoverRoute(uri)) {
+                        val excluded = nextPlaybackRouteExclusions(
+                            uri.getQueryParameters(FAILED_AUDIO_ROUTE_PARAM), route?.attemptedRoutes.orEmpty(), failedRoute,
+                        )
+                        if (excluded != null) {
+                            val replacement = item.buildUpon().setUri(uri.revisedPlaybackSource(excluded)).build()
+                            player.replaceMediaItem(index, replacement)
+                            player.seekTo(index, position)
+                            player.prepare()
+                            return@launch
+                        }
+                    }
+                    val timeline = player.currentTimeline
+                    // A broken track must not repeat itself, even when repeat-one is active.
+                    val repeatMode = if (player.repeatMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else player.repeatMode
+                    val mediaIds = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
+                    val next = failureSkips.nextUnfailedIndex(mediaIds, index) {
+                        timeline.getNextWindowIndex(it, repeatMode, player.shuffleModeEnabled)
+                    }
+                    if (next == null) {
+                        transport.pause()
+                        showPlaybackFailure(tr("playback_error_no_next", "播放失败，没有可切换的下一首"))
+                    } else {
+                        player.seekToDefaultPosition(next)
+                        player.prepare()
+                        showPlaybackFailure(tr("playback_error_skipped", "播放失败，已切换到下一首"))
+                    }
                 }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) failureSkips.reset()
             }
 
             override fun onPositionDiscontinuity(
@@ -292,6 +343,7 @@ class PlaybackService : MediaSessionService() {
                 reason: Int,
             ) {
                 if (reason == androidx.media3.common.Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+                    failureSkips.reset()
                     scrobbleTracker.onAutoTransition(player)
                 } else {
                     app.auraSing.notifyPositionDiscontinuity(newPosition.positionMs.coerceAtLeast(0L))
@@ -488,6 +540,22 @@ class PlaybackService : MediaSessionService() {
         return result
     }
 
+    internal fun currentAudioRouteUri(): Uri? = playerInstance?.currentMediaItem?.localConfiguration?.uri
+
+    internal fun reloadAudioRoute(mediaId: String): Uri? {
+        val player = playerInstance ?: return null
+        val item = player.currentMediaItem?.takeIf { it.mediaId == mediaId } ?: return null
+        val uri = item.localConfiguration?.uri?.takeIf { it.playbackTrackRef() != null } ?: return null
+        val next = uri.revisedPlaybackSource()
+        val index = player.currentMediaItemIndex
+        val position = player.currentPosition.coerceAtLeast(0L)
+        player.replaceMediaItem(index, item.buildUpon().setUri(next).build())
+        // The revised URI starts a new media period. Seek by time in that stream.
+        player.seekTo(index, position)
+        player.prepare()
+        return next
+    }
+
     internal fun currentWidgetSnapshot(): WidgetPlaybackSnapshot? {
         val player = playerInstance ?: return null
         val playRequested = transportInstance?.isPlayRequested ?: player.playWhenReady
@@ -553,14 +621,14 @@ class PlaybackService : MediaSessionService() {
             nm.createNotificationChannel(
                 NotificationChannel(
                     WIDGET_FALLBACK_CHANNEL_ID,
-                    "Aura Player Playback",
+                    getString(R.string.widget_playback_channel),
                     NotificationManager.IMPORTANCE_LOW,
                 ),
             )
         }
         val notification: Notification = NotificationCompat.Builder(this, WIDGET_FALLBACK_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_aura)
-            .setContentTitle("Aura Player")
+            .setContentTitle(getString(R.string.app_name))
             .setSilent(true)
             .build()
         startForeground(WIDGET_FALLBACK_NOTIFICATION_ID, notification)
@@ -576,7 +644,15 @@ class PlaybackService : MediaSessionService() {
             stopSelf()
         }
     }
+
+    private fun showPlaybackFailure(message: String) {
+        playbackFailureToast?.cancel()
+        playbackFailureToast = Toast.makeText(this, message, Toast.LENGTH_SHORT).also { it.show() }
+    }
+
     override fun onDestroy() {
+        playbackFailureToast?.cancel()
+        playbackFailureToast = null
         neteaseScrobble?.flushOnStop()
         neteaseScrobble = null
         if (activeInstance === this) activeInstance = null

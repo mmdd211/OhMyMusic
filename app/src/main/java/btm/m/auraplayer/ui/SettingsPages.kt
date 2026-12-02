@@ -135,7 +135,6 @@ fun SettingsPage(model: AuraViewModel, padding: PaddingValues, open: (String) ->
             Group(tr("information", "信息")) {
                 Preference(tr("about", "关于")) { open("about") }
                 Preference(tr("software_update", "软件更新")) { open("software_update") }
-                Preference(tr("donate", "捐赠")) { open("donate") }
             }
         }
     }

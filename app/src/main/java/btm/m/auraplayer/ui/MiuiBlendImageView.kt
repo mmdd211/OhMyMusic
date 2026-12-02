@@ -81,7 +81,13 @@ class MiuiBlendImageView @JvmOverloads constructor(
 
 class HyperCeilerBrandView(context: Context) : FrameLayout(context) {
     private val logo = MiuiBlendImageView(context)
-    private val wordmark = MiuiBlendImageView(context)
+    private val wordmark = TextView(context).apply {
+        text = "OhMyMusic"
+        gravity = Gravity.CENTER
+        textSize = 34f
+        typeface = Typeface.create(typeface, Typeface.BOLD)
+        includeFontPadding = false
+    }
     private val version = TextView(context).apply {
         gravity = Gravity.CENTER
         textSize = 14f
@@ -103,28 +109,24 @@ class HyperCeilerBrandView(context: Context) : FrameLayout(context) {
         content.clipChildren = false
         content.clipToPadding = false
         addView(content, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        logo.setBlendDrawable(R.drawable.ic_auraplayer_sp)
-        wordmark.setBlendDrawable(R.drawable.ic_auraplayer_text_sp)
+        logo.setBlendDrawable(R.drawable.ic_aura)
     }
 
     fun configure(
         logoSize: Int,
-        textWidth: Int,
         versionText: String,
         textColor: Int,
         dark: Boolean,
-        onLogoClick: () -> Unit,
-        onVersionClick: () -> Unit = {},
+        onVersionClick: () -> Unit,
     ) {
         enableRootBlur()
         logo.setThemeDark(dark)
-        wordmark.setThemeDark(dark)
-        logo.setBlendDrawable(R.drawable.ic_auraplayer_sp)
-        wordmark.setBlendDrawable(R.drawable.ic_auraplayer_text_sp)
         logo.layoutParams = LinearLayout.LayoutParams(logoSize, logoSize)
-        logo.setOnClickListener { onLogoClick() }
-        val textHeight = (textWidth * 105f / 623f).toInt()
-        wordmark.layoutParams = LinearLayout.LayoutParams(textWidth, textHeight).apply {
+        wordmark.setTextColor(textColor)
+        wordmark.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply {
             topMargin = dp(24)
         }
         version.layoutParams = LinearLayout.LayoutParams(

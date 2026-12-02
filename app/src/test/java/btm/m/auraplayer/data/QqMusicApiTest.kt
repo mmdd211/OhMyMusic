@@ -114,12 +114,53 @@ class QqMusicApiTest {
         assertEquals(session.gtk().toString(), request.requestUrl!!.queryParameter("g_tk"))
         assertEquals(session.gtk(modern = true).toString(), request.requestUrl!!.queryParameter("g_tk_new_20200303"))
 
-        reply("""{"code":0,"req_1":{"data":{}}}""")
+        reply("""{"code":0,"req_1":{"data":{"body":{"song":{"list":[{"id":88,"mid":"003Song","name":"测试曲目"}]}}}}}""")
         wechat.search("test", 0, 30, customApi::parseSongs)
         val comm = JSONObject(server.takeRequest().body.readUtf8()).getJSONObject("comm")
         assertEquals("1152921504606846976", comm.getString("uin"))
         assertEquals(session.gtk(), comm.getLong("g_tk"))
         assertEquals(session.gtk(modern = true), comm.getLong("g_tk_new_20200303"))
+    }
+
+    @Test
+    fun officialSearchUsesQqWebCatalogWhenDesktopReturnsAnEmptyPage() {
+        val base = "http://127.0.0.1:${server.port}"
+        val anonymous = OfficialQqClient({ "" }, { "" }, OkHttpClient(), base, base)
+        reply("""{"code":0,"req_1":{"code":0,"data":{"meta":{"sum":0},"body":{"song":{"list":[]}}}}}""")
+        reply("""{"code":0,"data":{"song":{"totalnum":61,"list":[{"songid":77,"songmid":"001Mid","songname":"七里香","singer":[{"name":"周杰伦"}],"albumname":"七里香","interval":299}]}}}""")
+
+        val page = anonymous.search("七里香 周杰伦", 1, 30, customApi::parseSongs)
+
+        val song = page.items.single()
+        assertEquals("七里香", song.title)
+        assertEquals("周杰伦", song.artist)
+        assertEquals("aura://qqmusic/001Mid", song.uri)
+        assertFalse(song.qqPublicPlayback)
+        assertEquals(2, page.nextOffset)
+        assertTrue(page.hasMore)
+        assertEquals(61, page.total)
+        val desktop = server.takeRequest()
+        val request = server.takeRequest()
+        assertEquals("POST", desktop.method)
+        assertEquals("GET", request.method)
+        val url = request.requestUrl!!
+        assertEquals("/soso/fcgi-bin/client_search_cp", url.encodedPath)
+        assertEquals("七里香 周杰伦", url.queryParameter("w"))
+        assertEquals("2", url.queryParameter("p"))
+        assertEquals("30", url.queryParameter("n"))
+        assertNull(request.getHeader("Cookie"))
+    }
+
+    @Test
+    fun officialSearchPropagatesServiceDenialWithoutFallback() {
+        reply("""{"code":0,"req_1":{"code":403}}""")
+        try {
+            official.search("test", 0, 30, customApi::parseSongs)
+            fail("Expected official search denial")
+        } catch (denied: CloudApiException) {
+            assertEquals(403, denied.status)
+        }
+        assertEquals(1, server.requestCount)
     }
 
     @Test
@@ -148,10 +189,11 @@ class QqMusicApiTest {
 
     @Test
     fun customAndOfficialArtistAlbumsAndTrackListsClassifyConsistently() = runBlocking {
-        reply("""{"result":100,"data":{"total":2,"list":[{"albumID":201,"albumMID":"00Alb1","albumName":"单曲误标专辑","singerName":"歌手","albumtype":"专辑","song_count":2,"pubTime":"2026-05-01"},{"albumID":202,"albumMID":"00Alb2","albumName":"完整专辑","singerName":"歌手","albumtype":"","song_count":10,"pubTime":"2025-10-01"}]}}""")
+        reply("""{"result":100,"data":{"total":2,"list":[{"albumID":201,"albumMID":"00Alb1","albumName":"单曲误标专辑","singerName":"歌手","albumtype":"专辑","song_count":2,"pubTime":"2026-05-01"},{"albumID":202,"albumMid":"","albumMID":"00Alb2","albumName":"完整专辑","singerName":"歌手","albumtype":"","song_count":10,"pubTime":"2025-10-01"}]}}""")
         val customPage = customApi.artistAlbums("00Singer1")
         assertEquals(2, customPage.items.size)
         assertEquals(PROVIDER_QQ, customPage.items[0].provider)
+        assertEquals(listOf("00Alb1", "00Alb2"), customPage.items.map { it.platformId })
         assertEquals("https://y.qq.com/music/photo_new/T002R500x500M00000Alb1.jpg", customPage.items[0].artwork)
         assertEquals("/singer/album?singermid=00Singer1&pageNo=1&pageSize=30", server.takeRequest().path)
 
@@ -165,6 +207,7 @@ class QqMusicApiTest {
         reply("""{"code":0,"req_0":{"data":{"total":1,"albumList":[{"albumID":301,"albumMid":"00Alb3","albumName":"五首长曲专辑","singerName":"歌手","albumType":"EP","totalNum":5,"publishDate":"2024-01-01"}]}}}""")
         val officialAlbums = official.artistAlbums("00Singer1", 0, 30, customApi::parseAlbums)
         assertEquals(1, officialAlbums.items.size)
+        assertEquals("00Alb3", officialAlbums.items.single().platformId)
         val albumListBody = JSONObject(server.takeRequest().body.readUtf8())
         assertEquals("GetAlbumList", albumListBody.getJSONObject("req_0").getString("method"))
 

@@ -7,6 +7,7 @@ import btm.m.auraplayer.catalog.trackRef
 import btm.m.auraplayer.catalog.validIsrc
 import btm.m.auraplayer.data.PROVIDER_QQ
 import btm.m.auraplayer.data.Song
+import btm.m.auraplayer.sources.LxQuality
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
@@ -29,6 +30,7 @@ internal data class LibraryTrack(
     val nativeSongId: String = "",
     val isrc: String = "",
     val recordingVersion: String = "",
+    val kugouQualityHashes: Map<LxQuality, String> = emptyMap(),
 ) {
     val key: String get() = ref.libraryKey()
 
@@ -58,6 +60,11 @@ internal data class LibraryTrack(
         .put("artwork", artwork).put("qqSongId", qqSongId).put("qqMediaMid", qqMediaMid).put("qqAlbumMid", qqAlbumMid)
         .put("qqArtistMid", qqArtistMid).put("nativeSongId", nativeSongId)
         .put("isrc", isrc).put("recordingVersion", recordingVersion)
+        .apply {
+            if (kugouQualityHashes.isNotEmpty()) {
+                put("kugouQualityHashes", JSONObject(kugouQualityHashes.mapKeys { it.key.code }))
+            }
+        }
 
     companion object {
         fun from(song: Song): LibraryTrack? {
@@ -96,6 +103,7 @@ internal data class LibraryTrack(
         fun decode(json: JSONObject): LibraryTrack {
             val platform = MusicPlatform.fromLxId(json.getString("platform")) ?: error("Unsupported track platform")
             val ref = safeTrackRef(platform, json.getString("id")) ?: error("Invalid track ID")
+            val hashes = json.optJSONObject("kugouQualityHashes")?.takeIf { platform == MusicPlatform.KUGOU }
             return LibraryTrack(ref, json.getString("title").take(400), json.optString("artist").take(400),
                 json.optString("album").take(400), json.optLong("albumId"), json.optLong("artistId"),
                 json.optLong("duration").coerceAtLeast(0), publicArtwork(json.optString("artwork")),
@@ -103,12 +111,20 @@ internal data class LibraryTrack(
                 mediaId(json.optString("qqAlbumMid")), mediaId(json.optString("qqArtistMid")),
                 json.optString("nativeSongId").takeIf { platform != MusicPlatform.LOCAL }
                     ?.let { safeTrackRef(platform, it)?.id }.orEmpty(),
-                validIsrc(json.optString("isrc")), json.optString("recordingVersion").take(100))
+                validIsrc(json.optString("isrc")), json.optString("recordingVersion").take(100),
+                hashes?.let { entries ->
+                    LxQuality.entries.mapNotNull { quality ->
+                        validKugouHash(entries.optString(quality.code))?.let { quality to it }
+                    }.toMap()
+                }.orEmpty())
         }
     }
 }
 
 internal fun TrackRef.libraryKey(): String = platform.lxId + ":" + id
+
+private val kugouHashPattern = Regex("[a-fA-F0-9]{32}")
+internal fun validKugouHash(value: String): String? = value.takeIf(kugouHashPattern::matches)
 
 internal fun safeTrackRef(platform: MusicPlatform, id: String): TrackRef? {
     val valid = when (platform) {

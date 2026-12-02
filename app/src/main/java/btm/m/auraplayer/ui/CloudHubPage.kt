@@ -26,6 +26,7 @@ internal fun CloudHubPage(model: AuraViewModel, padding: PaddingValues, login: (
     val source = model.settings.value.cloudSource
     val showNetease = source != "qq"
     val showQq = source != "netease"
+    var createPlaylist by remember(user?.userId, showNetease) { mutableStateOf(false) }
     val pullToRefreshState = rememberPullToRefreshState()
     var isRefreshing by remember { mutableStateOf(false) }
 
@@ -81,6 +82,9 @@ internal fun CloudHubPage(model: AuraViewModel, padding: PaddingValues, login: (
             }
             item("playlists") {
                 Group(tr("playlists", "歌单")) {
+                    if (user != null) {
+                        ArrowPreference(title = tr("netease_playlist_create", "新建网易云歌单"), onClick = { createPlaylist = true })
+                    }
                     model.cloudPlaylists.forEach { playlist ->
                         val liked = playlist.specialType == 5 && playlist.creatorId == user?.userId
                         ArrowPreference(title = if (liked) tr("liked_music", "我喜欢的音乐") else playlist.name,
@@ -110,6 +114,9 @@ internal fun CloudHubPage(model: AuraViewModel, padding: PaddingValues, login: (
         }
         if (showQq) qqSection(model, loginQq)
         }
+    }
+    if (showNetease && user != null && createPlaylist) {
+        NeteasePlaylistDialog(model, user.userId, NeteasePlaylistAction.CREATE, dismiss = { createPlaylist = false })
     }
 }
 

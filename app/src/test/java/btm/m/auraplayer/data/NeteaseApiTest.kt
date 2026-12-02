@@ -59,6 +59,112 @@ class NeteaseApiTest {
         assertTrue(second.contains("offset=1"))
         assertTrue(first.contains("cookie=MUSIC_U%3Dsecret-session"))
     }
+    @Test fun privatePlaylistCreationVerifiesTheServerAssignedIdNameOwnerAndPrivacy() = runBlocking {
+        reply("""{"code":200,"id":700}""")
+        reply("""{"code":200,"playlist":{"id":700,"name":"Fixture","creator":{"userId":42},"privacy":10}}""")
+
+        val created = api.createOfficialPlaylist(42, "  Fixture  ", isPrivate = true)
+
+        assertEquals(700L, created.id)
+        assertEquals(42L, created.creatorId)
+        assertEquals("Fixture", created.name)
+        val create = server.takeRequest()
+        assertEquals("/api/playlist/create", create.path)
+        val form = create.body.readUtf8()
+        assertTrue(form.contains("name=Fixture"))
+        assertTrue(form.contains("privacy=10"))
+        assertTrue(form.contains("type=NORMAL"))
+        assertEquals("/api/playlist/detail", server.takeRequest().path)
+        assertEquals(2, server.requestCount)
+    }
+    @Test fun playlistRenameDoesNotReportSuccessWhenTheServerNameDidNotChange() = runBlocking {
+        val unchanged = """{"code":200,"playlist":{"id":700,"name":"Old","creator":{"userId":42}}}"""
+        reply(unchanged)
+        reply("""{"code":200}""")
+        reply(unchanged)
+
+        val result = runCatching { api.renameOfficialPlaylist(42, 700, "New") }
+
+        assertTrue(result.exceptionOrNull() is PlaylistWriteUnconfirmed)
+        assertEquals("/api/playlist/detail", server.takeRequest().path)
+        val rename = server.takeRequest()
+        assertEquals("/api/playlist/name/update", rename.path)
+        assertTrue(rename.body.readUtf8().contains("name=New"))
+        assertEquals("/api/playlist/detail", server.takeRequest().path)
+        assertEquals(3, server.requestCount)
+    }
+    @Test fun playlistManagementRejectsForeignAndSystemPlaylistsBeforeWriting() = runBlocking {
+        reply("""{"code":200,"playlist":{"id":700,"name":"Foreign","creator":{"userId":90}}}""")
+        reply("""{"code":200,"playlist":{"id":701,"name":"Liked","creator":{"userId":42},"specialType":5}}""")
+
+        val foreign = runCatching { api.renameOfficialPlaylist(42, 700, "New") }
+        val system = runCatching { api.deleteOfficialPlaylist(42, 701) }
+
+        assertEquals(403, (foreign.exceptionOrNull() as? CloudApiException)?.status)
+        assertEquals(403, (system.exceptionOrNull() as? CloudApiException)?.status)
+        assertEquals(listOf("/api/playlist/detail", "/api/playlist/detail"), List(2) { server.takeRequest().path })
+        assertEquals(2, server.requestCount)
+    }
+    @Test fun deletingPlaylistConfirmsAbsenceAcrossAccountPages() = runBlocking {
+        reply("""{"code":200,"playlist":{"id":700,"name":"Fixture","creator":{"userId":42}}}""")
+        reply("""{"code":200}""")
+        reply("""{"code":200,"more":true,"playlist":[{"id":701}]}""")
+        reply("""{"code":200,"more":false,"playlist":[{"id":702}]}""")
+
+        api.deleteOfficialPlaylist(42, 700)
+
+        assertEquals("/api/playlist/detail", server.takeRequest().path)
+        val delete = server.takeRequest()
+        assertEquals("/api/playlist/delete", delete.path)
+        assertTrue(delete.body.readUtf8().contains("id=700"))
+        val pages = List(2) { server.takeRequest() }
+        assertTrue(pages.all { it.path == "/api/user/playlist" })
+        assertTrue(pages[0].body.readUtf8().contains("offset=0"))
+        assertTrue(pages[1].body.readUtf8().contains("offset=1"))
+        assertEquals(4, server.requestCount)
+    }
+    @Test fun deletingLastPlaylistRequiresAnExplicitSuccessfulEmptyList() = runBlocking {
+        val detail = """{"code":200,"playlist":{"id":700,"name":"Fixture","creator":{"userId":42}}}"""
+        reply(detail)
+        reply("""{"code":200}""")
+        reply("""{"code":200,"more":false,"playlist":[]}""")
+        api.deleteOfficialPlaylist(42, 700)
+
+        reply(detail)
+        reply("""{"code":200}""")
+        reply("""{"playlist":[],"more":false}""")
+        val result = runCatching { api.deleteOfficialPlaylist(42, 700) }
+
+        assertTrue(result.exceptionOrNull() is PlaylistWriteUnconfirmed)
+        assertEquals(6, server.requestCount)
+    }
+    @Test fun deletingPlaylistIsUnconfirmedWhenTheIdStillAppearsOnALaterPage() = runBlocking {
+        reply("""{"code":200,"playlist":{"id":700,"name":"Fixture","creator":{"userId":42}}}""")
+        reply("""{"code":200}""")
+        reply("""{"code":200,"more":true,"playlist":[{"id":701}]}""")
+        reply("""{"code":200,"more":false,"playlist":[{"id":700}]}""")
+
+        val result = runCatching { api.deleteOfficialPlaylist(42, 700) }
+
+        assertTrue(result.exceptionOrNull() is PlaylistWriteUnconfirmed)
+        assertEquals(4, server.requestCount)
+    }
+    @Test fun playlistWriteSessionKeepsTheAccountThatStartedIt() = runBlocking {
+        var cookie = "MUSIC_U=fixture-account-a"
+        val shared = NeteaseApi({ "http://127.0.0.1:${server.port}/api" }, { cookie })
+        val writing = shared.playlistWriteSession()
+        cookie = "MUSIC_U=fixture-account-b"
+        reply("""{"code":200,"playlist":{"id":710}}""")
+        reply("""{"code":200,"playlist":{"id":710,"name":"Fixture","privacy":0,"userId":42}}""")
+
+        writing.createOfficialPlaylist(42, "Fixture", isPrivate = false)
+
+        repeat(2) {
+            val form = server.takeRequest().body.readUtf8()
+            assertTrue(form.contains("fixture-account-a"))
+            assertFalse(form.contains("fixture-account-b"))
+        }
+    }
     @Test fun loadsOnlyOneSongSliceAndDoesNotSkipUnavailableTrackOffsets() = runBlocking {
         reply("""{"code":200,"songs":[{"id":2,"name":"Two"}],"nextOffset":50,"total":120,"more":true}""")
         val page = api.playlistSongs(10)
@@ -69,6 +175,19 @@ class NeteaseApiTest {
         assertEquals(1, server.requestCount)
         assertTrue(server.takeRequest().body.readUtf8().contains("limit=50"))
     }
+    @Test fun lxAuthorizationDistinguishesFullDowngradeFromTrialAndUnknownTier() {
+        reply("""{"code":200,"data":[{"code":200,"url":"https://example.org/full","level":"standard","freeTrialInfo":null}]}""")
+        reply("""{"code":200,"data":[{"code":200,"url":"https://example.org/preview","level":"standard","freeTrialInfo":{"start":0,"end":30}}]}""")
+        reply("""{"code":200,"data":[{"code":200,"url":"https://example.org/unknown"}]}""")
+
+        val full = api.resolveFullStream(701, "lossless")
+        assertEquals(btm.m.auraplayer.playback.StreamQuality.STANDARD, full.confirmedFullQuality)
+        assertEquals(full, api.resolveFullStream(701, "lossless"))
+        assertNull(api.resolveFullStream(702, "standard").confirmedFullQuality)
+        assertNull(api.resolveFullStream(703, "standard").confirmedFullQuality)
+        assertEquals(3, server.requestCount)
+    }
+
     @Test fun streamResolutionKeepsRightsRestrictionAndRejectsNullUrl() {
         reply("""{"code":200,"data":[{"id":1,"url":null}]}""")
         try { api.resolveBlocking(1); fail("Expected unavailable song") } catch (expected: java.io.IOException) { assertEquals("UNAVAILABLE_SONG", expected.message) }

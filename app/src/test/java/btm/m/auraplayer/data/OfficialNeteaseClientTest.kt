@@ -8,6 +8,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.net.InetAddress
+import java.net.Proxy
 import java.net.URLDecoder
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
@@ -23,8 +24,29 @@ class OfficialNeteaseClientTest {
     private fun withServer(block: (MockWebServer, OfficialNeteaseClient) -> Unit) {
         val server = MockWebServer().apply { start(InetAddress.getByName("127.0.0.1"), 0) }
         val base = "http://127.0.0.1:${server.port}"
-        try { block(server, OfficialNeteaseClient({ "MUSIC_U=test-session; __csrf=csrf" }, OkHttpClient(), base, base)) }
-        finally { server.shutdown() }
+        try {
+            val transport = OkHttpClient.Builder()
+                .proxy(Proxy.NO_PROXY)
+                .followRedirects(false)
+                .addInterceptor { chain ->
+                    val request = chain.request()
+                    check(request.url.host == "127.0.0.1" && request.url.port == server.port) {
+                        "NetEase unit fixtures may only use their MockWebServer"
+                    }
+                    chain.proceed(request)
+                }
+                .build()
+            val client = OfficialNeteaseClient(
+                cookie = { "MUSIC_U=test-session; __csrf=csrf" },
+                client = transport,
+                webOrigin = base,
+                streamOrigin = base,
+                eapiOrigin = base,
+                clientlogOrigin = base,
+                clientlog3Origin = base,
+            )
+            block(server, client)
+        } finally { server.shutdown() }
     }
     @Test fun requestsPlaybackAtOfficialEapiWithoutPuttingSessionInUrl() = withServer { server, client ->
         server.enqueue(MockResponse().setBody("""{"code":200,"data":[{"url":"https://example.org/music.mp3"}]}"""))
@@ -41,6 +63,7 @@ class OfficialNeteaseClientTest {
         assertEquals("[42]", data.getString("ids"))
         assertEquals("standard", data.getString("level"))
         assertFalse(data.getBoolean("e_r"))
+        assertEquals(1, server.requestCount)
     }
     @Test fun officialPlaylistPaginationRetrievesOnlyRequestedTrackSlice() = withServer { server, client ->
         server.enqueue(MockResponse().setBody("""{"code":200,"playlist":{"trackIds":[{"id":1},{"id":2}]}}"""))
@@ -66,6 +89,23 @@ class OfficialNeteaseClientTest {
             assertEquals(path, server.takeRequest().path)
         }
     }
+    @Test fun mapsPlaylistManagementToAuthenticatedOfficialPosts() = withServer { server, client ->
+        val routes = listOf(
+            Triple("playlist/create", mapOf("name" to "Fixture", "privacy" to "10"), "/weapi/playlist/create"),
+            Triple("playlist/name/update", mapOf("id" to "700", "name" to "New"), "/eapi/playlist/update/name"),
+            Triple("playlist/delete", mapOf("id" to "700"), "/weapi/playlist/remove"),
+        )
+        for ((route, fields, path) in routes) {
+            server.enqueue(MockResponse().setBody("""{"code":200}"""))
+            client.request(route, fields, true)
+            val request = server.takeRequest()
+            assertEquals("POST", request.method)
+            assertEquals(path, request.path)
+            assertTrue(request.getHeader("Cookie").orEmpty().contains("MUSIC_U=test-session"))
+            assertTrue(request.body.readUtf8().startsWith("params="))
+        }
+        assertEquals(3, server.requestCount)
+    }
     @Test fun unauthenticatedRequestDoesNotAttachSavedSession() = withServer { server, client ->
         server.enqueue(MockResponse().setBody("""{"code":200}"""))
         client.request("captcha/sent", mapOf("phone" to "12345"), false)
@@ -86,5 +126,6 @@ class OfficialNeteaseClientTest {
         assertTrue(NeteaseApi.hasQualityDetails(result))
         assertEquals("/eapi/song/music/detail/get", server.takeRequest().path)
         assertEquals("/weapi/song/music/detail/get", server.takeRequest().path)
+        assertEquals(2, server.requestCount)
     }
 }
