@@ -328,3 +328,8 @@ Android 端缓存保留原有流式 `JsonReader` 和磁盘格式。网易云测�
 - 从 `main` 的 `ae79525` 合并 `maintenance/app-branding` 的 `fc9e24f`。合并冲突只涉及本文件，两个来源的测试记录均已核对保留。
 - 从独立工作树执行 `:app:testDebugUnitTest :app:assembleDebug`，398 项 Android 单测通过，失败、错误及跳过均为 0。另有 17 项 Issue 自动处理测试通过，三语文档的本地链接和 Issue 表单 YAML 已核对。
 - 本地 Debug APK 的 v2 签名和 16 KiB 对齐通过。包名为 `btm.m.ohmymusic`，最低 API 33，ABI 为 `arm64-v8a`。SHA-256 为 `2BBF790F1232393906209E4974785DF343E1140D6D17EEECF5E46B7E1872D4FA`。本轮未再次安装到设备。
+
+## 应用显示版本名复验 2026-12-02
+
+- 执行 `:app:testDebugUnitTest :app:assembleRelease`，398 项单测通过，无失败、错误或跳过。ARM64 Release APK 的发行证书、v2 签名及 16 KiB 对齐均已核对。
+- 使用 `adb install -r` 覆盖安装到小米 11。设备报告 `versionName=1.0.1`、`versionCode=1010040`，已安装 APK 的 SHA-256 与本机产物一致。
