@@ -36,13 +36,15 @@ internal class PersonalLibrary(private val context: Context) {
         helper.readableDatabase.rawQuery("SELECT track FROM favorites", emptyArray()).mapRows { it.getString(0) }.toSet()
     }
 
-    suspend fun tracksForPlatform(platform: MusicPlatform): List<LibraryTrack> = withContext(Dispatchers.IO) {
+    suspend fun tracksForPlatforms(platforms: Collection<MusicPlatform>): List<LibraryTrack> = withContext(Dispatchers.IO) {
+        if (platforms.isEmpty()) return@withContext emptyList()
+        val providers = platforms.joinToString(" OR ") { "id GLOB ?" }
         helper.readableDatabase.rawQuery(
             """
-            SELECT data FROM tracks WHERE id GLOB ? AND id IN (
+            SELECT data FROM tracks WHERE ($providers) AND id IN (
                 SELECT track FROM members UNION SELECT track FROM favorites UNION SELECT track FROM history
             )
-            """.trimIndent(), arrayOf("${platform.lxId}:*"),
+            """.trimIndent(), platforms.map { "${it.lxId}:*" }.toTypedArray(),
         ).mapRows { libraryTrack(it.getString(0)) }
     }
 

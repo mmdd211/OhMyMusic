@@ -225,7 +225,7 @@ internal fun AggregateSearchPage(model: AuraViewModel, padding: PaddingValues, o
             items(page?.songs.orEmpty(), key = { it.trackRef()?.toString() ?: it.key }) { song ->
                 val standalone = model.standaloneSong(song)
                 SongRow(standalone, model, {
-                    model.play(queue, queue.indexOfFirst { it.trackRef() == song.trackRef() })
+                    model.play(queue, queue.indexOfFirst { it.trackRef() == song.trackRef() }, fromSearch = true)
                 })
             }
             items(page?.entries.orEmpty(), key = CatalogEntry::key) { entry -> CatalogRow(entry, open) }

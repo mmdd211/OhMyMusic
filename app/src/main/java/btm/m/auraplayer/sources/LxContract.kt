@@ -94,9 +94,12 @@ internal data class LxCapabilities(val qualities: Map<MusicPlatform, Set<LxQuali
         }
     }
 
-    fun select(platform: MusicPlatform, requested: StreamQuality, strict: Boolean): LxQuality? {
+    fun select(
+        platform: MusicPlatform, requested: StreamQuality, strict: Boolean, available: Set<LxQuality>? = null,
+    ): LxQuality? {
         val target = LxQuality.target(requested, strict) ?: return null
-        val supported = qualities[platform].orEmpty()
+        val declared = qualities[platform].orEmpty()
+        val supported = if (available == null) declared else declared.intersect(available)
         return if (strict) target.takeIf(supported::contains)
         else supported.filter { it.ordinal <= target.ordinal }.maxByOrNull { it.ordinal }
     }
@@ -128,13 +131,25 @@ internal data class LxTrack(
     val qqAlbumMid: String = "",
     val kugouHash: String = "",
     val qualities: Set<LxQuality> = emptySet(),
+    val kugouSongId: Long? = null,
+    val kugouQualityHashes: Map<LxQuality, String> = emptyMap(),
 ) {
+    fun selectQuality(capabilities: LxCapabilities, requested: StreamQuality, strict: Boolean): LxQuality? =
+        capabilities.select(recording.ref.platform, requested, strict, kugouQualityHashes.keys.takeIf { it.isNotEmpty() })
+
     fun request(quality: LxQuality): JSONObject {
         val (platform, trackId) = recording.ref
-        val songId = if (platform == MusicPlatform.NETEASE) trackId.toLongOrNull() ?: trackId else trackId
-        val types = JSONArray(qualities.map { JSONObject().put("type", it.code).put("size", JSONObject.NULL) })
+        val songId = when (platform) {
+            MusicPlatform.NETEASE -> trackId.toLongOrNull() ?: trackId
+            MusicPlatform.KUGOU -> kugouSongId ?: trackId
+            else -> trackId
+        }
+        fun qualityInfo(type: LxQuality) = JSONObject().put("size", JSONObject.NULL).apply {
+            kugouQualityHashes[type]?.let { put("hash", it) }
+        }
+        val types = JSONArray(qualities.map { qualityInfo(it).put("type", it.code) })
         val typesByName = JSONObject().apply {
-            qualities.forEach { put(it.code, JSONObject().put("size", JSONObject.NULL)) }
+            qualities.forEach { put(it.code, qualityInfo(it)) }
         }
         val meta = JSONObject().put("songId", songId).put("albumName", recording.album)
             .put("picUrl", picture).put("albumId", albumId).put("qualitys", types).put("_qualitys", typesByName)

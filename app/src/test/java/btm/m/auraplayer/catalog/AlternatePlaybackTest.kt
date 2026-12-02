@@ -5,7 +5,11 @@ import btm.m.auraplayer.library.LibraryImportCodec
 import btm.m.auraplayer.library.LibraryTrack
 import btm.m.auraplayer.playback.lxRouteId
 import btm.m.auraplayer.playback.lxTrack
+import btm.m.auraplayer.playback.storedSourceForPlayback
+import btm.m.auraplayer.playback.StreamQuality
+import btm.m.auraplayer.sources.LxCapabilities
 import btm.m.auraplayer.sources.LxQuality
+import btm.m.auraplayer.sources.PlaybackSourceOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -57,7 +61,7 @@ class AlternatePlaybackTest {
             {"source":"kw","name":"Track","singer":"Artist","interval":"02:00",
             "meta":{"songId":"41","albumName":"Album","albumId":"37"}}]}}"""
         val saved = LibraryImportCodec.decode(backup.encodeToByteArray()).snapshot.playlists.single().tracks
-        val target = saved.matchSavedKuwo(original).automaticAlternates(null).single()
+        val target = saved.matchSavedRecordings(original).automaticAlternates(null).single()
         val request = target.lxTrack().request(LxQuality.STANDARD)
         val info = request.getJSONObject("info").getJSONObject("musicInfo")
 
@@ -76,9 +80,70 @@ class AlternatePlaybackTest {
         val live = review.copy(ref = TrackRef(MusicPlatform.KUWO, "42"), recordingVersion = "Live")
         val invalid = review.copy(ref = TrackRef(MusicPlatform.KUWO, "missing"), album = original.album)
 
-        val allowed = listOf(review, live, invalid).matchSavedKuwo(original)
+        val allowed = listOf(review, live, invalid).matchSavedRecordings(original)
         assertEquals(RecordingMatch.REVIEW, allowed.single().confidence)
         assertTrue(allowed.automaticAlternates(null).isEmpty())
         assertEquals(allowed, allowed.automaticAlternates("alternate:kw:41"))
+    }
+
+    @Test fun kugouAlternatePassesItsNativeIdAndQualityHashesToAnLxSource() {
+        val original = match(MusicPlatform.QQ, "qq-mid").recording
+        val baseHash = "a".repeat(32)
+        val flacHash = "b".repeat(32)
+        val backup = """{"type":"playListPart_v2","data":{"id":"kg","name":"Test","list":[
+            {"source":"kg","name":"Track","singer":"Artist","interval":"02:00",
+             "meta":{"songId":2048,"hash":"$baseHash","albumName":"Album","albumId":37,
+                     "_qualitys":{"flac":{"hash":"$flacHash"},"320k":{"hash":"invalid"}}}}]}}"""
+        val imported = LibraryImportCodec.decode(backup.encodeToByteArray()).snapshot.playlists.single().tracks.single()
+        val saved = LibraryTrack.decode(imported.toJson())
+        val rival = saved.copy(ref = TrackRef(MusicPlatform.KUWO, "41"))
+        val choices = listOf(rival, saved).matchSavedRecordings(original).automaticAlternates(null)
+        val track = choices.first().lxTrack()
+        val capabilities = LxCapabilities(mapOf(MusicPlatform.KUGOU to LxQuality.entries.toSet()))
+        val quality = requireNotNull(track.selectQuality(capabilities, StreamQuality.HIRES, strict = false))
+        val request = track.request(quality)
+        val info = request.getJSONObject("info").getJSONObject("musicInfo")
+        val meta = info.getJSONObject("meta")
+
+        assertEquals(listOf(MusicPlatform.KUGOU, MusicPlatform.KUWO), choices.map { it.recording.ref.platform })
+        assertEquals("alternate:kg:$baseHash", choices.first().choice)
+        assertEquals(LxQuality.FLAC, quality)
+        assertEquals("kg", request.getString("source"))
+        assertEquals(2048L, info.getLong("songmid"))
+        assertEquals(2048L, meta.getLong("songId"))
+        assertEquals("37", meta.getString("albumId"))
+        assertEquals(baseHash, info.getString("hash"))
+        assertEquals(baseHash, meta.getString("hash"))
+        assertEquals(baseHash, meta.getJSONObject("_qualitys").getJSONObject("128k").getString("hash"))
+        assertEquals(flacHash, meta.getJSONObject("_qualitys").getJSONObject("flac").getString("hash"))
+        assertEquals(flacHash, info.getJSONObject("_types").getJSONObject("flac").getString("hash"))
+        assertEquals(baseHash, info.getJSONArray("types").getJSONObject(0).getString("hash"))
+        assertTrue(!info.getJSONObject("_types").has("320k"))
+    }
+
+    @Test fun oldKugouImportsUseKnownHashAndRejectAnIncompleteRecording() {
+        val original = match(MusicPlatform.QQ, "qq-mid").recording
+        val baseHash = "c".repeat(32)
+        val backup = """{"type":"playListPart","data":{"id":"kg-old","name":"Test","list":[
+            {"source":"kg","name":"Track","singer":"Artist","interval":"02:00",
+             "songmid":55,"hash":"$baseHash","albumName":"Album"}]}}"""
+        val saved = LibraryImportCodec.decode(backup.encodeToByteArray()).snapshot.playlists.single().tracks.single()
+        val track = listOf(saved).matchSavedRecordings(original).single().lxTrack()
+        val capabilities = LxCapabilities(mapOf(MusicPlatform.KUGOU to setOf(LxQuality.STANDARD, LxQuality.HIGH)))
+
+        assertEquals(LxQuality.STANDARD, track.selectQuality(capabilities, StreamQuality.HIGH, strict = false))
+        assertNull(track.selectQuality(capabilities, StreamQuality.HIGH, strict = true))
+        assertTrue(listOf(saved.copy(nativeSongId = ""), saved.copy(ref = TrackRef(MusicPlatform.KUGOU, "invalid")))
+            .matchSavedRecordings(original).isEmpty())
+        assertTrue(listOf(saved.copy(recordingVersion = "Live")).matchSavedRecordings(original).isEmpty())
+    }
+
+    @Test fun newSearchPlaybackUsesCustomPriorityWithoutLosingTheStoredChoiceForOtherEntrances() {
+        assertNull(storedSourceForPlayback("original", PlaybackSourceOrder.CUSTOM_FIRST, fromSearch = true))
+        assertNull(storedSourceForPlayback("a-previous-source", PlaybackSourceOrder.CUSTOM_FIRST, fromSearch = true))
+        assertEquals("a-previous-source",
+            storedSourceForPlayback("a-previous-source", PlaybackSourceOrder.CUSTOM_FIRST, fromSearch = false))
+        assertEquals("original",
+            storedSourceForPlayback("original", PlaybackSourceOrder.MANUAL, fromSearch = true))
     }
 }

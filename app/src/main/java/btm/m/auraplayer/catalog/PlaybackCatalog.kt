@@ -3,9 +3,12 @@ package btm.m.auraplayer.catalog
 import android.database.sqlite.SQLiteException
 import btm.m.auraplayer.library.LibraryTrack
 import btm.m.auraplayer.library.PersonalLibrary
+import btm.m.auraplayer.library.validKugouHash
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
+
+internal val savedLxPlatforms = listOf(MusicPlatform.KUGOU, MusicPlatform.KUWO)
 
 internal class PlaybackCatalog(private val publicCatalog: PublicCatalog, private val library: PersonalLibrary) {
     suspend fun findOtherPlatforms(original: Recording): List<CatalogMatch> = coroutineScope {
@@ -17,19 +20,24 @@ internal class PlaybackCatalog(private val publicCatalog: PublicCatalog, private
         withTimeoutOrNull(8_000) { publicCatalog.findOtherPlatforms(original) }.orEmpty()
 
     suspend fun findSaved(original: Recording): List<CatalogMatch> = try {
-        withTimeoutOrNull(2_000) { library.tracksForPlatform(MusicPlatform.KUWO).matchSavedKuwo(original) }.orEmpty()
+        withTimeoutOrNull(2_000) { library.tracksForPlatforms(savedLxPlatforms).matchSavedRecordings(original) }.orEmpty()
     } catch (_: SQLiteException) {
         emptyList()
     }
 }
 
-internal fun List<LibraryTrack>.matchSavedKuwo(original: Recording): List<CatalogMatch> = mapNotNull { track ->
-    if (track.ref.platform != MusicPlatform.KUWO || track.ref.platform == original.ref.platform ||
-        (track.ref.id.toLongOrNull() ?: 0L) <= 0L
-    ) return@mapNotNull null
+internal fun List<LibraryTrack>.matchSavedRecordings(original: Recording): List<CatalogMatch> = mapNotNull { track ->
+    val (platform, id) = track.ref
+    if (platform == original.ref.platform) return@mapNotNull null
+    val hasPlatformId = when (platform) {
+        MusicPlatform.KUWO -> (id.toLongOrNull() ?: 0L) > 0L
+        MusicPlatform.KUGOU -> validKugouHash(id) != null && (track.nativeSongId.toLongOrNull() ?: 0L) > 0L
+        else -> false
+    }
+    if (!hasPlatformId) return@mapNotNull null
     val recording = Recording(track.ref, track.title, track.artist, track.album, track.duration,
         track.isrc, track.recordingVersion)
     val confidence = compareRecordings(original, recording)
     if (confidence == RecordingMatch.NONE) return@mapNotNull null
-    CatalogMatch(null, recording, confidence, track.artwork, track.albumId.takeIf { it > 0L }?.toString().orEmpty())
-}.sortedBy { it.confidence.ordinal }
+    CatalogMatch(null, recording, confidence, track.artwork, track.albumId.takeIf { it > 0L }?.toString().orEmpty(), track)
+}.sortedWith(compareBy<CatalogMatch> { it.confidence.ordinal }.thenBy { savedLxPlatforms.indexOf(it.recording.ref.platform) })

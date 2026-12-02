@@ -27,6 +27,7 @@ import btm.m.auraplayer.library.collectOfficialPlaylist
 import btm.m.auraplayer.library.libraryKey
 import btm.m.auraplayer.library.safeTrackRef
 import btm.m.auraplayer.playback.PlaybackService
+import btm.m.auraplayer.playback.SEARCH_PLAYBACK_PARAM
 import btm.m.auraplayer.playback.playbackTrackRef
 import btm.m.auraplayer.ui.tr
 import kotlinx.coroutines.*
@@ -771,7 +772,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         val collator = java.text.Collator.getInstance()
         return byUri.values.sortedWith { first, second -> collator.compare(first.title, second.title) }
     }
-    fun play(queue: List<Song>, start: Int = 0, shuffle: Boolean = false, sourceId: Long = 0L) {
+    fun play(queue: List<Song>, start: Int = 0, shuffle: Boolean = false, sourceId: Long = 0L, fromSearch: Boolean = false) {
         if (queue.isEmpty()) return
         val player = controller ?: run { error = tr("player_connecting", "播放服务正在连接，请稍后重试"); return }
         cancelHeartbeat()
@@ -783,7 +784,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         if (playbackMode == HEARTBEAT_PLAYBACK_MODE || playbackMode == ROAMING_PLAYBACK_MODE) playbackMode = 0
         cloudQueue = null
         knownSongs.putAll(queue.associateBy { it.key })
-        val items = queue.map { mediaItem(it, sourceId) }
+        val items = queue.map { mediaItem(it, sourceId, fromSearch = fromSearch) }
         val startIndex = if (shuffle) items.indices.random() else start.coerceIn(0, items.lastIndex)
         if (shuffle) {
             player.repeatMode = Player.REPEAT_MODE_ALL
@@ -808,18 +809,22 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun mediaItem(song: Song): MediaItem = mediaItem(song, 0L, false, null)
+    private fun MediaItem.fromSearchPlayback(): Boolean =
+        localConfiguration?.uri?.takeIf { it.scheme == "aura" }?.getQueryParameter(SEARCH_PLAYBACK_PARAM) == "1"
+
     private fun mediaItem(
         song: Song,
         sourceId: Long = 0L,
         manualQuality: Boolean = false,
         qualityOverride: btm.m.auraplayer.playback.StreamQuality? = null,
+        fromSearch: Boolean = false,
     ): MediaItem {
         val targetQuality = qualityOverride ?: if (song.isQq) qqQuality else neteaseQuality
         val uri = if (song.cloud) {
             val base = android.net.Uri.parse(song.uri)
             base.buildUpon().clearQuery().apply {
                 for (name in base.queryParameterNames) {
-                    if (name != "quality" && name != "manual") {
+                    if (name != "quality" && name != "manual" && name != SEARCH_PLAYBACK_PARAM) {
                         base.getQueryParameters(name).forEach { value -> appendQueryParameter(name, value) }
                     }
                 }
@@ -837,6 +842,7 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 if (song.isrc.isNotBlank()) appendQueryParameter("ohmyIsrc", song.isrc)
                 if (song.recordingVersion.isNotBlank()) appendQueryParameter("ohmyVersion", song.recordingVersion)
                 if (manualQuality) appendQueryParameter("manual", "1")
+                if (fromSearch) appendQueryParameter(SEARCH_PLAYBACK_PARAM, "1")
             }.build().toString()
         } else song.uri
         return MediaItem.Builder().setMediaId(song.key).setUri(uri)
@@ -1087,8 +1093,10 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         val resume = player.playWhenReady
         // Replace cloud URIs so ExoPlayer resolves the newly requested level, preserving queue/time.
         val items = (0 until player.mediaItemCount).map { i ->
-            val itemSong = songFor(player.getMediaItemAt(i))
-            mediaItem(itemSong, manualQuality = itemSong.isQq == activeIsQq, qualityOverride = if (itemSong.isQq == activeIsQq) value else null)
+            val item = player.getMediaItemAt(i)
+            val itemSong = songFor(item)
+            mediaItem(itemSong, manualQuality = itemSong.isQq == activeIsQq,
+                qualityOverride = if (itemSong.isQq == activeIsQq) value else null, fromSearch = item.fromSearchPlayback())
         }
         if (items.isNotEmpty()) { player.setMediaItems(items, index.coerceIn(items.indices), pos); player.prepare(); player.playWhenReady = resume }
     }
@@ -1118,15 +1126,19 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             }
             val pos = player.currentPosition
             val resume = player.playWhenReady
-            val items = (0 until player.mediaItemCount).map { i -> mediaItem(songFor(player.getMediaItemAt(i))) }
+            val items = (0 until player.mediaItemCount).map { i ->
+                val item = player.getMediaItemAt(i)
+                mediaItem(songFor(item), fromSearch = item.fromSearchPlayback())
+            }
             player.setMediaItems(items, index.coerceIn(items.indices), pos)
             player.prepare()
             player.playWhenReady = resume
         } else {
             for (i in 0 until player.mediaItemCount) {
-                val itemSong = songFor(player.getMediaItemAt(i))
+                val item = player.getMediaItemAt(i)
+                val itemSong = songFor(item)
                 if (itemSong.cloud && itemSong.isQq == targetIsQq) {
-                    player.replaceMediaItem(i, mediaItem(itemSong, qualityOverride = value))
+                    player.replaceMediaItem(i, mediaItem(itemSong, qualityOverride = value, fromSearch = item.fromSearchPlayback()))
                 }
             }
         }
@@ -1616,7 +1628,9 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun openSearchHit(hit: MusicSearchHit) {
         when (hit.kind) {
-            SearchCategory.SONG, SearchCategory.LYRICS -> hit.song?.let { song -> play(searchResults, searchResults.indexOf(song)) }
+            SearchCategory.SONG, SearchCategory.LYRICS -> hit.song?.let { song ->
+                play(searchResults, searchResults.indexOf(song), fromSearch = true)
+            }
             SearchCategory.ALBUM -> openSongAlbum(hit.song ?: Song(0, "", hit.subtitle, hit.title, hit.id, hit.artistId, uri = "", artwork = hit.artwork, cloud = hit.cloud))
             SearchCategory.ARTIST -> openSongArtist(hit.song ?: Song(0, "", hit.title, "", artistId = hit.id, uri = "", artwork = hit.artwork, cloud = hit.cloud))
             SearchCategory.VOICE -> viewModelScope.launch { try { app.api.voiceSong(hit.id)?.let { play(listOf(it)) } }

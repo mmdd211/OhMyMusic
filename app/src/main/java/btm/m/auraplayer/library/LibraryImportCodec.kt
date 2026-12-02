@@ -2,6 +2,7 @@ package btm.m.auraplayer.library
 
 import btm.m.auraplayer.catalog.MusicPlatform
 import btm.m.auraplayer.catalog.validIsrc
+import btm.m.auraplayer.sources.LxQuality
 import btm.m.auraplayer.sources.readLimited
 import org.json.JSONArray
 import org.json.JSONObject
@@ -109,7 +110,19 @@ internal object LibraryImportCodec {
                 ?.let { safeTrackRef(platform, it)?.id }.orEmpty(),
             isrc = validIsrc(meta.text("isrc").ifBlank { raw.text("isrc") }),
             recordingVersion = meta.text("versionName").ifBlank { raw.text("versionName") }.take(100),
+            kugouQualityHashes = if (platform == MusicPlatform.KUGOU) kugouQualityHashes(meta, raw) else emptyMap(),
         )
+    }
+
+    private fun kugouQualityHashes(meta: JSONObject?, raw: JSONObject): Map<LxQuality, String> {
+        val keyed = listOfNotNull(meta?.optJSONObject("_qualitys"), raw.optJSONObject("_types"))
+        val rows = meta?.optJSONArray("qualitys") ?: raw.optJSONArray("types") ?: JSONArray()
+        val entries = (0 until rows.length()).mapNotNull(rows::optJSONObject).associateBy { it.optString("type") }
+        return LxQuality.entries.mapNotNull { quality ->
+            val hash = (keyed.map { it.optJSONObject(quality.code) } + entries[quality.code])
+                .firstNotNullOfOrNull { validKugouHash(it.text("hash")) }
+            hash?.let { quality to it }
+        }.toMap()
     }
 
     private fun lxDuration(value: String): Long {

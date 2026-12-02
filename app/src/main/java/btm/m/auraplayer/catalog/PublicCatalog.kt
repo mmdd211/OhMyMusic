@@ -5,6 +5,7 @@ import btm.m.auraplayer.data.CloudPage
 import btm.m.auraplayer.data.NeteaseApi
 import btm.m.auraplayer.data.QqMusicApi
 import btm.m.auraplayer.data.Song
+import btm.m.auraplayer.library.LibraryTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -24,6 +25,7 @@ internal data class CatalogMatch(
     val confidence: RecordingMatch,
     val picture: String = song?.artwork.orEmpty(),
     val albumId: String = song?.albumId?.takeIf { it > 0L }?.toString().orEmpty(),
+    val savedTrack: LibraryTrack? = null,
 ) {
     val choice: String get() = "alternate:" + recording.ref.platform.lxId + ":" + recording.ref.id
 

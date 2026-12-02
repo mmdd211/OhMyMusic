@@ -154,7 +154,7 @@ internal class LxSources(private val context: Context, private val online: () ->
     ): SelectedLxStream = withContext(Dispatchers.IO) {
         requireOnline()
         if (sources.value.none { it == source && it.enabled }) throw IOException("Source is disabled or was changed")
-        val lxQuality = source.capabilities.select(track.recording.ref.platform, quality, options.value.strictQuality)
+        val lxQuality = track.selectQuality(source.capabilities, quality, options.value.strictQuality)
             ?: throw IOException("Source does not support the requested quality")
         val result = try {
             sandbox.evaluate(store.script(source), source.metadata, source.permission, track.request(lxQuality))

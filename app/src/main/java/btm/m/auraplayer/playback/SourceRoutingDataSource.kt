@@ -15,10 +15,12 @@ import btm.m.auraplayer.catalog.PlaybackCatalog
 import btm.m.auraplayer.catalog.Recording
 import btm.m.auraplayer.catalog.TrackRef
 import btm.m.auraplayer.catalog.automaticAlternates
+import btm.m.auraplayer.catalog.savedLxPlatforms
 import btm.m.auraplayer.data.NetworkTrafficPolicy
 import btm.m.auraplayer.sources.LxSource
 import btm.m.auraplayer.sources.LxSources
 import btm.m.auraplayer.sources.AccountPlayback
+import btm.m.auraplayer.sources.LxQuality
 import btm.m.auraplayer.sources.LxTrack
 import btm.m.auraplayer.sources.PlaybackSourceOrder
 import btm.m.auraplayer.sources.SelectedLxStream
@@ -31,16 +33,24 @@ import java.io.IOException
 internal const val ORIGINAL_AUDIO = "original"
 internal const val ACCOUNT_AUDIO = "account"
 internal const val FAILED_AUDIO_ROUTE_PARAM = "ohmyFailedRoute"
+internal const val SEARCH_PLAYBACK_PARAM = "ohmySearchPlayback"
 private const val NATIVE_AUDIO_ROUTE = "native"
 private const val MAX_CUSTOM_ATTEMPTS = 8
 private const val CUSTOM_TIMEOUT_MS = 24_000L
+private const val CUSTOM_ATTEMPT_TIMEOUT_MS = 8_000L
 private val sourceRevision = java.util.concurrent.atomic.AtomicLong()
 
 internal fun lxRouteId(ref: TrackRef, sourceId: String): String = "lx:$sourceId:${ref.platform.lxId}:${ref.id}"
 
-internal fun CatalogMatch.lxTrack(): LxTrack = LxTrack(
-    recording, picture, albumId, song?.qqTrackId, song?.qqMediaMid.orEmpty(), song?.qqAlbumMid.orEmpty(),
-)
+internal fun CatalogMatch.lxTrack(): LxTrack {
+    val kugou = savedTrack?.takeIf { it.ref.platform == MusicPlatform.KUGOU }
+    val hashes = kugou?.let { mapOf(LxQuality.STANDARD to it.ref.id) + it.kugouQualityHashes }.orEmpty()
+    return LxTrack(
+        recording, picture, albumId, song?.qqTrackId, song?.qqMediaMid.orEmpty(), song?.qqAlbumMid.orEmpty(),
+        kugouHash = kugou?.ref?.id.orEmpty(), qualities = hashes.keys,
+        kugouSongId = kugou?.nativeSongId?.toLongOrNull(), kugouQualityHashes = hashes,
+    )
+}
 
 internal class RoutedStreamReadException(
     val original: Uri,
@@ -50,20 +60,28 @@ internal class RoutedStreamReadException(
 
 internal fun Uri.revisedPlaybackSource(failedRoute: String? = null): Uri = buildUpon().clearQuery().apply {
     for (name in queryParameterNames) {
-        if (name != "sourceRevision" && name != FAILED_AUDIO_ROUTE_PARAM) {
-            getQueryParameters(name).forEach { appendQueryParameter(name, it) }
-        }
+        if (name == "sourceRevision" || name == FAILED_AUDIO_ROUTE_PARAM) continue
+        if (name == SEARCH_PLAYBACK_PARAM && failedRoute == null) continue
+        getQueryParameters(name).forEach { appendQueryParameter(name, it) }
     }
     appendQueryParameter("sourceRevision", sourceRevision.incrementAndGet().toString())
     if (failedRoute != null) appendQueryParameter(FAILED_AUDIO_ROUTE_PARAM, failedRoute)
 }.build()
+
+internal fun storedSourceForPlayback(remembered: String?, order: PlaybackSourceOrder, fromSearch: Boolean): String? =
+    remembered.takeUnless { fromSearch && order == PlaybackSourceOrder.CUSTOM_FIRST }
+
+private fun LxSources.selectionForPlayback(uri: Uri, ref: TrackRef): String? {
+    if (uri.getQueryParameter(FAILED_AUDIO_ROUTE_PARAM) != null) return null
+    return storedSourceForPlayback(remembered(ref), options.value.order, uri.getQueryParameter(SEARCH_PLAYBACK_PARAM) == "1")
+}
 
 internal fun LxSources.nativeUsesAccount(uri: Uri): Boolean {
     if (uri.getQueryParameter("ohmyStandalone") != "1") return true
     val option = options.value.accountPlayback
     val forced = uri.getQueryParameter("ohmyCandidateAccount")
     if (forced != null) return forced == "1" && option != AccountPlayback.ANONYMOUS
-    val remembered = uri.playbackTrackRef()?.let(::remembered)
+    val remembered = uri.playbackTrackRef()?.let { selectionForPlayback(uri, it) }
     return when (option) {
         AccountPlayback.ANONYMOUS -> false
         AccountPlayback.MANUAL -> remembered == ACCOUNT_AUDIO
@@ -87,6 +105,7 @@ internal data class SourceRouteIssue(
     val kind: SourceRouteIssueKind,
     val sourceName: String? = null,
     val detail: String? = null,
+    val unmatchedPlatform: MusicPlatform? = null,
 )
 
 internal data class PlaybackRoute(
@@ -155,7 +174,7 @@ internal class SourceRoutingDataSource(
         val failedRoute = uri.getQueryParameter(FAILED_AUDIO_ROUTE_PARAM)
         val allowNative = failedRoute != NATIVE_AUDIO_ROUTE
         val options = sources.options.value
-        val selected = if (failedRoute == null) sources.remembered(ref) else null
+        val selected = sources.selectionForPlayback(uri, ref)
         val manualAlternate = selected?.let(::alternateChoice)
         val explicitNative = selected == ORIGINAL_AUDIO || selected == ACCOUNT_AUDIO
         val explicitScript = selected?.takeUnless { explicitNative || manualAlternate != null }
@@ -201,15 +220,23 @@ internal class SourceRoutingDataSource(
             if (recording == null) emptyList() else runBlocking { catalog.findOnline(recording.recording) }
         }
         val confirmed by lazy { sources.confirmedAlternate(ref) }
+        val automaticSaved by lazy { savedAlternates.automaticAlternates(confirmed) }
         val automaticOnline by lazy { onlineAlternates.automaticAlternates(confirmed) }
+        val savedFirst by lazy { confirmed == null || automaticSaved.any { it.choice == confirmed } }
+        fun LxSource.supportsSaved(platform: MusicPlatform) = independentPlayback &&
+            capabilities.select(platform, desired, strict = false) != null
+        val preferredSource = if (preferCustom && automatic && !options.strictQuality && recording != null) {
+            sources.sources.value.firstOrNull { source ->
+                source.enabled && (explicitScript == null || source.id == explicitScript) &&
+                    (source in candidateSources || savedLxPlatforms.any { source.supportsSaved(it) })
+            }
+        } else null
         fun tryCustomAlternates(sourceId: String? = null): Long? {
             if (options.strictQuality || sources.sources.value.none { it.enabled }) return null
-            val saved = savedAlternates.automaticAlternates(confirmed)
-            val savedFirst = confirmed == null || saved.any { it.choice == confirmed }
             if (savedFirst) {
-                openAlternates(dataSpec, ref, desired, saved, AlternateRoute.CUSTOM, sourceId)?.let { return it }
+                openAlternates(dataSpec, ref, desired, automaticSaved, AlternateRoute.CUSTOM, sourceId)?.let { return it }
             }
-            val remaining = if (savedFirst) automaticOnline else automaticOnline + saved
+            val remaining = if (savedFirst) automaticOnline else automaticOnline + automaticSaved
             return openAlternates(dataSpec, ref, desired, remaining, AlternateRoute.CUSTOM, sourceId)
         }
         val requestedAlternateAccount = selected?.startsWith("alternate-account:") == true
@@ -241,10 +268,26 @@ internal class SourceRoutingDataSource(
             tryOriginal()?.let { return it }
         }
         if (recording != null) {
-            tryCustomSources(dataSpec, uri, recording, desired, candidateSources)?.let { return it }
+            if (preferredSource != null && savedLxPlatforms.any { preferredSource.supportsSaved(it) }) {
+                val preferredOriginal = candidateSources.filter { it.id == preferredSource.id }
+                tryCustomSources(dataSpec, uri, recording, desired, preferredOriginal)?.let { return it }
+                if (savedFirst) {
+                    openAlternates(dataSpec, ref, desired, automaticSaved, AlternateRoute.CUSTOM, preferredSource.id)
+                        ?.let { return it }
+                }
+            }
+            val remaining = candidateSources.filterNot { lxRouteId(ref, it.id) in attempted }
+            tryCustomSources(dataSpec, uri, recording, desired, remaining)?.let { return it }
         }
         if (preferCustom && automatic) {
             tryCustomAlternates(explicitScript)?.let { return it }
+            if (preferredSource?.supportsSaved(MusicPlatform.KUGOU) == true &&
+                automaticSaved.none { it.recording.ref.platform == MusicPlatform.KUGOU }
+            ) {
+                lxIssue = lxIssue?.copy(unmatchedPlatform = MusicPlatform.KUGOU)
+                    ?: SourceRouteIssue(SourceRouteIssueKind.METADATA, preferredSource.metadata.name,
+                        unmatchedPlatform = MusicPlatform.KUGOU)
+            }
         }
         if (allowNative && originalError == null && !originalPreview) tryOriginal()?.let { return it }
         if (automatic) {
@@ -333,12 +376,12 @@ internal class SourceRoutingDataSource(
                 if (lxIssue == null) lxIssue = SourceRouteIssue(SourceRouteIssueKind.AUTHORIZATION, source.metadata.name)
                 continue
             }
-            if (source.capabilities.select(recording.recording.ref.platform, grantedQuality, strict = false) == null) {
+            if (recording.selectQuality(source.capabilities, grantedQuality, strict = false) == null) {
                 lxIssue = SourceRouteIssue(SourceRouteIssueKind.QUALITY_UNAVAILABLE, source.metadata.name)
                 continue
             }
             val stream = try {
-                val remaining = customDeadline - SystemClock.elapsedRealtime()
+                val remaining = minOf(CUSTOM_ATTEMPT_TIMEOUT_MS, customDeadline - SystemClock.elapsedRealtime())
                 withTimeoutOrNull(remaining) { sources.resolve(recording, grantedQuality, source) }
             } catch (failure: IOException) {
                 lxIssue = SourceRouteIssue(SourceRouteIssueKind.SCRIPT, source.metadata.name, sourceMessage(failure))
@@ -346,7 +389,7 @@ internal class SourceRoutingDataSource(
             }
             if (stream == null) {
                 lxIssue = SourceRouteIssue(SourceRouteIssueKind.TIMEOUT, source.metadata.name)
-                break
+                continue
             }
             try {
                 val length = openCustom(spec, ref, stream)

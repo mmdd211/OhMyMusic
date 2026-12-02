@@ -52,11 +52,7 @@ internal fun LxPlaybackPreference(
     val issue = route?.issue?.display()
     val originalLabel = tr("lx_original_platform", "原曲平台 %s").format(original)
     val actualLabel = actual?.let {
-        val name = when {
-            it.sourceName == null -> it.platform.label()
-            it.platform != ref.platform -> "${it.sourceName} (${it.platform.label()})"
-            else -> it.sourceName
-        }
+        val name = it.sourceName?.let { name -> "$name (${it.platform.label()})" } ?: it.platform.label()
         tr("lx_actual_playback", "实际播放 %s").format(name) +
             if (it.accountBacked) " · " + tr("lx_actual_account", "账号权益") else ""
     }
@@ -142,5 +138,8 @@ private fun SourceRouteIssue.display(): String {
         SourceRouteIssueKind.BYTE_OFFSET -> tr("lx_issue_byte_offset", "从现有字节位置续读时无法切换音源")
         SourceRouteIssueKind.METADATA -> tr("lx_issue_metadata", "缺少音源取链所需的歌曲资料")
     }
-    return listOfNotNull(sourceName, reason, detail).joinToString(" · ")
+    val unmatched = unmatchedPlatform?.let {
+        tr("lx_issue_match_missing", "未匹配到可自动换源的 %s 版本").format(it.label())
+    }
+    return listOfNotNull(sourceName, reason, detail, unmatched).joinToString(" · ")
 }
