@@ -9,7 +9,7 @@
 - AndroidX (Core, Activity Compose, Lifecycle, WorkManager), AndroidX Media3, JetBrains Compose Multiplatform, Coil, and OkHttp retain their respective upstream notices and licenses (Apache-2.0).
 - jaudiotagger — LGPL-2.1, https://github.com/Adonai/jaudiotagger-android. Used for local audio tag editing; the complete license is included in `app/src/main/assets/licenses/jaudiotagger-LGPL-2.1.txt`.
 
-The HyperChanger About/Donate assets and author references are retained at the user's explicit request.
+The About page retains layout and rendering code adapted from HyperChanger.
 
 
 HyperMusicCover — https://github.com/zyl6932/HyperMusicCover

@@ -447,7 +447,7 @@ private fun OobeWelcomePage(next: () -> Unit) {
     OobeFrame(backgroundBackdrop = backdrop) {
         Spacer(Modifier.weight(.37f))
         Text(tr("oobe_welcome", "欢迎使用"), fontSize = 36.sp, fontWeight = FontWeight.Bold)
-        Text("Aura Player", color = brandAccent, fontSize = 39.sp, fontWeight = FontWeight.Bold)
+        Text("OhMyMusic", color = brandAccent, fontSize = 39.sp, fontWeight = FontWeight.Bold)
         Text(
             tr("oobe_intro", "一款开源的\n本地与云端一体化\n高解析度音乐播放器"),
             modifier = Modifier.padding(top = 25.dp),
@@ -787,7 +787,7 @@ private fun OobeAgreementsPage(
                     Text(
                         tr(
                             "oobe_agreement_checkbox",
-                            "我已阅读并同意《用户协议》《免责声明》及《隐私政策》，了解 Aura Player 作为本地与第三方音乐播放器的使用范围与相关说明，自愿按上述条款使用本应用。",
+                            "我已阅读并同意《用户协议》《免责声明》及《隐私政策》，了解 OhMyMusic 作为本地与第三方音乐播放器的使用范围与相关说明，自愿按上述条款使用本应用。",
                         ),
                         Modifier.padding(start = 12.dp),
                         style = MiuixTheme.textStyles.body2,
@@ -977,7 +977,7 @@ private fun OobeFeaturesPage(
 
 /**
  * Stacked card deck inspired by CloudHomeBannerStack in CloudHomePage.kt,
- * showcasing Aura Player's Apple-style animated vector feature cards.
+ * showcasing animated vector feature cards.
  */
 @Composable
 private fun OobeFeatureCardStack(
@@ -1424,7 +1424,7 @@ private fun OobeCompletePage(
                 Text(tr("oobe_complete_title", "设置完成！"), fontSize = 36.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(54.dp))
                 Text(tr("oobe_welcome", "欢迎使用"), fontSize = 36.sp, fontWeight = FontWeight.Bold)
-                Text("Aura Player", color = brandAccent, fontSize = 39.sp, fontWeight = FontWeight.Bold)
+                Text("OhMyMusic", color = brandAccent, fontSize = 39.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(.68f))
             }
         }

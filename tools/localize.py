@@ -14,7 +14,6 @@ settings|Settings|設定
 theme_color|Theme & color|テーマと色
 netease_login|NetEase Music login|NetEase Music ログイン
 about|About|このアプリについて
-donate|Donate|寄付
 local|Local|ローカル
 netease|NetEase Music|NetEase Music
 load_more|Load more|もっと読み込む
@@ -142,20 +141,14 @@ not_detected|Not detected|検出されませんでした
 device_model|Device model|デバイスモデル
 android_version|Android version|Android バージョン
 hyperos_version|HyperOS version|HyperOS バージョン
-supported_version|Aura Player compatibility|Aura Player 対応バージョン
+supported_version|OhMyMusic compatibility|OhMyMusic 対応バージョン
 license|LICENSE|ライセンス
 github_repository|GitHub Repository|GitHub リポジトリ
-telegram_group|Telegram group|Telegram グループ
-qq_group|QQ group|QQ グループ
 qq_number|Group: 429188055|グループ番号: 429188055
 user_agreement|User agreement|利用規約
 disclaimer|Disclaimer|免責事項
 privacy|Privacy policy|プライバシーポリシー
 open_source|Open source notices|オープンソース声明
-afdian|Afdian|Afdian
-support_afdian|Support me on Afdian|Afdian で応援
-afdian_author|Afdian: btm_m|Afdian: btm_m
-wechat_reward|WeChat donation code|WeChat 寄付コード
 playback_error|Playback failed. Check the file, network or playback rights.|再生できません。ファイル、接続、再生権限を確認してください。
 player_connect_error|Could not connect to the playback service|再生サービスに接続できませんでした
 cloud_search_error|NetEase search failed. Local results are still available.|NetEase検索に失敗しました。ローカルの結果は利用できます。
