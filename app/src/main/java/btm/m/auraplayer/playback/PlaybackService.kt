@@ -274,17 +274,20 @@ class PlaybackService : MediaSessionService() {
                 val failure = generateSequence<Throwable>(error) { it.cause }.take(12)
                     .filterIsInstance<RoutedStreamReadException>().firstOrNull()
                 if (failure != null && uri != failure.original) return
-                val origin = app.lxSources.activeRoutes.value[uri]?.origin
+                val route = app.lxSources.activeRoutes.value[uri]
+                val origin = route?.origin
                 val failedRoute = failure?.route ?: origin?.customRouteId ?: return
                 if (origin?.customRouteId != null) {
-                    app.lxSources.report(uri, PlaybackRoute(issue = SourceRouteIssue(
+                    app.lxSources.report(uri, route.copy(origin = null, issue = SourceRouteIssue(
                         SourceRouteIssueKind.STREAM, origin.sourceName,
                     )))
                 }
                 if (!app.lxSources.onlineEnabled || !player.playWhenReady ||
-                    app.lxSources.options.value.order == btm.m.auraplayer.sources.PlaybackSourceOrder.MANUAL ||
-                    uri.getQueryParameter(FAILED_AUDIO_ROUTE_PARAM) != null
+                    !app.lxSources.canRecoverRoute(uri)
                 ) return
+                val excluded = nextPlaybackRouteExclusions(
+                    uri.getQueryParameters(FAILED_AUDIO_ROUTE_PARAM), route?.attemptedRoutes.orEmpty(), failedRoute,
+                ) ?: return
                 val index = player.currentMediaItemIndex
                 val position = player.currentPosition.coerceAtLeast(0L)
                 serviceScope.launch {
@@ -292,7 +295,7 @@ class PlaybackService : MediaSessionService() {
                     if (player.currentMediaItemIndex != index || player.currentMediaItem != item ||
                         player.playerError !== error || !player.playWhenReady || !app.lxSources.onlineEnabled
                     ) return@launch
-                    val replacement = item.buildUpon().setUri(uri.revisedPlaybackSource(failedRoute)).build()
+                    val replacement = item.buildUpon().setUri(uri.revisedPlaybackSource(excluded)).build()
                     player.replaceMediaItem(index, replacement)
                     player.seekTo(index, position)
                     player.prepare()

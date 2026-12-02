@@ -114,7 +114,7 @@ internal fun LxPlaybackPreference(
                     }
                 }
             }
-            val platformSources = sources.filter { it.enabled && ref.platform in it.capabilities.qualities }
+            val platformSources = sources.filter { it.enabled && it.capabilities.qualities.isNotEmpty() }
             if (options.strictQuality && platformSources.isNotEmpty() && route?.issue?.kind != SourceRouteIssueKind.STRICT_QUALITY) {
                 add(DropdownItem(SourceRouteIssue(SourceRouteIssueKind.STRICT_QUALITY).display(), enabled = false))
             }
@@ -128,7 +128,7 @@ internal fun LxPlaybackPreference(
 
 private fun SourceRouteIssue.display(): String {
     val reason = when (kind) {
-        SourceRouteIssueKind.SOURCE_UNAVAILABLE -> tr("lx_issue_unavailable", "音源已停用或不支持原曲平台")
+        SourceRouteIssueKind.SOURCE_UNAVAILABLE -> tr("lx_issue_source_disabled", "音源已停用或已移除")
         SourceRouteIssueKind.STRICT_QUALITY -> tr("lx_issue_strict", "严格音质下无法核实自定义音源的音质")
         SourceRouteIssueKind.QUALITY_UNAVAILABLE -> tr("lx_issue_quality", "音源不支持授权范围内的所选音质")
         SourceRouteIssueKind.AUTHORIZATION -> tr("lx_issue_authorization", "原平台未确认完整播放，此音源也未确认独立授权")
@@ -138,8 +138,8 @@ private fun SourceRouteIssue.display(): String {
         SourceRouteIssueKind.BYTE_OFFSET -> tr("lx_issue_byte_offset", "从现有字节位置续读时无法切换音源")
         SourceRouteIssueKind.METADATA -> tr("lx_issue_metadata", "缺少音源取链所需的歌曲资料")
     }
-    val unmatched = unmatchedPlatform?.let {
-        tr("lx_issue_match_missing", "未匹配到可自动换源的 %s 版本").format(it.label())
+    val unmatched = unmatchedPlatforms.takeIf { it.isNotEmpty() }?.let { platforms ->
+        tr("lx_issue_match_missing", "未匹配到可自动换源的 %s 版本").format(platforms.joinToString("、") { it.label() })
     }
     return listOfNotNull(sourceName, reason, detail, unmatched).joinToString(" · ")
 }

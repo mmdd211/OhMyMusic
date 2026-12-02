@@ -95,6 +95,7 @@ internal object LibraryImportCodec {
         }
         val ref = safeTrackRef(platform, key) ?: return null
         val title = raw.optString("name").trim().take(400).takeIf(String::isNotBlank) ?: return null
+        val nativeSongId = if (platform == MusicPlatform.MIGU) raw.text("songmid").ifBlank { originId } else originId
         return LibraryTrack(
             ref = ref,
             title = title,
@@ -106,7 +107,7 @@ internal object LibraryImportCodec {
             qqSongId = if (platform == MusicPlatform.QQ) meta.text("id").ifBlank { raw.text("songId") }.toLongOrNull() else null,
             qqMediaMid = if (platform == MusicPlatform.QQ) mediaId(meta.text("strMediaMid").ifBlank { raw.text("strMediaMid") }) else "",
             qqAlbumMid = if (platform == MusicPlatform.QQ) mediaId(meta.text("albumMid").ifBlank { raw.text("albumMid") }) else "",
-            nativeSongId = originId.takeUnless { platform == MusicPlatform.LOCAL || it == ref.id }
+            nativeSongId = nativeSongId.takeUnless { platform == MusicPlatform.LOCAL || it == ref.id }
                 ?.let { safeTrackRef(platform, it)?.id }.orEmpty(),
             isrc = validIsrc(meta.text("isrc").ifBlank { raw.text("isrc") }),
             recordingVersion = meta.text("versionName").ifBlank { raw.text("versionName") }.take(100),

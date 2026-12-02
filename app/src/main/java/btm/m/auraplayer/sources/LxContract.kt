@@ -133,6 +133,7 @@ internal data class LxTrack(
     val qualities: Set<LxQuality> = emptySet(),
     val kugouSongId: Long? = null,
     val kugouQualityHashes: Map<LxQuality, String> = emptyMap(),
+    val miguSongMid: String = "",
 ) {
     fun selectQuality(capabilities: LxCapabilities, requested: StreamQuality, strict: Boolean): LxQuality? =
         capabilities.select(recording.ref.platform, requested, strict, kugouQualityHashes.keys.takeIf { it.isNotEmpty() })
@@ -175,6 +176,7 @@ internal data class LxTrack(
             MusicPlatform.MIGU -> {
                 meta.put("copyrightId", trackId)
                 music.put("copyrightId", trackId)
+                if (miguSongMid.isNotBlank()) music.put("songmid", miguSongMid)
             }
             else -> Unit
         }

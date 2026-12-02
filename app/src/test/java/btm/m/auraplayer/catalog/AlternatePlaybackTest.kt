@@ -6,6 +6,7 @@ import btm.m.auraplayer.library.LibraryTrack
 import btm.m.auraplayer.playback.lxRouteId
 import btm.m.auraplayer.playback.lxTrack
 import btm.m.auraplayer.playback.storedSourceForPlayback
+import btm.m.auraplayer.playback.nextPlaybackRouteExclusions
 import btm.m.auraplayer.playback.StreamQuality
 import btm.m.auraplayer.sources.LxCapabilities
 import btm.m.auraplayer.sources.LxQuality
@@ -145,5 +146,50 @@ class AlternatePlaybackTest {
             storedSourceForPlayback("a-previous-source", PlaybackSourceOrder.CUSTOM_FIRST, fromSearch = false))
         assertEquals("original",
             storedSourceForPlayback("original", PlaybackSourceOrder.MANUAL, fromSearch = true))
+    }
+
+    @Test fun matchesEveryKnownOnlinePlatformFromTheSavedCatalog() {
+        val original = match(MusicPlatform.QQ, "qq-mid").recording
+        val hash = "d".repeat(32)
+        val backup = """{"type":"playListPart_v2","data":{"name":"Test","list":[
+            {"source":"wy","name":"Track","singer":"Artist","interval":"02:00",
+             "meta":{"songId":801,"albumName":"Album"}},
+            {"source":"kg","name":"Track","singer":"Artist","interval":"02:00",
+             "meta":{"songId":802,"hash":"$hash","albumName":"Album"}},
+            {"source":"kw","name":"Track","singer":"Artist","interval":"02:00",
+             "meta":{"songId":803,"albumName":"Album"}},
+            {"source":"mg","name":"Track","singer":"Artist","interval":"02:00","songmid":"804",
+             "meta":{"songId":"QA-COPYRIGHT-804","copyrightId":"QA-COPYRIGHT-804","albumName":"Album"}},
+            {"source":"tx","name":"Track","singer":"Artist","interval":"02:00",
+             "meta":{"songId":"QqMC804","id":805,"strMediaMid":"QqMedia805","albumName":"Album"}}]}}"""
+        val saved = LibraryImportCodec.decode(backup.encodeToByteArray()).snapshot.playlists.single().tracks
+        val choices = saved.matchSavedRecordings(original).automaticAlternates(null)
+        assertEquals(listOf(MusicPlatform.NETEASE, MusicPlatform.KUGOU, MusicPlatform.KUWO, MusicPlatform.MIGU),
+            choices.map { it.recording.ref.platform })
+
+        val migu = choices.last().lxTrack().request(LxQuality.STANDARD).getJSONObject("info").getJSONObject("musicInfo")
+        assertEquals("804", migu.getString("songmid"))
+        assertEquals("QA-COPYRIGHT-804", migu.getString("copyrightId"))
+        assertEquals("QA-COPYRIGHT-804", migu.getJSONObject("meta").getString("songId"))
+
+        val qq = saved.matchSavedRecordings(match(MusicPlatform.NETEASE, "801").recording).automaticAlternates(null)
+            .first { it.recording.ref.platform == MusicPlatform.QQ }
+            .lxTrack().request(LxQuality.STANDARD).getJSONObject("info").getJSONObject("musicInfo")
+        assertEquals("QqMC804", qq.getString("songmid"))
+        assertEquals("QqMedia805", qq.getString("strMediaMid"))
+        assertEquals(805, qq.getJSONObject("meta").getInt("id"))
+    }
+
+    @Test fun successiveStreamFailuresKeepEarlierAttemptsExcluded() {
+        val qq = lxRouteId(TrackRef(MusicPlatform.QQ, "qq-mid"), "chosen")
+        val netease = lxRouteId(TrackRef(MusicPlatform.NETEASE, "801"), "chosen")
+        val kg = lxRouteId(TrackRef(MusicPlatform.KUGOU, "hash"), "chosen")
+        val kw = lxRouteId(TrackRef(MusicPlatform.KUWO, "803"), "chosen")
+        val first = requireNotNull(nextPlaybackRouteExclusions(emptyList(), setOf(qq, netease), netease))
+        val second = requireNotNull(nextPlaybackRouteExclusions(first.toList(), first + kg + kw, kw))
+
+        assertEquals(listOf(qq, netease, kg, kw), second.toList())
+        assertNull(nextPlaybackRouteExclusions(second.toList(), emptySet(), kg))
+        assertNull(nextPlaybackRouteExclusions((1..15).map { "route:$it" }, emptySet(), "route:16"))
     }
 }
