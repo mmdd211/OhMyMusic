@@ -242,4 +242,16 @@ Android 端缓存保留原有流式 `JsonReader` 和磁盘格式。网易云测�
 
 - 通过现有 QQ 匿名目录搜索「江南 林俊杰」，核对《第二天堂》录音，时长 267 秒。酷狗官方歌单列有这一专辑版本。MusicBrainz 的对应录音条目有 ISRC，但 URL 关联中没有酷狗或酷我条目，无法据此建立这两个平台的取流 ID 映射。 [酷狗官方目录](https://www2.kugou.kugou.com/yueku/v9/special/single/9506029-7-1084.html) · [MusicBrainz 专辑记录](https://musicbrainz.org/release/2c46f03f-7b5b-41df-b1d2-ea5676324929)
 - 酷狗 Android SDK 发放的应用 ID 与密钥用于 SDK 鉴权，公开 FAQ 将搜索和播放限定在 SDK 内。当前项目无获批应用配置或适用于现有播放器的独立目录与取流接口。酷我暂无已核实可用于本项目的开发接口。 [酷狗 SDK 接入文档](https://open.kugou.com/docs/open-player/android-sdk.md) · [酷狗开放组件 FAQ](https://open.kugou.com/docs/open-player/question.md) · [酷我用户服务协议](https://2496.kuwo.cn/regterm.html)
-- 对小米 11 执行设备端 APK SHA-256 校验，与此前通过 QQ 至网易云实流验收的 Debug APK 一致。酷狗、酷我实际音频未获验收。来源面板已有原曲平台、实际播放平台和脚本名称字段，新增线路通过接入验证后复用同一展示。
+- 对小米 11 执行设备端 APK SHA-256 校验，与此前用合成音频验收 QQ 至网易云换源的 Debug APK 一致。来源面板已有原曲平台、实际播放平台和脚本名称字段。
+
+## 酷狗及酷我官网游客搜索与点播 2026-12-02
+
+在两个官方网页保持游客状态，提交「江南 林俊杰」。QQ 匿名目录中的比对目标为林俊杰《第二天堂》录音，时长 4 分 27 秒。
+
+| 平台 | 游客搜索 | 在官方网页点播 |
+| --- | --- | --- |
+| 酷狗 | 首条为林俊杰《江南》，专辑《第二天堂》，时长 4 分 27 秒。 | 打开播放页后显示扫码登录，播放器未加载音频。 [酷狗曲目页](https://www.kugou.com/mixsong/j4jw929.html) |
+| 酷我 | 首条为林俊杰《江南》，专辑《第二天堂》。 | 点「立即播放」后提示该曲为付费内容，播放器未加载音频。 [酷我曲目页](https://www.kuwo.cn/play_detail/93157) |
+
+- 两家官网关联的服务协议均要求第三方接入获得平台授权。酷狗开放组件提供应用审核及应用级鉴权的搜索路径，公开文档将播放限定在其 SDK 内。酷我未找到可供 OhMyMusic 接入的已授权公开目录。本项目仍缺少同时覆盖目录接入和应用内完整播放的授权路径。 [酷狗官网用户服务协议第 5.1.8 条](https://activity.kugou.com/privacy4pcweb/v-e010f2d0/index.html) · [酷狗开放组件 FAQ](https://open.kugou.com/docs/open-player/question.md) · [酷我官网用户服务协议第 5.1.7 条](https://h5app.kuwo.cn/m/9c0092e0/kwpcuseragreement.html)
+- 重新运行 `:app:testDebugUnitTest --rerun :app:assembleDebug`，385 项单测通过，无失败、错误或跳过。Debug 构建成功，复用既有 APK。小米 11 已安装包与本机构建输出的 SHA-256 均为 `963057DDBD65491422BED3D3D1690A4CFBD4B6967F8F7C2D8F32873DD3607049`。酷狗和酷我的应用内取流、自动换源及来源显示仍待授权线路验收。
