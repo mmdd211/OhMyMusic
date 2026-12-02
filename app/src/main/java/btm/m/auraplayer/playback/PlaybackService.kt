@@ -199,7 +199,7 @@ class PlaybackService : MediaSessionService() {
             }
         }
         val routeFactory = androidx.media3.datasource.DataSource.Factory {
-            SourceRoutingDataSource(this, cloudSource, app.lxSources, app.publicCatalog, hasAccount = { platform ->
+            SourceRoutingDataSource(this, cloudSource, app.lxSources, app.playbackCatalog, hasAccount = { platform ->
                 when (platform) {
                     btm.m.auraplayer.catalog.MusicPlatform.NETEASE -> app.cookie.isNotBlank()
                     btm.m.auraplayer.catalog.MusicPlatform.QQ -> app.qqCookie.isNotBlank()

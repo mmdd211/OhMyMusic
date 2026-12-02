@@ -11,7 +11,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import btm.m.auraplayer.BuildConfig
 import btm.m.auraplayer.catalog.CatalogMatch
 import btm.m.auraplayer.catalog.MusicPlatform
-import btm.m.auraplayer.catalog.PublicCatalog
+import btm.m.auraplayer.catalog.PlaybackCatalog
 import btm.m.auraplayer.catalog.Recording
 import btm.m.auraplayer.catalog.TrackRef
 import btm.m.auraplayer.catalog.automaticAlternates
@@ -39,8 +39,7 @@ private val sourceRevision = java.util.concurrent.atomic.AtomicLong()
 internal fun lxRouteId(ref: TrackRef, sourceId: String): String = "lx:$sourceId:${ref.platform.lxId}:${ref.id}"
 
 internal fun CatalogMatch.lxTrack(): LxTrack = LxTrack(
-    recording, song.artwork, song.albumId.takeIf { it > 0L }?.toString().orEmpty(),
-    song.qqTrackId, song.qqMediaMid, song.qqAlbumMid,
+    recording, picture, albumId, song?.qqTrackId, song?.qqMediaMid.orEmpty(), song?.qqAlbumMid.orEmpty(),
 )
 
 internal class RoutedStreamReadException(
@@ -112,7 +111,7 @@ internal class SourceRoutingDataSource(
     private val context: Context,
     private val nativeFactory: DataSource.Factory,
     private val sources: LxSources,
-    private val catalog: PublicCatalog,
+    private val catalog: PlaybackCatalog,
     private val hasAccount: (MusicPlatform) -> Boolean,
     private val authorized: (Uri, StreamQuality) -> StreamQuality?,
 ) : DataSource {
@@ -195,23 +194,38 @@ internal class SourceRoutingDataSource(
             }
         }
         val automatic = !explicitNative && manualAlternate == null && options.order != PlaybackSourceOrder.MANUAL
-        val alternates by lazy {
-            if (recording == null) emptyList()
-            else runBlocking { withTimeoutOrNull(9_000) { catalog.findOtherPlatforms(recording.recording) } }.orEmpty()
+        val savedAlternates by lazy {
+            if (recording == null) emptyList() else runBlocking { catalog.findSaved(recording.recording) }
         }
-        val automaticMatches by lazy { alternates.automaticAlternates(sources.confirmedAlternate(ref)) }
+        val onlineAlternates by lazy {
+            if (recording == null) emptyList() else runBlocking { catalog.findOnline(recording.recording) }
+        }
+        val confirmed by lazy { sources.confirmedAlternate(ref) }
+        val automaticOnline by lazy { onlineAlternates.automaticAlternates(confirmed) }
+        fun tryCustomAlternates(sourceId: String? = null): Long? {
+            if (options.strictQuality || sources.sources.value.none { it.enabled }) return null
+            val saved = savedAlternates.automaticAlternates(confirmed)
+            val savedFirst = confirmed == null || saved.any { it.choice == confirmed }
+            if (savedFirst) {
+                openAlternates(dataSpec, ref, desired, saved, AlternateRoute.CUSTOM, sourceId)?.let { return it }
+            }
+            val remaining = if (savedFirst) automaticOnline else automaticOnline + saved
+            return openAlternates(dataSpec, ref, desired, remaining, AlternateRoute.CUSTOM, sourceId)
+        }
         val requestedAlternateAccount = selected?.startsWith("alternate-account:") == true
         val accountFirst = selected == null && options.order == PlaybackSourceOrder.ACCOUNT_FIRST &&
             options.accountPlayback == AccountPlayback.AUTO && !hasAccount(ref.platform)
         if (manualAlternate != null) {
-            val chosen = alternates.filter { it.choice == manualAlternate }
+            val match = savedAlternates.firstOrNull { it.choice == manualAlternate }
+                ?: onlineAlternates.firstOrNull { it.choice == manualAlternate }
+            val chosen = listOfNotNull(match)
             val route = if (requestedAlternateAccount) AlternateRoute.ACCOUNT else AlternateRoute.NATIVE
             openAlternates(dataSpec, ref, desired, chosen, route, manual = true)?.let { return it }
             if (!requestedAlternateAccount) {
                 openAlternates(dataSpec, ref, desired, chosen, AlternateRoute.CUSTOM)?.let { return it }
             }
         } else if (accountFirst) {
-            openAlternates(dataSpec, ref, desired, automaticMatches, AlternateRoute.ACCOUNT)?.let { return it }
+            openAlternates(dataSpec, ref, desired, automaticOnline, AlternateRoute.ACCOUNT)?.let { return it }
         }
         var originalError: IOException? = null
         var originalPreview = false
@@ -229,13 +243,13 @@ internal class SourceRoutingDataSource(
         if (recording != null) {
             tryCustomSources(dataSpec, uri, recording, desired, candidateSources)?.let { return it }
         }
-        if (preferCustom && automatic && !options.strictQuality && sources.sources.value.any { it.enabled }) {
-            openAlternates(dataSpec, ref, desired, automaticMatches, AlternateRoute.CUSTOM, explicitScript)?.let { return it }
+        if (preferCustom && automatic) {
+            tryCustomAlternates(explicitScript)?.let { return it }
         }
         if (allowNative && originalError == null && !originalPreview) tryOriginal()?.let { return it }
         if (automatic) {
-            openAlternates(dataSpec, ref, desired, automaticMatches, AlternateRoute.NATIVE)?.let { return it }
-            if (!preferCustom) openAlternates(dataSpec, ref, desired, automaticMatches, AlternateRoute.CUSTOM)?.let { return it }
+            openAlternates(dataSpec, ref, desired, automaticOnline, AlternateRoute.NATIVE)?.let { return it }
+            if (!preferCustom) tryCustomAlternates()?.let { return it }
         }
         if (originalPreview) {
             try { return openNative(dataSpec, ref) }
@@ -270,7 +284,7 @@ internal class SourceRoutingDataSource(
                     .take(3)
                 tryCustomSources(spec, target, candidate.lxTrack(), quality, eligible)?.let { return it }
             } else {
-                if (route == AlternateRoute.ACCOUNT && !login) continue
+                if (target == null || route == AlternateRoute.ACCOUNT && !login) continue
                 if (target.playbackTrackRef() != ref || !attempted.add(candidate.choice)) continue
                 try {
                     openCompleteNative(spec.withUri(target), original, ref, allowPreview = manual)?.let {
@@ -287,7 +301,7 @@ internal class SourceRoutingDataSource(
 
     private fun tryCustomSources(
         spec: DataSpec,
-        authorizationUri: Uri,
+        authorizationUri: Uri?,
         recording: LxTrack,
         quality: StreamQuality,
         candidates: List<LxSource>,
@@ -299,12 +313,12 @@ internal class SourceRoutingDataSource(
 
     private suspend fun trySources(
         spec: DataSpec,
-        authorizationUri: Uri,
+        authorizationUri: Uri?,
         recording: LxTrack,
         quality: StreamQuality,
         candidates: List<LxSource>,
     ): Long? {
-        val originalQuality by lazy { runCatching { authorized(authorizationUri, quality) }.getOrNull() }
+        val originalQuality by lazy { authorizationUri?.let { runCatching { authorized(it, quality) }.getOrNull() } }
         val ref = recording.recording.ref
         for (source in candidates) {
             if (customAttempts >= MAX_CUSTOM_ATTEMPTS) break

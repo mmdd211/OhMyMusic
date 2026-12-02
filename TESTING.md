@@ -255,3 +255,11 @@ Android 端缓存保留原有流式 `JsonReader` 和磁盘格式。网易云测�
 
 - 两家官网关联的服务协议均要求第三方接入获得平台授权。酷狗开放组件提供应用审核及应用级鉴权的搜索路径，公开文档将播放限定在其 SDK 内。酷我未找到可供 OhMyMusic 接入的已授权公开目录。本项目仍缺少同时覆盖目录接入和应用内完整播放的授权路径。 [酷狗官网用户服务协议第 5.1.8 条](https://activity.kugou.com/privacy4pcweb/v-e010f2d0/index.html) · [酷狗开放组件 FAQ](https://open.kugou.com/docs/open-player/question.md) · [酷我官网用户服务协议第 5.1.7 条](https://h5app.kuwo.cn/m/9c0092e0/kwpcuseragreement.html)
 - 重新运行 `:app:testDebugUnitTest --rerun :app:assembleDebug`，385 项单测通过，无失败、错误或跳过。Debug 构建成功，复用既有 APK。小米 11 已安装包与本机构建输出的 SHA-256 均为 `963057DDBD65491422BED3D3D1690A4CFBD4B6967F8F7C2D8F32873DD3607049`。酷狗和酷我的应用内取流、自动换源及来源显示仍待授权线路验收。
+
+## 已保存的酷我曲目信息与独立音源 2026-12-02
+
+- 运行 `:app:testDebugUnitTest :app:assembleDebug`，387 项单测通过，无失败、错误或跳过。新增回归覆盖已导入的洛雪酷我曲目、目标平台 ID 和专辑 ID 映射、录音版本冲突、可信度和用户确认。
+- Debug APK 通过 v2 签名和 16 KiB 对齐校验，成功覆盖安装到小米 11。设备和本地 SHA-256 均为 `4944BCF97CFB1A79797113F003014C5BA4DC91103C2848F2CDB4CA59A3D223DD`。
+- 小米文件选择器默认进入「最近」。切到「浏览 → 下载」后，分别导入测试 `.lxmc` 和 `.js`，在脚本详情确认独立播放授权，开启该脚本。用聚合搜索限定 QQ，选择林俊杰《第二天堂》版《江南》。测试脚本故意拒绝 QQ 取流，收到备份中的合成酷我 ID 才返回十秒 CC0 合成音频。 [测试音频的 CC0 声明](https://commons.wikimedia.org/wiki/File:440_Sine_wave.ogg)
+- 指定测试脚本后，MediaSession 进入 PLAYING，随后暂停时缓冲到 10 秒。清除逐曲手动选源，保持「自定义音源优先」复验，MediaSession 再次进入 PLAYING。两轮均看到「实际播放 OhMyMusic Kuwo QA 1202 (酷我音乐) · 原曲平台 QQ 音乐」。本次验证取流和来源标识，待用获授权音源验证《江南》的酷我录音。
+- 已移除应用中的专用验收音源和测试歌单，并删除手机「下载」中的两份夹具。Windows 自动审核以策略限制驳回本机临时文件删除，文件位于 Git 忽略的 `app/build/verification/lx-saved-kuwo-1202`。

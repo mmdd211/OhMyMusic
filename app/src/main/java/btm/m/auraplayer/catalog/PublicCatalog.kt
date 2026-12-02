@@ -18,14 +18,21 @@ internal interface CatalogProvider {
     suspend fun songs(query: String, offset: Int, pageSize: Int): CloudPage<Song>
 }
 
-internal data class CatalogMatch(val song: Song, val recording: Recording, val confidence: RecordingMatch) {
+internal data class CatalogMatch(
+    val song: Song?,
+    val recording: Recording,
+    val confidence: RecordingMatch,
+    val picture: String = song?.artwork.orEmpty(),
+    val albumId: String = song?.albumId?.takeIf { it > 0L }?.toString().orEmpty(),
+) {
     val choice: String get() = "alternate:" + recording.ref.platform.lxId + ":" + recording.ref.id
 
     fun uri(
         original: Uri,
         level: String,
         useAccount: Boolean,
-    ): Uri {
+    ): Uri? {
+        val song = song ?: return null
         val native = Uri.parse(song.uri).buildUpon().clearQuery()
             .appendQueryParameter("quality", level)
             .appendQueryParameter("ohmyStandalone", "1")

@@ -93,7 +93,7 @@ internal fun LxPlaybackPreference(
                     if (recording != null && !finding) {
                         finding = true
                         searchScope.launch {
-                            try { matches = model.app.publicCatalog.findOtherPlatforms(recording) }
+                            try { matches = model.app.playbackCatalog.findOtherPlatforms(recording) }
                             catch (cancelled: CancellationException) { throw cancelled }
                             catch (_: Exception) { matches = emptyList() }
                             finally { finding = false }
