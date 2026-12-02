@@ -135,3 +135,9 @@ git merge --no-ff upstream/main
 - 两项新测试先在原实现中复现偏移读取和移动端 binary 结果差异，修正后通过。`:app:testDebugUnitTest --tests 'btm.m.auraplayer.sources.*' :app:assembleDebug` 定向执行的 7 项音源测试全部通过。
 - 全量结果为 369 项中 363 项通过，失败项与既有上游 6 项一致。`node --check app/src/main/assets/lx/runtime.js` 及 Debug APK 的签名、16 KiB 对齐核验通过。本次 SHA-256 为 D8E70F52D74952340F394AB10EC0A3EE9D2075DE31F862878340FB4B10DD1D00。
 - 测试使用 Windows QuickJS 和自编脚本。当前 ADB 未列出设备，Android 脚本进程、授权音源和实际播放待复验。
+
+## GitHub 仓库文档与 Issue 表单 2026-12-02
+
+- 使用 YAML 解析器核对两个 Issue 表单及模板选择器。检查三语 README 和贡献指南的本地链接、OhMyMusic 反馈地址、上游引用及群链接移除结果。
+- 执行 `node --test .github/scripts/issue-triage.test.cjs`。17 项测试全部通过。
+- 在当前默认分支的独立工作树执行 `:app:testDebugUnitTest :app:assembleDebug`。Debug APK 构建通过。369 项 Android 单测中 363 项通过，6 项失败均与「既有测试基线」的用例相同。

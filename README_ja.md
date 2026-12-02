@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Aura Player アイコン" width="128">
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="OhMyMusic アイコン" width="128">
 </p>
 
-<h1 align="center"><strong>Aura Player</strong></h1>
+<h1 align="center"><strong>OhMyMusic</strong></h1>
 
 <p align="center">MIUIX と Backdrop で構築された、オープンソースのローカル＆クラウド（NetEase Cloud Music / QQ Music）プレイヤー。</p>
 
@@ -13,13 +13,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ColdP/AuraPlayer/releases">リリース</a> |
-  <a href="https://t.me/AuraPlayer39">Telegram グループ</a> |
-  <a href="https://qm.qq.com/q/swThZQLJi8">QQ グループ：2157080278</a>
+  <a href="https://github.com/mmdd211/OhMyMusic/releases">リリース</a> |
+  <a href="https://github.com/mmdd211/OhMyMusic/issues/new/choose">不具合・機能要望</a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/github/v/release/ColdP/AuraPlayer?style=flat-square" alt="リリース">
+  <img src="https://img.shields.io/github/v/release/mmdd211/OhMyMusic?style=flat-square" alt="リリース">
   <img src="https://img.shields.io/badge/Platform-Android-green?style=flat-square&logo=android" alt="プラットフォーム">
   <img src="https://img.shields.io/badge/minSdk-33-blue?style=flat-square" alt="最小 SDK">
   <img src="https://img.shields.io/badge/targetSdk-37-blue?style=flat-square" alt="ターゲット SDK">
@@ -28,11 +27,11 @@
 
 ## 概要
 
-Aura Player（パッケージ名 `btm.m.auraplayer`）は、Android 13（API 33）以上向けの音楽プレイヤーです。MIUIX の UI コンポーネント、Backdrop のガラスマテリアル、Media3 オーディオエンジンを組み合わせ、完全オフラインのローカル再生と任意の NetEase Cloud Music / QQ Music オンライン機能の両方に対応しています。
+OhMyMusic は [AuraPlayer](https://github.com/ColdP/AuraPlayer) をベースにしたオープンソースの Android 音楽プレイヤーです。アプリ ID は `btm.m.ohmymusic` で、Android 13 以降の ARM64 端末に対応します。MIUIX、Backdrop、Media3 を使用し、ローカル再生、NetEase Cloud Music と QQ Music のログイン、匿名の横断検索、独立したライブラリ、LX 互換の音源、再生ソースの切り替えを利用できます。
 
-ソースコードのバージョンは [app/build.gradle.kts](app/build.gradle.kts) の `versionName` を基準とし、README ではバージョン文字列を重複管理しません。ダウンロードとリリースノートは [Releases](https://github.com/ColdP/AuraPlayer/releases) を参照してください。
+公開ビルドは [Releases](https://github.com/mmdd211/OhMyMusic/releases) に掲載されます。ソースのバージョンは [app/build.gradle.kts](app/build.gradle.kts)、開発ルールは [AGENTS.md](AGENTS.md)、ビルドと検証の記録は [TESTING.md](TESTING.md) と [PROGRESS.md](PROGRESS.md) を参照してください。
 
-今回の正式版の変更内容は [1.0.1 リリースノート](RELEASE_NOTES_1.0.1.md)（簡体字中国語）を参照してください。
+引き継いだ機能については、[上流 AuraPlayer 1.0.1 のリリースノート](RELEASE_NOTES_1.0.1.md)（簡体字中国語）を参照してください。
 
 ## 機能
 
@@ -48,7 +47,7 @@ Aura Player（パッケージ名 `btm.m.auraplayer`）は、Android 13（API 33�
 
 - **公式ダイレクトログインと複数アカウント管理**：NetEase Cloud Music（`music.163.com`）および QQ Music（`y.qq.com`）ともに、既定では公式 HTTPS ページで直接ログインするため、独自サーバーの構築や Cookie の手動コピーは不要です。セッション Cookie は Android Keystore で暗号化保存され、両サービスの複数アカウント保存・切り替え・削除・Cookie の行単位確認／コピーに対応し、ログアウトやサービス URL 変更時は現在のセッションが解除されます。
 - **任意の自前 API**：それぞれの「高度な接続設定」から独自の [NeteaseCloudMusicApiEnhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)（SMS 認証コードログイン含む、`server/` に Node.js / Docker Compose の起動設定あり）または [jsososo/QQMusicApi](https://github.com/jsososo/QQMusicApi) サーバーに接続できます。
-- **クラウドホームとハートビート**：ホームはローカル、NetEase、QQ Music から選べます。クラウドホームではおすすめ曲を更新できます。NetEase にはフォロー一覧とハートビートモードがあり、通常のリピートに戻すと元のキューと再生位置が復元されます。NetEase 設定からこのモードを無効にできます。
+- **クラウドホームとハートビート**：ホームは統合、ローカル、NetEase、QQ Music から選べます。クラウドホームではおすすめ曲を更新できます。NetEase にはフォロー一覧とハートビートモードがあり、通常のリピートに戻すと元のキューと再生位置が復元されます。NetEase 設定からこのモードを無効にできます。
 - **表示切り替えと純ローカルモード**：「設定 → 機能」の「クラウド表示内容」から `NetEase Cloud Music / QQ Music / すべて表示` を選択でき、独立した「クラウド検索内容」では `NetEase Cloud Music / QQ Music` を選択できます。QQ Music の自分のプレイリストはおすすめより上に表示されます。「すべてのクラウド機能を無効化」を有効にすると、クラウド UI やタスクを停止し、再生キューのクラウド曲も取り除いて完全なローカルプレイヤーとして動作します。
 - **クラウド閲覧と詳細**：おすすめコンテンツ、NetEase リスニングレポート（期間スワイプ・引っ張って更新）、NetEase ディスカバーアルバムと分類ランキング（統一カードデザイン・VIP バッジ表示切替）、ページング対応プレイリスト・曲一覧、分類検索、アルバム・アーティスト詳細、音質切り替えに対応しています（一部の拡張機能は NetEase API に準拠）。
 - **ダウンロードとタグ書き込み**：選択した音質をシステムダウンローダーで取得し、WorkManager がバックグラウンドで NCM デコードおよび FLAC / MP3 タグ・カバー埋め込みを行い、`Music/Aura Player` へ保存します（利用可能な音質はアカウント権限に依存します）。
@@ -68,12 +67,11 @@ Aura Player（パッケージ名 `btm.m.auraplayer`）は、Android 13（API 33�
 - **マルチソース歌詞と LLM AI 翻訳**：NetEase、QQ Music、Kuwo、Kugou、LrcLib、AMLL、TTML Hub から歌詞を取得し、字単位同期、翻訳、発音、デュエット配置、端のぼかしフェードシェーダー、タップシーク、3 秒後の自動フォーカス復帰、メイン／翻訳・発音それぞれの独立倍率設定に加え、**OpenAI 互換 LLM による AI 歌詞翻訳**（自動言語スキップルール、キャッシュ編集、生レスポンス履歴ビューア）に対応しています。
 - **歌詞共有スタジオ**：従来の 12 種テンプレート（Aura Mesh、Cinema、Paper、Polaroid、Vinyl、Swiss など）に加え、全 **12 種の歌詞テーマ**（計 24 種；歌詞テーマは枠線やカプセル背景のない透過レイアウト）を備え、ライト／ダーク切替、フォント、背景、フィルター、行間、角丸、出力画質を調整できるほか、**3D 東京** 選択時にはぼかしアニメーション付きで時間帯・ランドマーク・雪／雨エフェクトのドロップダウンを展開できます。
 
-### 音響効果、タグエディター、アップデート
+### 音響効果とタグエディター
 
 - **内蔵 DSP エンジン**：15 種類の内蔵プリセット（原音忠実、ぬくもり、透明感、深い低音など）、バンド別 EQ プリセットとリアルタイムのカスタム調整（マルチバンド EQ、プリアンプ、自動ゲイン保護、ステレオ幅、低域クロスフィード、倍音の色付け、ダイナミクスコンプレッサー）、カスタムエフェクトビジュアライザーを搭載し、フェードイン／アウト、「常に再生」、Android 標準の前曲動作（3 秒超で頭出し）、および **USB 独占出力**（システムミキサーとリサンプラーをバイパスし、ネイティブ `usbdevfs` 等時転送により外付け UAC 1.0 / UAC 2.0 USB DAC へ PCM を直接出力）に対応しています。
 - **プリセット共有**：Aura JSON ファイル、JSON テキスト、ZXing QR コードによるプリセットのインポート・エクスポート・共有が可能です。
 - **ローカルタグエディターと音声情報**：`jaudiotagger` により曲名、アーティスト、アルバム、アルバムアーティスト、発売日、年、トラック番号、作曲者、作詞者、コメント、埋め込みカバーアートを編集でき、コーデック・形式・サンプルレート・ビット深度・ビットレートも確認できます（書き込み承認後に保存）。
-- **アプリ内アップデート確認**：設定画面から GitHub Releases の最新バージョンとリリースノートを確認できます。
 
 ### 外観カスタマイズと多言語
 
@@ -95,8 +93,8 @@ Aura Player（パッケージ名 `btm.m.auraplayer`）は、Android 13（API 33�
 必要な環境：JDK 21（CI と同じ；ソース互換 Java 17+）、Android SDK 37、Android Studio またはプロジェクトの Gradle Wrapper（9.6.1）。`local.properties` に `sdk.dir` を設定して以下を実行します：
 
 ```bash
-git clone https://github.com/ColdP/AuraPlayer.git
-cd AuraPlayer
+git clone https://github.com/mmdd211/OhMyMusic.git
+cd OhMyMusic
 ./gradlew :app:assembleDebug
 ./gradlew :app:testDebugUnitTest
 ```
@@ -125,7 +123,7 @@ npm start
 ## ディレクトリ構成
 
 ```text
-Aura-Player/
+OhMyMusic/
 |-- app/
 |   |-- src/main/java/       Kotlin / Java のアプリ、再生、歌詞、DSP、UI ソース
 |   |-- src/main/assets/     言語パック、三言語の法的文書、ライセンス、NOTICE
@@ -138,8 +136,8 @@ Aura-Player/
 |-- README.md                中国語メイン README
 |-- README_en.md             英語 README
 |-- README_ja.md             日本語 README
-|-- RELEASE_NOTES_1.0.1.md   1.0.1 正式版リリースノート
-|-- RELEASE_NOTES_1.0.0.md   1.0.0 正式版リリースノート
+|-- RELEASE_NOTES_1.0.1.md   1.0.1 上流のリリースノート
+|-- RELEASE_NOTES_1.0.0.md   1.0.0 上流のリリースノート
 |-- CONTRIBUTING_zh.md       中国語コントリビュートガイド
 |-- CONTRIBUTING.md          英語コントリビュートガイド
 |-- CONTRIBUTING_ja.md       日本語コントリビュートガイド
@@ -149,7 +147,7 @@ Aura-Player/
 
 ## 貢献
 
-Issue や Pull Request を歓迎します。参加前に [日本語コントリビュートガイド](CONTRIBUTING_ja.md)、[English contributing guide](CONTRIBUTING.md)、または [中国語コントリビュートガイド](CONTRIBUTING_zh.md) をお読みください。
+不具合や機能要望は [GitHub の Issue フォーム](https://github.com/mmdd211/OhMyMusic/issues/new/choose) からお知らせください。Pull Request も歓迎します。参加前に [日本語コントリビュートガイド](CONTRIBUTING_ja.md)、[English contributing guide](CONTRIBUTING.md)、または [中国語コントリビュートガイド](CONTRIBUTING_zh.md) をお読みください。
 
 ## ライセンスと謝辞
 
@@ -164,10 +162,10 @@ Issue や Pull Request を歓迎します。参加前に [日本語コントリ�
 
 ## Star History
 
-<a href="https://www.star-history.com/?repos=ColdP%2FAuraPlayer&type=date">
+<a href="https://www.star-history.com/?repos=mmdd211%2FOhMyMusic&type=date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=ColdP/AuraPlayer&type=date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=ColdP/AuraPlayer&type=date" />
-    <img alt="Star History チャート" src="https://api.star-history.com/chart?repos=ColdP/AuraPlayer&type=date" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=mmdd211/OhMyMusic&type=date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=mmdd211/OhMyMusic&type=date" />
+    <img alt="Star History チャート" src="https://api.star-history.com/chart?repos=mmdd211/OhMyMusic&type=date" />
   </picture>
 </a>

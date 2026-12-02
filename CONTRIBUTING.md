@@ -1,4 +1,4 @@
-# Contributing to Aura Player
+# Contributing to OhMyMusic
 
 <p>
   <a href="CONTRIBUTING_zh.md">简体中文</a> |
@@ -6,24 +6,24 @@
   <a href="CONTRIBUTING_ja.md">日本語</a>
 </p>
 
-Contributions to Aura Player are accepted under the [GNU AGPL-3.0-or-later](LICENSE) license. By submitting a contribution, you agree that it is licensed under the terms in [LICENSE](LICENSE); upstream sources and third-party attributions are documented in [NOTICE.md](NOTICE.md).
+Contributions to OhMyMusic are accepted under the [GNU AGPL-3.0-or-later](LICENSE) license. By submitting a contribution, you agree that it is licensed under the terms in [LICENSE](LICENSE); upstream sources and third-party attributions are documented in [NOTICE.md](NOTICE.md).
 
-Thank you for contributing to Aura Player. These guidelines keep changes reviewable and releases dependable.
+Thank you for contributing to OhMyMusic. These guidelines keep changes reviewable and releases dependable.
 
 ## Getting Started
 
-1. Fork the repository on GitHub.
+1. Fork [OhMyMusic](https://github.com/mmdd211/OhMyMusic) on GitHub.
 2. Clone your fork locally:
 
    ```bash
-   git clone https://github.com/YOUR_USERNAME/AuraPlayer.git
-   cd AuraPlayer
+   git clone https://github.com/YOUR_USERNAME/OhMyMusic.git
+   cd OhMyMusic
    ```
 
 3. Create a branch for one focused change:
 
    ```bash
-   git checkout -b feat/your-feature-name
+   git checkout -b feature/your-feature-name
    ```
 
 ## Development Setup
@@ -67,7 +67,7 @@ Windows PowerShell:
 2. Push the branch to your fork:
 
    ```bash
-   git push origin feat/your-feature-name
+   git push origin feature/your-feature-name
    ```
 
 3. Open a pull request against this repository's `main` branch.
@@ -77,11 +77,11 @@ Open an issue before implementing large architectural changes, new network sourc
 
 ## Reporting Issues
 
-Blank issues are disabled. Please choose either the **Bug 报告** (Bug Report) form or the **请求新功能** (Feature Request) form when opening an issue:
+In the [OhMyMusic issue forms](https://github.com/mmdd211/OhMyMusic/issues/new/choose), choose the **Bug 报告** (Bug Report) form or the **请求新功能** (Feature Request) form when opening an issue:
 
 - For bug reports (**NO LOG, NO FIX**), include:
   - Device model, Android version, and OEM OS version (such as HyperOS version)
-  - Aura Player version (or commit hash) and affected module
+  - OhMyMusic version (or commit hash) and affected module
   - Clear reproduction steps (specify local playback, official NetEase login, custom API, Aura Sing, Spatial Cover, etc.)
   - Expected and actual behavior, at least 60 characters of effective description, relevant Logcat output, and an uploaded `.log`, `.txt`, `.zip`, or screenshot attachment on GitHub with sensitive data (session cookies, private server URLs, personal file paths) removed.
   - Incomplete bug reports without logs/attachments are automatically labeled `invalid` and closed by `.github/workflows/issue-triage.yml`.

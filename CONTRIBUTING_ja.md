@@ -1,4 +1,4 @@
-# Aura Player コントリビュートガイド
+# OhMyMusic コントリビュートガイド
 
 <p>
   <a href="CONTRIBUTING_zh.md">简体中文</a> |
@@ -6,24 +6,24 @@
   <strong>日本語</strong>
 </p>
 
-Aura Player への貢献は [GNU AGPL-3.0-or-later](LICENSE) ライセンスの下で受け付けます。コントリビューションを送信することにより、その変更が [LICENSE](LICENSE) の条件に従って提供されることに同意したものとみなされます。上流プロジェクトおよびサードパーティの著作権表記は [NOTICE.md](NOTICE.md) に記載しています。
+OhMyMusic への貢献は [GNU AGPL-3.0-or-later](LICENSE) ライセンスの下で受け付けます。コントリビューションを送信することにより、その変更が [LICENSE](LICENSE) の条件に従って提供されることに同意したものとみなされます。上流プロジェクトおよびサードパーティの著作権表記は [NOTICE.md](NOTICE.md) に記載しています。
 
-Aura Player へのご協力ありがとうございます。円滑なレビューと安定したリリースのため、以下のガイドラインに沿ってお進めください。
+OhMyMusic へのご協力ありがとうございます。円滑なレビューと安定したリリースのため、以下のガイドラインに沿ってお進めください。
 
 ## はじめに
 
-1. GitHub で本リポジトリを Fork します。
+1. GitHub で [OhMyMusic](https://github.com/mmdd211/OhMyMusic) をフォークします。
 2. Fork したリポジトリをローカルにクローンします：
 
    ```bash
-   git clone https://github.com/YOUR_USERNAME/AuraPlayer.git
-   cd AuraPlayer
+   git clone https://github.com/YOUR_USERNAME/OhMyMusic.git
+   cd OhMyMusic
    ```
 
 3. 1 つの目的に絞った作業ブランチを作成します：
 
    ```bash
-   git checkout -b feat/your-feature-name
+   git checkout -b feature/your-feature-name
    ```
 
 ## 開発環境
@@ -67,7 +67,7 @@ Windows PowerShell：
 2. ブランチを自分の Fork にプッシュします：
 
    ```bash
-   git push origin feat/your-feature-name
+   git push origin feature/your-feature-name
    ```
 
 3. 本リポジトリの `main` ブランチ宛てに Pull Request を作成します。
@@ -77,11 +77,11 @@ Windows PowerShell：
 
 ## 不具合の報告
 
-空白の Issue 作成は無効化されています。目的に応じて **Bug 报告**（バグ報告）または **请求新功能**（機能リクエスト）フォームから提出してください：
+[OhMyMusic の Issue フォーム](https://github.com/mmdd211/OhMyMusic/issues/new/choose) から目的に応じて **Bug 报告**（バグ報告）または **请求新功能**（機能リクエスト）フォームから提出してください：
 
 - バグ報告は **NO LOG, NO FIX** 方針に基づき、以下を必ずご記載・添付してください：
   - 端末モデル、Android バージョン、メーカー独自 OS バージョン（HyperOS バージョンなど）
-  - Aura Player のバージョン（またはコミットハッシュ）と対象モジュール
+  - OhMyMusic のバージョン（またはコミットハッシュ）と対象モジュール
   - 明確な再現手順、期待される動作と実際の動作（有効本文 60 文字以上）
   - セッション Cookie、非公開サーバー URL、個人のファイルパスなどの機密情報を削除した Logcat 出力、および GitHub に直接アップロードした `.log`・`.txt`・`.zip` またはスクリーンショット
   - ログや添付ファイルが不足しているバグ報告は `.github/workflows/issue-triage.yml` によって自動的に `invalid` ラベルを付けてクローズされます。

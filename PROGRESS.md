@@ -69,3 +69,8 @@
 ## 本机临时目录
 
 上游基线临时工作树已从 Git 登记移除。Windows 长路径中断了其目录清理，自动审核拦截后续删除命令并返回策略禁止。D:/KAFA/Tools/Android 下的 ohmymusic-baseline、独立 gradle-9.6.1 和 Sdk/.ohmymusic-bootstrap 临时内容仍在。实际 SDK、Wrapper 缓存、源码和 APK 保留。
+
+## GitHub 仓库文档与反馈入口
+
+- 中英日 README 和贡献指南使用 OhMyMusic 的克隆、发布与反馈入口。Issue 表单和自动回复使用 OhMyMusic 项目名，模板选择器链接到本仓库的已有 Issue。上游项目链接、历史发布说明和许可证归属继续保留。
+- 已核对三语文档和 Issue YAML。Issue 自动处理 17 项测试通过，Android Debug 构建通过。Android 单测仅重现当前主分支已有的 6 项失败。

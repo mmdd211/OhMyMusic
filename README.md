@@ -1,18 +1,8 @@
-# OhMyMusic
-
-OhMyMusic 是基于 [AuraPlayer](https://github.com/ColdP/AuraPlayer) 的独立 Android 音乐播放器，包名为 `btm.m.ohmymusic`，要求 Android 13+ 和 ARM64。它沿用上游的 MIUIX、Backdrop 和 Media3，并提供匿名多平台搜索、独立 SQLite 曲库、洛雪兼容音源和全局换源。设备与账号验收状态见 [PROGRESS.md](PROGRESS.md)。
-
-从 [AGENTS.md](AGENTS.md) 开始阅读仓库约定。构建、签名与同步上游的步骤见 [TESTING.md](TESTING.md)。本项目沿用 [AGPL-3.0](LICENSE)，并保留 [上游版权与第三方归属](NOTICE.md)。
-
-## 上游 AuraPlayer 文档
-
-以下原项目介绍和语言版本保留其原有项目链接。
-
 <p align="center">
-  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="Aura Player 图标" width="128">
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="OhMyMusic 图标" width="128">
 </p>
 
-<h3 align="center"><strong>Aura Player</strong></h3>
+<h1 align="center"><strong>OhMyMusic</strong></h1>
 
 <p align="center">基于 MIUIX 与 Backdrop 的开源 Android 本地与云端（网易云音乐 / QQ音乐）播放器。</p>
 
@@ -23,13 +13,12 @@ OhMyMusic 是基于 [AuraPlayer](https://github.com/ColdP/AuraPlayer) 的独立 
 </p>
 
 <p align="center">
-  <a href="https://github.com/ColdP/AuraPlayer/releases">发布版本</a> |
-  <a href="https://t.me/AuraPlayer39">Telegram 群组</a> |
-  <a href="https://qm.qq.com/q/swThZQLJi8">QQ 群：2157080278</a>
+  <a href="https://github.com/mmdd211/OhMyMusic/releases">发布版本</a> |
+  <a href="https://github.com/mmdd211/OhMyMusic/issues/new/choose">问题反馈</a>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/github/v/release/ColdP/AuraPlayer?style=flat-square" alt="发布版本">
+  <img src="https://img.shields.io/github/v/release/mmdd211/OhMyMusic?style=flat-square" alt="发布版本">
   <img src="https://img.shields.io/badge/Platform-Android-green?style=flat-square&logo=android" alt="平台">
   <img src="https://img.shields.io/badge/minSdk-33-blue?style=flat-square" alt="最低 SDK">
   <img src="https://img.shields.io/badge/targetSdk-37-blue?style=flat-square" alt="目标 SDK">
@@ -38,11 +27,11 @@ OhMyMusic 是基于 [AuraPlayer](https://github.com/ColdP/AuraPlayer) 的独立 
 
 ## 项目简介
 
-Aura Player（包名 `btm.m.auraplayer`）是一款面向 Android 13（API 33）及以上的音乐播放器，结合 MIUIX 界面组件、Backdrop 玻璃材质与 Media3 音频引擎，同时支持纯离线本地播放与可选的网易云音乐、QQ音乐在线服务。
+OhMyMusic 是基于 [AuraPlayer](https://github.com/ColdP/AuraPlayer) 的开源 Android 音乐播放器，包名为 `btm.m.ohmymusic`，支持 Android 13+ 和 ARM64。它沿用 MIUIX、Backdrop 和 Media3，提供本地播放、网易云音乐和 QQ 音乐账号登录、匿名聚合搜索、独立曲库、洛雪兼容音源和全局换源。
 
-当前源码版本以 [app/build.gradle.kts](app/build.gradle.kts) 中的 `versionName` 为准，README 不重复维护版本号。下载与更新说明请查看 [Releases](https://github.com/ColdP/AuraPlayer/releases)。
+已发布版本可在 [Releases](https://github.com/mmdd211/OhMyMusic/releases) 查看。源码版本见 [app/build.gradle.kts](app/build.gradle.kts)，开发约定、构建和验收记录见 [AGENTS.md](AGENTS.md)、[TESTING.md](TESTING.md) 和 [PROGRESS.md](PROGRESS.md)。
 
-本次正式版更新说明见 [1.0.1 发布说明](RELEASE_NOTES_1.0.1.md)。
+上游 AuraPlayer 的 [1.0.1 发布说明](RELEASE_NOTES_1.0.1.md) 记录了继承的功能。
 
 ## 功能
 
@@ -58,7 +47,7 @@ Aura Player（包名 `btm.m.auraplayer`）是一款面向 Android 13（API 33）
 
 - **官方直连与多账号管理**：网易云音乐（`music.163.com`）与 QQ音乐（`y.qq.com`）默认均支持通过官方 HTTPS 页面直接登录，无需部署后端或手动复制 Cookie；会话凭证使用 Android Keystore 加密存储，两者均支持多账号保存、切换、删除及 Cookie 查看/复制，退出登录或更换服务地址时自动清除当前会话。
 - **可选自建 API**：支持在各自的“高级连接设置”中接入自建 [NeteaseCloudMusicApiEnhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)（含短信验证码登录，`server/` 目录提供可直接启动的 Node.js 与 Docker Compose 配置）或 [jsososo/QQMusicApi](https://github.com/jsososo/QQMusicApi) 服务。
-- **云端首页与心动模式**：首页内容可选本地、网易云音乐或 QQ 音乐；两个云端首页均提供可刷新的单曲推荐。网易云音乐还支持「我的关注」和心动循环：登录后播放网易云歌曲，可从播放器循环按钮切入心动模式；退出时恢复原队列和进度，也可在网易云音乐设置页关闭该档位。
+- **云端首页与心动模式**：首页内容可选聚合、本地、网易云音乐或 QQ 音乐；两个云端首页均提供可刷新的单曲推荐。网易云音乐还支持「我的关注」和心动循环：登录后播放网易云歌曲，可从播放器循环按钮切入心动模式；退出时恢复原队列和进度，也可在网易云音乐设置页关闭该档位。
 - **云端展示筛选与纯本地模式**：在“设置 → 功能”中，通过“云端内容显示”选择 `网易云音乐 / QQ音乐 / 全部显示`，通过独立的“云端搜索内容”选择 `网易云音乐 / QQ音乐`；QQ音乐的个人歌单位于推荐歌单上方。同一卡片中可一键开启“关闭所有云端功能”，隐藏云端入口、终止云端任务并清理队列中的云端曲目，使应用成为纯本地播放器。
 - **云端浏览与详情**：支持推荐内容、网易云听歌报告（横向切换统计周期与下拉刷新）、发现专辑、分类排行榜（统一卡片样式与 VIP 歌曲角标开关）、歌单与曲目分页加载、分类搜索、专辑与艺术家详情及音质切换（部分高级特性以网易云接口返回为准）。
 - **下载与解码**：通过系统下载器按所选音质下载，WorkManager 在后台完成 NCM 解码及 FLAC / MP3 标签与封面写入，保存至 `Music/Aura Player`（实际可下载音质以账号权限与网易云返回为准）。
@@ -78,12 +67,11 @@ Aura Player（包名 `btm.m.auraplayer`）是一款面向 Android 13（API 33）
 - **多源与 LLM AI 歌词翻译**：集成网易云、QQ 音乐、酷我、酷狗、LrcLib、AMLL 与 TTML Hub 歌词；支持逐字、翻译、发音、对唱、边缘渐隐模糊、点击跳转与浏览焦点 3 秒自动回位、主歌词与翻译/音译独立字号缩放，并内置 **OpenAI 兼容 LLM AI 歌词翻译**（支持自动语言识别规则、缓存管理与原始返回记录排查）。
 - **歌词分享工作室**：内置经典版式（Aura Mesh、Cinema、Paper、Polaroid、Vinyl、Swiss 等 12 款）与全量 **12 款歌词主题模板**（共 24 款；歌词主题采用通透无框无胶囊排版），支持明暗模式切换、字体、自定义背景、胶片滤镜、行距、圆角、导出画质选择以及选中 **3D 东京** 时以模糊动画展开时段、东京场景与雪/雨天气下拉调节并导出图片。
 
-### 音效引擎、标签编辑与更新
+### 音效引擎与标签编辑
 
 - **内置 DSP 音效**：提供 15 个内置音效预设（原音忠实、温暖、通透、低音等）、分频段均衡器预设与自定义参数调节（多段均衡器、前级增益、自动增益保护、立体声宽度、低域交叉馈送、谐波染色与动态压缩），内置多种自定义音效可视化视图，支持音频淡入淡出、“始终保持播放”、Android 原生“上一首”行为（超过 3 秒返回开头）与 **USB 独占输出**（绕过系统混音器与重采样，通过原生 `usbdevfs` 等时传输直通外接 UAC 1.0 / UAC 2.0 USB DAC）。
 - **预设分享**：支持通过 JSON 文件、JSON 文本或 ZXing 二维码导入、导出与分享音效预设。
 - **本地标签与音频详情**：基于 `jaudiotagger`，支持查看本地音频详情（编码、格式、采样率、位深、码率）与编辑歌曲标题、艺术家、专辑、专辑艺术家、发行日期、年份、音轨号、作曲、作词、注释与内嵌封面（写入前需通过系统文件写入授权）。
-- **应用内更新检查**：支持从设置页面检查 GitHub Releases 最新版本与更新日志。
 
 ### 外观定制与多语言
 
@@ -105,8 +93,8 @@ Aura Player（包名 `btm.m.auraplayer`）是一款面向 Android 13（API 33）
 环境要求：JDK 21（与 CI 一致，代码目标 Java 17+）、Android SDK 37，以及支持项目 Gradle Wrapper（9.6.1）的 Android Studio 或命令行环境。在 `local.properties` 配置 `sdk.dir` 后运行：
 
 ```bash
-git clone https://github.com/ColdP/AuraPlayer.git
-cd AuraPlayer
+git clone https://github.com/mmdd211/OhMyMusic.git
+cd OhMyMusic
 ./gradlew :app:assembleDebug
 ./gradlew :app:testDebugUnitTest
 ```
@@ -135,7 +123,7 @@ npm start
 ## 目录结构
 
 ```text
-Aura-Player/
+OhMyMusic/
 |-- app/
 |   |-- src/main/java/       Kotlin / Java 应用、播放器、歌词、音效与界面源码
 |   |-- src/main/assets/     多语言包、中英日法律文档、开源许可证与声明
@@ -159,7 +147,7 @@ Aura-Player/
 
 ## 贡献
 
-欢迎提交 Issue 与 Pull Request。参与前请阅读 [中文贡献指南](CONTRIBUTING_zh.md)、[English contributing guide](CONTRIBUTING.md) 或 [日本語コントリビュートガイド](CONTRIBUTING_ja.md)。
+欢迎通过 [GitHub Issue 表单](https://github.com/mmdd211/OhMyMusic/issues/new/choose) 反馈问题或提出功能建议，也欢迎提交 Pull Request。参与前请阅读 [中文贡献指南](CONTRIBUTING_zh.md)、[English contributing guide](CONTRIBUTING.md) 或 [日本語コントリビュートガイド](CONTRIBUTING_ja.md)。
 
 ## 许可证与致谢
 
@@ -174,10 +162,10 @@ Aura-Player/
 
 ## Star History
 
-<a href="https://www.star-history.com/?repos=ColdP%2FAuraPlayer&type=date">
+<a href="https://www.star-history.com/?repos=mmdd211%2FOhMyMusic&type=date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=ColdP/AuraPlayer&type=date&theme=dark" />
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=ColdP/AuraPlayer&type=date" />
-    <img alt="Star History 图表" src="https://api.star-history.com/chart?repos=ColdP/AuraPlayer&type=date" />
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=mmdd211/OhMyMusic&type=date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=mmdd211/OhMyMusic&type=date" />
+    <img alt="Star History 图表" src="https://api.star-history.com/chart?repos=mmdd211/OhMyMusic&type=date" />
   </picture>
 </a>

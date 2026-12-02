@@ -1,12 +1,12 @@
 name: Bug 报告
-description: 提交包含设备型号、版本信息与 Logcat 日志的可复现问题
+description: 反馈 OhMyMusic 的可复现问题，请附版本信息及 Logcat 日志
 title: "[Bug]: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        感谢反馈问题！请务必使用本表单提供完整环境信息与 **Logcat 日志 / 截图附件**，并移除日志或截图中的个人隐私信息（如网易云账号 Cookie、自建 API 地址、本地私密文件名）。
+        感谢反馈 OhMyMusic 的使用问题！请务必使用本表单提供完整环境信息与 **Logcat 日志 / 截图附件**，并移除日志或截图中的个人隐私信息（如网易云账号 Cookie、自建 API 地址、本地私密文件名）。
 
         > **NO LOG, NO FIX.** 缺少有效描述、未提供日志信息或未上传 `.log` / `.txt` / `.zip` / 截图附件的 Bug 报告将被自动标记为 `invalid` 并关闭。
 
@@ -31,7 +31,7 @@ body:
   - type: input
     id: app-version
     attributes:
-      label: Aura Player 版本
+      label: OhMyMusic 版本
       description: 请填写应用内「设置 → 关于」显示的完整版本号或构建日期，例如 1.0.0。
       placeholder: 例如：1.0.0
     validations:
@@ -44,6 +44,8 @@ body:
       description: 请选择问题主要发生的功能区域。
       options:
         - 本地媒体库与播放
+        - 聚合搜索 / 洛雪音源 / 换源
+        - 独立曲库 / 歌单导入 / 备份
         - 网易云官方直连 / 多账号 / 下载
         - 自建 NeteaseCloudMusicApiEnhanced 服务
         - 歌词显示 / LLM AI 翻译 / 歌词分享
