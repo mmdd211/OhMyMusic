@@ -14,7 +14,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -466,16 +465,6 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         }
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             knownSongs[mediaItem?.mediaId]?.let(history::record)
-        }
-        override fun onPlayerError(e: PlaybackException) {
-            val failedItem = controller?.currentMediaItem?.mediaId
-            viewModelScope.launch {
-                delay(500)
-                val active = controller
-                if (active?.playerError != null && active.currentMediaItem?.mediaId == failedItem) {
-                    error = tr("playback_error", "播放失败，请检查文件、网络或歌曲播放权限")
-                }
-            }
         }
     }
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {

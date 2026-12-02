@@ -14,10 +14,12 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
@@ -35,6 +37,7 @@ import btm.m.auraplayer.R
 import btm.m.auraplayer.auramix.AuraMixManager
 import btm.m.auraplayer.data.LocalAudioArtwork
 import btm.m.auraplayer.library.LibraryTrack
+import btm.m.auraplayer.ui.tr
 import btm.m.auraplayer.widget.WidgetActionReceiver
 import btm.m.auraplayer.widget.WidgetPlaybackSnapshot
 import btm.m.auraplayer.widget.WidgetPlaybackState
@@ -74,6 +77,7 @@ class PlaybackService : MediaSessionService() {
     private var auraMix: AuraMixManager? = null
     private var neteaseScrobble: NeteaseScrobbleTracker? = null
     private var lastLibraryPlay: String? = null
+    private var playbackFailureToast: Toast? = null
     override fun onCreate() {
         super.onCreate()
         activeInstance = this
@@ -267,39 +271,62 @@ class PlaybackService : MediaSessionService() {
             neteaseScrobble = it
             it.syncInitial(player)
         }
-        player.addListener(object : androidx.media3.common.Player.Listener {
+        val failureSkips = PlaybackFailureSkips()
+        player.addListener(object : Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 val item = player.currentMediaItem ?: return
-                val uri = item.localConfiguration?.uri ?: return
+                val uri = item.localConfiguration?.uri
                 val failure = generateSequence<Throwable>(error) { it.cause }.take(12)
                     .filterIsInstance<RoutedStreamReadException>().firstOrNull()
                 if (failure != null && uri != failure.original) return
-                val route = app.lxSources.activeRoutes.value[uri]
+                val route = uri?.let { app.lxSources.activeRoutes.value[it] }
                 val origin = route?.origin
-                val failedRoute = failure?.route ?: origin?.customRouteId ?: return
-                if (origin?.customRouteId != null) {
+                val failedRoute = failure?.route ?: origin?.customRouteId
+                if (uri != null && origin?.customRouteId != null) {
                     app.lxSources.report(uri, route.copy(origin = null, issue = SourceRouteIssue(
                         SourceRouteIssueKind.STREAM, origin.sourceName,
                     )))
                 }
-                if (!app.lxSources.onlineEnabled || !player.playWhenReady ||
-                    !app.lxSources.canRecoverRoute(uri)
-                ) return
-                val excluded = nextPlaybackRouteExclusions(
-                    uri.getQueryParameters(FAILED_AUDIO_ROUTE_PARAM), route?.attemptedRoutes.orEmpty(), failedRoute,
-                ) ?: return
                 val index = player.currentMediaItemIndex
                 val position = player.currentPosition.coerceAtLeast(0L)
                 serviceScope.launch {
                     kotlinx.coroutines.yield()
+                    val transport = transportInstance ?: return@launch
                     if (player.currentMediaItemIndex != index || player.currentMediaItem != item ||
-                        player.playerError !== error || !player.playWhenReady || !app.lxSources.onlineEnabled
+                        player.playerError !== error || !player.playWhenReady || !transport.isPlayRequested
                     ) return@launch
-                    val replacement = item.buildUpon().setUri(uri.revisedPlaybackSource(excluded)).build()
-                    player.replaceMediaItem(index, replacement)
-                    player.seekTo(index, position)
-                    player.prepare()
+                    if (uri != null && failedRoute != null && app.lxSources.onlineEnabled && app.lxSources.canRecoverRoute(uri)) {
+                        val excluded = nextPlaybackRouteExclusions(
+                            uri.getQueryParameters(FAILED_AUDIO_ROUTE_PARAM), route?.attemptedRoutes.orEmpty(), failedRoute,
+                        )
+                        if (excluded != null) {
+                            val replacement = item.buildUpon().setUri(uri.revisedPlaybackSource(excluded)).build()
+                            player.replaceMediaItem(index, replacement)
+                            player.seekTo(index, position)
+                            player.prepare()
+                            return@launch
+                        }
+                    }
+                    val timeline = player.currentTimeline
+                    // A broken track must not repeat itself, even when repeat-one is active.
+                    val repeatMode = if (player.repeatMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else player.repeatMode
+                    val mediaIds = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
+                    val next = failureSkips.nextUnfailedIndex(mediaIds, index) {
+                        timeline.getNextWindowIndex(it, repeatMode, player.shuffleModeEnabled)
+                    }
+                    if (next == null) {
+                        transport.pause()
+                        showPlaybackFailure(tr("playback_error_no_next", "播放失败，没有可切换的下一首"))
+                    } else {
+                        player.seekToDefaultPosition(next)
+                        player.prepare()
+                        showPlaybackFailure(tr("playback_error_skipped", "播放失败，已切换到下一首"))
+                    }
                 }
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) failureSkips.reset()
             }
 
             override fun onPositionDiscontinuity(
@@ -308,6 +335,7 @@ class PlaybackService : MediaSessionService() {
                 reason: Int,
             ) {
                 if (reason == androidx.media3.common.Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+                    failureSkips.reset()
                     scrobbleTracker.onAutoTransition(player)
                 } else {
                     app.auraSing.notifyPositionDiscontinuity(newPosition.positionMs.coerceAtLeast(0L))
@@ -608,7 +636,15 @@ class PlaybackService : MediaSessionService() {
             stopSelf()
         }
     }
+
+    private fun showPlaybackFailure(message: String) {
+        playbackFailureToast?.cancel()
+        playbackFailureToast = Toast.makeText(this, message, Toast.LENGTH_SHORT).also { it.show() }
+    }
+
     override fun onDestroy() {
+        playbackFailureToast?.cancel()
+        playbackFailureToast = null
         neteaseScrobble?.flushOnStop()
         neteaseScrobble = null
         if (activeInstance === this) activeInstance = null
