@@ -109,7 +109,7 @@ class HyperCeilerBrandView(context: Context) : FrameLayout(context) {
         content.clipChildren = false
         content.clipToPadding = false
         addView(content, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        logo.setBlendDrawable(R.drawable.ic_auraplayer_sp)
+        logo.setBlendDrawable(R.drawable.ic_aura)
     }
 
     fun configure(

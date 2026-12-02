@@ -9,9 +9,6 @@
     <item
         android:width="32dp"
         android:height="32dp"
-        android:gravity="center">
-        <bitmap
-            android:gravity="fill"
-            android:src="@drawable/ic_auraplayer_sp" />
-    </item>
+        android:gravity="center"
+        android:drawable="@drawable/ic_aura" />
 </layer-list>
