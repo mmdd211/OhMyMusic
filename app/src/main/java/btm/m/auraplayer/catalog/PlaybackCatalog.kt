@@ -25,18 +25,27 @@ internal class PlaybackCatalog(private val publicCatalog: PublicCatalog, private
 
     suspend fun trackDetails(ref: TrackRef, budgetMs: Long): Song? = details.get(ref, budgetMs)
 
+    suspend fun recheckConfirmed(original: Recording, choice: String?, budgetMs: Long): CatalogMatch? {
+        val target = confirmedTrack(choice)?.takeIf { it.platform != original.ref.platform } ?: return null
+        val song = trackDetails(target, budgetMs) ?: return null
+        val recording = song.recording() ?: return null
+        val result = scoreRecording(original, recording)
+        if (result.confidence == RecordingMatch.NONE) return null
+        return CatalogMatch(song, recording, result.confidence, score = result.points)
+    }
+
     suspend fun findOtherPlatforms(original: Recording): CatalogLookup = coroutineScope {
         val online = async { findOnline(original) }
         val saved = findSaved(original)
         val remote = online.await()
         CatalogLookup(
-            (saved.matches + remote.matches).distinctBy { it.recording.ref },
+            mergeCatalogMatches(saved.matches, remote.matches),
             saved.outcomes + remote.outcomes,
         )
     }
 
     suspend fun findOnline(original: Recording, budgetMs: Long = 8_000): CatalogLookup =
-        withTimeoutOrNull(budgetMs.coerceAtMost(8_000)) { publicCatalog.findOtherPlatforms(original) }
+        withTimeoutOrNull(budgetMs.coerceAtMost(8_000)) { publicCatalog.findOtherPlatforms(original, budgetMs.coerceAtMost(8_000)) }
             ?: CatalogLookup(outcomes = (onlinePlatforms - original.ref.platform).associateWith { CatalogSearchOutcome.TIMEOUT })
 
     suspend fun findSaved(
@@ -68,10 +77,11 @@ internal fun List<LibraryTrack>.matchSavedRecordings(original: Recording): List<
     if (!hasPlatformId) return@mapNotNull null
     val recording = Recording(track.ref, track.title, track.artist, track.album, track.duration,
         track.isrc, track.recordingVersion)
-    val confidence = compareRecordings(original, recording)
-    if (confidence == RecordingMatch.NONE) return@mapNotNull null
-    CatalogMatch(null, recording, confidence, track.artwork, track.albumId.takeIf { it > 0L }?.toString().orEmpty(), track)
-}.sortedWith(compareBy<CatalogMatch> { it.confidence.ordinal }.thenBy { it.recording.ref.platform.ordinal })
+    val result = scoreRecording(original, recording)
+    if (result.confidence == RecordingMatch.NONE) return@mapNotNull null
+    CatalogMatch(null, recording, result.confidence, track.artwork, track.albumId.takeIf { it > 0L }?.toString().orEmpty(),
+        track, result.points)
+}.sortedWith(compareBy<CatalogMatch> { it.confidence.ordinal }.thenByDescending { it.score }.thenBy { it.recording.ref.platform.ordinal })
 
 internal class CatalogTrackDetails(
     private val clock: () -> Long,

@@ -828,6 +828,10 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 appendQueryParameter("quality", targetQuality.level)
                 appendQueryParameter("lxTitle", song.title.take(256))
                 appendQueryParameter("lxArtist", song.artist.take(256))
+                if (song.artists.any { it.aliases.isNotEmpty() }) {
+                    val credits = encodeSongArtists(song.artists.map { it.copy(artwork = "") })
+                    if (credits.length <= 450) appendQueryParameter("lxCredits", credits)
+                }
                 appendQueryParameter("lxAlbum", song.album.take(256))
                 appendQueryParameter("lxDuration", song.duration.toString())
                 publicArtwork(song.artwork).takeIf(String::isNotEmpty)?.let { appendQueryParameter("lxPicture", it) }

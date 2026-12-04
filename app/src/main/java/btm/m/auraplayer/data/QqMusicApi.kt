@@ -497,7 +497,7 @@ class QqMusicApi(
         val artists = (0 until singers.length()).mapNotNull { index ->
             val singer = singers.optJSONObject(index) ?: return@mapNotNull null
             val name = singer.optString("name").takeIf(String::isNotBlank) ?: return@mapNotNull null
-            SongArtist(singer.optLong("id"), name)
+            SongArtist(singer.optLong("id"), name, aliases = singer.artistAliases())
         }
         val artist = artists.joinToString(" / ") { it.name }
         val albumMid = o.optString("albummid", o.optJSONObject("album")?.optString("mid").orEmpty())

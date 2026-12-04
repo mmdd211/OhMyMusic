@@ -1262,7 +1262,7 @@ class NeteaseApi(
         val o = array.getJSONObject(i)
         val artistData = o.optJSONArray("ar") ?: o.optJSONArray("artists") ?: JSONArray()
         val artists = List(artistData.length()) { index -> artistData.getJSONObject(index).let {
-            SongArtist(it.optLong("id"), it.optString("name"), it.optString("picUrl").takeUnless { url -> url == "null" }.orEmpty())
+            SongArtist(it.optLong("id"), it.optString("name"), it.optString("picUrl").takeUnless { url -> url == "null" }.orEmpty(), it.artistAliases())
         } }.filter { it.name.isNotBlank() }
         val album = o.optJSONObject("al") ?: o.optJSONObject("album") ?: JSONObject()
         val id = o.getLong("id")

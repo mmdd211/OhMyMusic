@@ -192,4 +192,12 @@ class AlternatePlaybackTest {
         assertNull(nextPlaybackRouteExclusions(second.toList(), emptySet(), kg))
         assertNull(nextPlaybackRouteExclusions((1..15).map { "route:$it" }, emptySet(), "route:16"))
     }
+
+    @Test fun onlyAWideEnoughScoreGapBreaksACrossPlatformTie() {
+        val best = match(MusicPlatform.QQ, "first").copy(score = 110)
+        val close = match(MusicPlatform.QQ, "second").copy(score = 105)
+        assertTrue(listOf(best, close).automaticAlternates(null).isEmpty())
+        assertEquals(listOf(best), listOf(close.copy(score = 100), best).automaticAlternates(null))
+        assertEquals(listOf(close), listOf(best, close).automaticAlternates(close.choice))
+    }
 }

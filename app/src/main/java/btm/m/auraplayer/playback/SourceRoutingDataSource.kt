@@ -18,8 +18,11 @@ import btm.m.auraplayer.catalog.PlaybackCatalog
 import btm.m.auraplayer.catalog.Recording
 import btm.m.auraplayer.catalog.TrackRef
 import btm.m.auraplayer.catalog.automaticAlternates
+import btm.m.auraplayer.catalog.confirmedTrack
+import btm.m.auraplayer.catalog.mergeCatalogMatches
 import btm.m.auraplayer.data.NetworkTrafficPolicy
 import btm.m.auraplayer.data.decodeLxQualitySizes
+import btm.m.auraplayer.data.decodeSongArtists
 import btm.m.auraplayer.library.publicArtwork
 import btm.m.auraplayer.sources.LxSource
 import btm.m.auraplayer.sources.LxSources
@@ -278,9 +281,16 @@ internal class SourceRoutingDataSource(
             if (recording == null) CatalogLookup() else runBlocking { catalog.findOnline(recording.recording, remainingCustomTime()) }
         }
         val savedAlternates by lazy { savedLookup.matches }
-        val onlineAlternates by lazy { onlineLookup.matches }
         val confirmed by lazy { sources.confirmedAlternate(ref) }
-        val automaticSaved by lazy { savedAlternates.automaticAlternates(confirmed) }
+        val onlineAlternates by lazy {
+            val matches = onlineLookup.matches
+            val choice = manualAlternate ?: confirmed
+            val target = confirmedTrack(choice)
+            if (recording == null || target?.platform !in catalog.onlinePlatforms || matches.any { it.choice == choice }) matches
+            else matches + listOfNotNull(runBlocking {
+                catalog.recheckConfirmed(recording.recording, choice, remainingCustomTime())
+            })
+        }
         val automaticOnline by lazy { onlineAlternates.automaticAlternates(confirmed) }
         fun tryScripts(): Long? {
             if (!automatic && explicitScript == null) return null
@@ -312,28 +322,14 @@ internal class SourceRoutingDataSource(
                 val otherPlatforms = platforms - ref.platform
                 if (otherPlatforms.isEmpty()) continue
                 val saved = if (source.independentPlayback) {
-                    automaticSaved.filter { it.recording.ref.platform in otherPlatforms }
+                    savedAlternates.filter { it.recording.ref.platform in otherPlatforms }
                 } else emptyList()
-                val savedPlatforms = saved.mapTo(mutableSetOf()) { it.recording.ref.platform }
                 val onlinePlatforms = otherPlatforms.intersect(catalog.onlinePlatforms)
-                val online by lazy {
-                    if (onlinePlatforms.isEmpty()) emptyList()
-                    else automaticOnline.filter { it.recording.ref.platform in onlinePlatforms }
-                }
-                // Honor the confirmed recording before trying other known recordings.
-                val preferredOnline = if (confirmed != null && saved.none { it.choice == confirmed }) {
-                    online.firstOrNull { it.choice == confirmed }
-                } else null
-                openAlternates(dataSpec, ref, desired, listOfNotNull(preferredOnline), AlternateRoute.CUSTOM, source.id)
-                    ?.let { return it }
-                openAlternates(dataSpec, ref, desired, saved, AlternateRoute.CUSTOM, source.id)?.let { return it }
-                val remainingOnline = if (onlinePlatforms.any { it !in savedPlatforms }) {
-                    online.filter { it != preferredOnline && it.recording.ref.platform !in savedPlatforms }
-                } else emptyList()
-                openAlternates(dataSpec, ref, desired, remainingOnline, AlternateRoute.CUSTOM, source.id)
-                    ?.let { return it }
-                val selectedPlatforms = (saved + remainingOnline + listOfNotNull(preferredOnline))
-                    .mapTo(mutableSetOf()) { it.recording.ref.platform }
+                val online = if (onlinePlatforms.isEmpty()) emptyList()
+                    else onlineAlternates.filter { it.recording.ref.platform in onlinePlatforms }
+                val candidates = mergeCatalogMatches(saved, online).automaticAlternates(confirmed)
+                openAlternates(dataSpec, ref, desired, candidates, AlternateRoute.CUSTOM, source.id)?.let { return it }
+                val selectedPlatforms = candidates.mapTo(mutableSetOf()) { it.recording.ref.platform }
                 for (platform in otherPlatforms - selectedPlatforms) {
                     val outcome = when {
                         platform in onlinePlatforms -> onlineLookup.outcomes[platform]
@@ -344,7 +340,7 @@ internal class SourceRoutingDataSource(
                         CatalogSearchOutcome.MATCHED, CatalogSearchOutcome.FILTERED -> RouteStage.CATALOG_FILTERED
                         CatalogSearchOutcome.FAILED -> RouteStage.CATALOG_FAILED
                         CatalogSearchOutcome.TIMEOUT -> RouteStage.TIMEOUT
-                        else -> if (savedAlternates.any { it.recording.ref.platform == platform })
+                        else -> if (saved.any { it.recording.ref.platform == platform })
                             RouteStage.CATALOG_FILTERED else RouteStage.CATALOG_EMPTY
                     }
                     diagnosticSession?.let { sources.diagnostics.attempt(it, platform, source.id)?.record(stage) }
@@ -667,7 +663,8 @@ private fun Uri.toLxTrack(ref: TrackRef): LxTrack? {
     return LxTrack(
         Recording(ref, name, getQueryParameter("lxArtist").orEmpty(), getQueryParameter("lxAlbum").orEmpty(),
             getQueryParameter("lxDuration")?.toLongOrNull() ?: 0L,
-            getQueryParameter("ohmyIsrc").orEmpty(), getQueryParameter("ohmyVersion").orEmpty()),
+            getQueryParameter("ohmyIsrc").orEmpty(), getQueryParameter("ohmyVersion").orEmpty(),
+            decodeSongArtists(getQueryParameter("lxCredits")?.takeIf { it.length <= 450 })),
         picture = publicArtwork(getQueryParameter("lxPicture").orEmpty()),
         albumId = getQueryParameter("lxAlbumId").orEmpty(),
         qqSongId = getQueryParameter("lxQqSongId")?.toLongOrNull(),
