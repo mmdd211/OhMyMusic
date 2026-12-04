@@ -2,9 +2,12 @@ package btm.m.auraplayer.sources
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import btm.m.auraplayer.catalog.TrackRef
+import btm.m.auraplayer.playback.PlaybackDiagnostics
 import btm.m.auraplayer.playback.PlaybackRoute
+import btm.m.auraplayer.playback.RouteAttempt
 import btm.m.auraplayer.playback.StreamQuality
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -37,6 +40,7 @@ internal data class SourceOptions(
 internal data class SelectedLxStream(val url: String, val quality: LxQuality, val source: LxSource)
 
 internal class LxSources(private val context: Context, private val online: () -> Boolean) {
+    val diagnostics = PlaybackDiagnostics(SystemClock::elapsedRealtime)
     private val network = SourceNetwork(online)
     private val sandbox = LxSandboxClient(context, network)
     private val store = LxSourceStore(context)
@@ -151,13 +155,14 @@ internal class LxSources(private val context: Context, private val online: () ->
         track: LxTrack,
         quality: StreamQuality,
         source: LxSource,
+        attempt: RouteAttempt? = null,
     ): SelectedLxStream = withContext(Dispatchers.IO) {
         requireOnline()
         if (sources.value.none { it == source && it.enabled }) throw IOException("Source is disabled or was changed")
         val lxQuality = track.selectQuality(source.capabilities, quality, options.value.strictQuality)
             ?: throw IOException("Source does not support the requested quality")
         val result = try {
-            sandbox.evaluate(store.script(source), source.metadata, source.permission, track.request(lxQuality))
+            sandbox.evaluate(store.script(source), source.metadata, source.permission, track.request(lxQuality), attempt)
         } catch (cancelled: kotlinx.coroutines.TimeoutCancellationException) {
             // Preserve caller cancellation, but report a local sandbox deadline as an ordinary source failure.
             currentCoroutineContext().ensureActive()

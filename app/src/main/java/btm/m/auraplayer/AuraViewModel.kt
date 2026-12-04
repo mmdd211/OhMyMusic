@@ -26,7 +26,9 @@ import btm.m.auraplayer.library.collectOfficialPlaylist
 import btm.m.auraplayer.library.libraryKey
 import btm.m.auraplayer.library.safeTrackRef
 import btm.m.auraplayer.playback.PlaybackService
+import btm.m.auraplayer.playback.PLAYBACK_SESSION_PARAM
 import btm.m.auraplayer.playback.SEARCH_PLAYBACK_PARAM
+import btm.m.auraplayer.playback.nextPlaybackSession
 import btm.m.auraplayer.playback.playbackTrackRef
 import btm.m.auraplayer.ui.tr
 import kotlinx.coroutines.*
@@ -813,10 +815,11 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             val base = android.net.Uri.parse(song.uri)
             base.buildUpon().clearQuery().apply {
                 for (name in base.queryParameterNames) {
-                    if (name != "quality" && name != "manual" && name != SEARCH_PLAYBACK_PARAM) {
+                    if (name !in setOf("quality", "manual", SEARCH_PLAYBACK_PARAM, PLAYBACK_SESSION_PARAM)) {
                         base.getQueryParameters(name).forEach { value -> appendQueryParameter(name, value) }
                     }
                 }
+                appendQueryParameter(PLAYBACK_SESSION_PARAM, nextPlaybackSession())
                 appendQueryParameter("quality", targetQuality.level)
                 appendQueryParameter("lxTitle", song.title.take(256))
                 appendQueryParameter("lxArtist", song.artist.take(256))

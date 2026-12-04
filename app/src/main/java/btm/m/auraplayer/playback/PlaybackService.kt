@@ -289,6 +289,13 @@ class PlaybackService : MediaSessionService() {
                 if (failure != null && uri != failure.original) return
                 val route = uri?.let { app.lxSources.activeRoutes.value[it] }
                 val origin = route?.origin
+                origin?.diagnosticAttempt?.let { attempt ->
+                    when (error.errorCode) {
+                        in 2000..2999 -> attempt.recordMediaFailure(error)
+                        in 3000..4999 -> attempt.record(RouteStage.DECODING_FAILED)
+                        else -> attempt.record(RouteStage.PLAYER_FAILED)
+                    }
+                }
                 val failedRoute = failure?.route ?: origin?.customRouteId
                 if (uri != null && origin?.customRouteId != null) {
                     app.lxSources.report(uri, route.copy(origin = null, issue = SourceRouteIssue(
@@ -330,6 +337,13 @@ class PlaybackService : MediaSessionService() {
                         player.prepare()
                         showPlaybackFailure(tr("playback_error_skipped", "播放失败，已切换到下一首"))
                     }
+                }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    val uri = player.currentMediaItem?.localConfiguration?.uri ?: return
+                    app.lxSources.activeRoutes.value[uri]?.origin?.diagnosticAttempt?.record(RouteStage.PLAYING)
                 }
             }
 
@@ -701,8 +715,12 @@ class PlaybackService : MediaSessionService() {
                 runCatching {
                     val item = JSONObject(raw)
                     val uri = item.optString("uri").takeIf(String::isNotBlank) ?: return@runCatching
+                    val restoredUri = Uri.parse(uri).let { parsed ->
+                        if (parsed.playbackTrackRef() == null) parsed
+                        else parsed.buildUpon().appendQueryParameter(PLAYBACK_SESSION_PARAM, nextPlaybackSession()).build()
+                    }
                     add(MediaItem.Builder().setMediaId(item.optString("id"))
-                        .setUri(uri)
+                        .setUri(restoredUri)
                         .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
                             .setTitle(item.optString("title"))
                             .setArtist(item.optString("artist"))
@@ -746,7 +764,7 @@ class PlaybackService : MediaSessionService() {
             val savedUri = if (rawUri?.scheme == "aura") {
                 rawUri.buildUpon().clearQuery().apply {
                     for (name in rawUri.queryParameterNames) {
-                        if (name !in setOf("manual", "sourceRevision", FAILED_AUDIO_ROUTE_PARAM)) {
+                        if (name !in setOf("manual", "sourceRevision", FAILED_AUDIO_ROUTE_PARAM, PLAYBACK_SESSION_PARAM)) {
                             rawUri.getQueryParameters(name).forEach { appendQueryParameter(name, it) }
                         }
                     }

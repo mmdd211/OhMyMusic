@@ -12,22 +12,33 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal class PlaybackCatalog(private val publicCatalog: PublicCatalog, private val library: PersonalLibrary) {
     val onlinePlatforms: Set<MusicPlatform> = publicCatalog.providers.mapTo(mutableSetOf()) { it.platform }
 
-    suspend fun findOtherPlatforms(original: Recording): List<CatalogMatch> = coroutineScope {
+    suspend fun findOtherPlatforms(original: Recording): CatalogLookup = coroutineScope {
         val online = async { findOnline(original) }
-        (findSaved(original) + online.await()).distinctBy { it.recording.ref }
+        val saved = findSaved(original)
+        val remote = online.await()
+        CatalogLookup(
+            (saved.matches + remote.matches).distinctBy { it.recording.ref },
+            saved.outcomes + remote.outcomes,
+        )
     }
 
-    suspend fun findOnline(original: Recording): List<CatalogMatch> =
-        withTimeoutOrNull(8_000) { publicCatalog.findOtherPlatforms(original) }.orEmpty()
+    suspend fun findOnline(original: Recording, budgetMs: Long = 8_000): CatalogLookup =
+        withTimeoutOrNull(budgetMs.coerceAtMost(8_000)) { publicCatalog.findOtherPlatforms(original) }
+            ?: CatalogLookup(outcomes = (onlinePlatforms - original.ref.platform).associateWith { CatalogSearchOutcome.TIMEOUT })
 
     suspend fun findSaved(
         original: Recording,
         platforms: Set<MusicPlatform> = MusicPlatform.entries.toSet(),
-    ): List<CatalogMatch> = try {
-        val candidates = platforms - original.ref.platform - MusicPlatform.LOCAL
-        withTimeoutOrNull(2_000) { library.tracksForPlatforms(candidates).matchSavedRecordings(original) }.orEmpty()
-    } catch (_: SQLiteException) {
-        emptyList()
+        budgetMs: Long = 2_000,
+    ): CatalogLookup {
+        val searched = platforms - original.ref.platform - MusicPlatform.LOCAL
+        return try {
+            withTimeoutOrNull(budgetMs.coerceAtMost(2_000)) {
+                CatalogLookup(library.tracksForPlatforms(searched).matchSavedRecordings(original))
+            } ?: CatalogLookup(outcomes = searched.associateWith { CatalogSearchOutcome.TIMEOUT })
+        } catch (_: SQLiteException) {
+            CatalogLookup(outcomes = searched.associateWith { CatalogSearchOutcome.FAILED })
+        }
     }
 }
 

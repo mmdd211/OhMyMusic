@@ -1,5 +1,10 @@
 package btm.m.auraplayer.ui.player
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -7,6 +12,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.catalog.CatalogMatch
 import btm.m.auraplayer.catalog.RecordingMatch
@@ -15,8 +23,14 @@ import btm.m.auraplayer.catalog.trackRef
 import btm.m.auraplayer.data.Song
 import btm.m.auraplayer.playback.ACCOUNT_AUDIO
 import btm.m.auraplayer.playback.ORIGINAL_AUDIO
+import btm.m.auraplayer.playback.RouteReason
 import btm.m.auraplayer.playback.SourceRouteIssue
 import btm.m.auraplayer.playback.SourceRouteIssueKind
+import btm.m.auraplayer.playback.playbackSessionId
+import btm.m.auraplayer.ui.GlassDialogButton
+import btm.m.auraplayer.ui.WindowDialog
+import btm.m.auraplayer.ui.copyToClipboard
+import top.yukonga.miuix.kmp.basic.Text
 import btm.m.auraplayer.sources.AccountPlayback
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
@@ -43,6 +57,9 @@ internal fun LxPlaybackPreference(
     val routes by manager.activeRoutes.collectAsState()
     val uri = model.playbackRouteUri.takeIf { model.current?.key == song.key }
     val route = uri?.let(routes::get)
+    val traces by manager.diagnostics.history.collectAsState()
+    val playbackSession = uri?.playbackSessionId()
+    var selectedTrace by remember { mutableStateOf<Long?>(null) }
     val actual = route?.origin
     val searchScope = rememberCoroutineScope()
     var matches by remember(ref) { mutableStateOf<List<CatalogMatch>?>(null) }
@@ -71,6 +88,9 @@ internal fun LxPlaybackPreference(
         backdrop,
         DropdownEntry(buildList {
             if (issue != null) add(DropdownItem(issue, enabled = false))
+            if (traces.isNotEmpty()) add(DropdownItem(tr("lx_attempt_history", "音源尝试记录"), onClick = {
+                selectedTrace = playbackSession?.takeIf(traces::containsKey) ?: traces.keys.last()
+            }))
             add(DropdownItem(tr("lx_automatic", "按播放策略"), onClick = { model.selectLxPlaybackSource(song, null) }))
             add(DropdownItem(original, onClick = { model.selectLxPlaybackSource(song, ORIGINAL_AUDIO) }))
             if (confirmed != null) add(DropdownItem(tr("lx_revoke_match", "撤销已确认的同曲关联"), onClick = {
@@ -89,7 +109,7 @@ internal fun LxPlaybackPreference(
                     if (recording != null && !finding) {
                         finding = true
                         searchScope.launch {
-                            try { matches = model.app.playbackCatalog.findOtherPlatforms(recording) }
+                            try { matches = model.app.playbackCatalog.findOtherPlatforms(recording).matches }
                             catch (cancelled: CancellationException) { throw cancelled }
                             catch (_: Exception) { matches = emptyList() }
                             finally { finding = false }
@@ -124,6 +144,31 @@ internal fun LxPlaybackPreference(
             }
         }), expressive = expressive,
     )
+    val session = selectedTrace
+    val trace = session?.let(traces::get)
+    if (session != null && trace != null) {
+        val title = tr("lx_attempt_history", "音源尝试记录")
+        val context = LocalContext.current
+        val summaryText = trace.summary(session)
+        WindowDialog(show = true, title = title, onDismissRequest = { selectedTrace = null }) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
+                Text(summaryText)
+            }
+            SheetDropdown(
+                MiuixIcons.Regular.AppRecording,
+                tr("lx_recent_playbacks", "最近的播放尝试"),
+                "#$session · ${trace.platform.label()}",
+                backdrop,
+                DropdownEntry(traces.entries.toList().asReversed().map { (id, entry) ->
+                    DropdownItem("#$id · ${entry.platform.label()}", selected = id == session, onClick = { selectedTrace = id })
+                }),
+                expressive = expressive,
+            )
+            GlassDialogButton(onClick = { copyToClipboard(context, title, summaryText) }, modifier = Modifier.fillMaxWidth()) {
+                Text(tr("lx_copy_diagnostics", "复制脱敏诊断"))
+            }
+        }
+    }
 }
 
 private fun SourceRouteIssue.display(): String {
@@ -138,8 +183,13 @@ private fun SourceRouteIssue.display(): String {
         SourceRouteIssueKind.BYTE_OFFSET -> tr("lx_issue_byte_offset", "从现有字节位置续读时无法切换音源")
         SourceRouteIssueKind.METADATA -> tr("lx_issue_metadata", "缺少音源取链所需的歌曲资料")
     }
-    val unmatched = unmatchedPlatforms.takeIf { it.isNotEmpty() }?.let { platforms ->
-        tr("lx_issue_match_missing", "未匹配到可自动换源的 %s 版本").format(platforms.joinToString("、") { it.label() })
+    val detail = when (this.reason) {
+        RouteReason.CLIENT_RESTRICTED -> tr("lx_issue_client_restricted", "音源服务商限制当前客户端访问")
+        RouteReason.HTTPS_REQUIRED -> tr("lx_issue_https_required", "此音源需要 HTTPS")
+        RouteReason.INVALID_URL, RouteReason.URL_CREDENTIALS, RouteReason.ADDRESS_BLOCKED,
+        RouteReason.INVALID_REDIRECT, RouteReason.REDIRECT_LIMIT, RouteReason.REDIRECT_BODY ->
+            tr("lx_issue_unsafe_url", "音源地址安全校验失败")
+        else -> null
     }
-    return listOfNotNull(sourceName, reason, detail, unmatched).joinToString(" · ")
+    return listOfNotNull(sourceName, reason, detail).joinToString(" · ")
 }

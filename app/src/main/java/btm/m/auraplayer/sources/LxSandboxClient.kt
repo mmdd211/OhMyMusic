@@ -12,6 +12,10 @@ import android.os.Message
 import android.os.Messenger
 import android.os.SharedMemory
 import android.system.OsConstants
+import btm.m.auraplayer.playback.RouteAttempt
+import btm.m.auraplayer.playback.RouteReason
+import btm.m.auraplayer.playback.RouteStage
+import java.io.InterruptedIOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -44,8 +48,9 @@ internal class LxSandboxClient(
         metadata: LxMetadata,
         permission: SourceNetworkPermission,
         request: JSONObject? = null,
+        attempt: RouteAttempt? = null,
     ): LxResult = withTimeout(17_000) {
-        concurrency.withPermit { runScript(script, metadata, permission, request) }
+        concurrency.withPermit { runScript(script, metadata, permission, request, attempt) }
     }
 
     private suspend fun runScript(
@@ -53,6 +58,7 @@ internal class LxSandboxClient(
         metadata: LxMetadata,
         permission: SourceNetworkPermission,
         request: JSONObject?,
+        attempt: RouteAttempt?,
     ): LxResult = coroutineScope {
         val ready = CompletableDeferred<Messenger>()
         val finished = CompletableDeferred<JSONObject>()
@@ -64,6 +70,7 @@ internal class LxSandboxClient(
             override fun onNullBinding(name: ComponentName) = disconnected()
 
             private fun disconnected() {
+                attempt?.record(RouteStage.JS_EXCEPTION, reason = RouteReason.SANDBOX_DISCONNECTED)
                 val error = IOException("Source sandbox disconnected")
                 ready.completeExceptionally(error)
                 finished.completeExceptionally(error)
@@ -85,10 +92,24 @@ internal class LxSandboxClient(
                                 val packet = JSONObject(payload)
                                 val options = packet.optJSONObject("options") ?: JSONObject()
                                 val received = network.request(packet.getString("url"), options, permission)
+                                val status = received.getInt("statusCode")
+                                attempt?.record(
+                                    if (status in 200..299) RouteStage.HTTP_RESPONSE else RouteStage.HTTP_FAILED,
+                                    status = status,
+                                    reason = RouteReason.UPSTREAM_AUTHORIZATION.takeIf { status == 401 || status == 403 },
+                                )
                                 peer.sendFrame(LxIpc.RESPONSE, id, JSONObject().put("response", received).toString())
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (error: Exception) {
+                                attempt?.record(
+                                    when {
+                                        error is SourcePolicyException -> if (error.redirect) RouteStage.REDIRECT_REJECTED else RouteStage.URL_REJECTED
+                                        error is InterruptedIOException -> RouteStage.TIMEOUT
+                                        else -> RouteStage.HTTP_FAILED
+                                    },
+                                    reason = (error as? SourcePolicyException)?.reason,
+                                )
                                 runCatching {
                                     peer.sendFrame(LxIpc.RESPONSE, id, JSONObject().put("error", sourceMessage(error)).toString())
                                 }
@@ -111,7 +132,12 @@ internal class LxSandboxClient(
             val peer = ready.await()
             sendScript(peer, response, script, metadata, request)
             val result = finished.await()
-            result.optString("error").takeIf(String::isNotBlank)?.let { throw IOException(it) }
+            result.optString("error").takeIf(String::isNotBlank)?.let { error ->
+                if (error.contains("Source did not return an HTTP or HTTPS playback URL")) {
+                    throw SourcePolicyException(RouteReason.INVALID_URL, "Source did not return an HTTP or HTTPS playback URL")
+                }
+                throw IOException(error)
+            }
             val capabilities = LxCapabilities.fromJson(result.getJSONObject("sources"))
             if (capabilities.qualities.isEmpty()) throw IOException("The script declared no supported playback platform")
             val url = result.optString("url").takeIf(String::isNotBlank)

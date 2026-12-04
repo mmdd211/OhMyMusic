@@ -1,5 +1,6 @@
 package btm.m.auraplayer.sources
 
+import btm.m.auraplayer.playback.RouteReason
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -23,7 +24,6 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.Proxy
-import java.net.UnknownHostException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -33,6 +33,12 @@ internal data class SourceNetworkPermission(
     val publicHttp: Boolean = false,
     val privateHttps: PrivateSourceOrigin? = null,
 )
+
+internal class SourcePolicyException(
+    val reason: RouteReason,
+    message: String,
+    val redirect: Boolean = false,
+) : IOException(message)
 
 internal class SourceNetwork(
     private val online: () -> Boolean,
@@ -86,20 +92,20 @@ internal class SourceNetwork(
     }
 
     fun checkedUrl(raw: String, permission: SourceNetworkPermission): HttpUrl {
-        if (!online()) throw IOException("Cloud functions are disabled")
+        if (!online()) throw SourcePolicyException(RouteReason.CLOUD_DISABLED, "Cloud functions are disabled")
         val url = raw.takeIf { it.length <= MAX_LINK_LENGTH }?.toHttpUrlOrNull()
-            ?: throw IOException("Expected an HTTP or HTTPS URL")
-        if (url.username.isNotEmpty() || url.password.isNotEmpty()) throw IOException("Credentials in URLs are unsupported")
-        if (!url.isHttps && !permission.publicHttp) throw IOException("This source requires HTTPS")
+            ?: throw SourcePolicyException(RouteReason.INVALID_URL, "Expected an HTTP or HTTPS URL")
+        if (url.username.isNotEmpty() || url.password.isNotEmpty()) throw SourcePolicyException(RouteReason.URL_CREDENTIALS, "Credentials in URLs are unsupported")
+        if (!url.isHttps && !permission.publicHttp) throw SourcePolicyException(RouteReason.HTTPS_REQUIRED, "This source requires HTTPS")
         val host = url.host.trimEnd('.')
-        if (host == "localhost" || host.endsWith(".localhost")) throw IOException("Localhost is blocked")
+        if (host == "localhost" || host.endsWith(".localhost")) throw SourcePolicyException(RouteReason.ADDRESS_BLOCKED, "Localhost is blocked")
         val allowed = permission.privateHttps
         if (allowed != null && host == allowed.host &&
             (!url.isHttps || url.port != allowed.port)
-        ) throw IOException("Address is outside the granted HTTPS origin")
+        ) throw SourcePolicyException(RouteReason.ADDRESS_BLOCKED, "Address is outside the granted HTTPS origin")
         if (isAddressLiteral(host)) {
             val address = InetAddress.getByName(host)
-            if (!allowedAddress(host, address, permission)) throw IOException("Connection address is blocked")
+            if (!allowedAddress(host, address, permission)) throw SourcePolicyException(RouteReason.ADDRESS_BLOCKED, "Connection address is blocked")
         }
         return url
     }
@@ -117,7 +123,7 @@ internal class SourceNetwork(
                 override fun lookup(hostname: String): List<InetAddress> {
                     val host = hostname.trimEnd('.')
                     val answers = systemDns.lookup(host).filter { allowedAddress(host, it, permission) }
-                    if (answers.isEmpty()) throw UnknownHostException("DNS did not resolve to a permitted address")
+                    if (answers.isEmpty()) throw SourcePolicyException(RouteReason.ADDRESS_BLOCKED, "DNS did not resolve to a permitted address")
                     return answers
                 }
             })
@@ -125,13 +131,18 @@ internal class SourceNetwork(
                 var request = chain.request()
                 var redirects = 0
                 while (true) {
-                    checkedUrl(request.url.toString(), permission)
+                    try {
+                        checkedUrl(request.url.toString(), permission)
+                    } catch (blocked: SourcePolicyException) {
+                        if (redirects == 0) throw blocked
+                        throw SourcePolicyException(blocked.reason, blocked.message.orEmpty(), redirect = true)
+                    }
                     val response = chain.proceed(request)
                     val location = response.header("Location")
                     if (response.code !in redirectCodes || location == null) return@addInterceptor response
                     response.close()
-                    if (++redirects > 4) throw IOException("Too many HTTP redirects")
-                    val destination = request.url.resolve(location) ?: throw IOException("Invalid HTTP redirect")
+                    if (++redirects > 4) throw SourcePolicyException(RouteReason.REDIRECT_LIMIT, "Too many HTTP redirects", redirect = true)
+                    val destination = request.url.resolve(location) ?: throw SourcePolicyException(RouteReason.INVALID_REDIRECT, "Invalid HTTP redirect", redirect = true)
                     val sameOrigin = destination.scheme == request.url.scheme &&
                         destination.host == request.url.host && destination.port == request.url.port
                     val next = request.newBuilder().url(destination)
@@ -139,7 +150,7 @@ internal class SourceNetwork(
                         if (request.method != "HEAD") next.get()
                         next.removeHeader("Content-Type")
                     } else if (!sameOrigin && request.body != null) {
-                        throw IOException("A request body cannot be redirected to another origin")
+                        throw SourcePolicyException(RouteReason.REDIRECT_BODY, "A request body cannot be redirected to another origin", redirect = true)
                     }
                     if (!sameOrigin) {
                         secretHeaders.forEach { next.removeHeader(it) }
@@ -153,9 +164,9 @@ internal class SourceNetwork(
             .addNetworkInterceptor { chain ->
                 val request = chain.request()
                 val address = chain.connection()?.route()?.socketAddress?.address
-                    ?: throw IOException("Connection address is unavailable")
+                    ?: throw SourcePolicyException(RouteReason.ADDRESS_BLOCKED, "Connection address is unavailable")
                 if (!allowedAddress(request.url.host.trimEnd('.'), address, permission)) {
-                    throw IOException("Connection address is blocked")
+                    throw SourcePolicyException(RouteReason.ADDRESS_BLOCKED, "Connection address is blocked")
                 }
                 chain.proceed(request)
             }

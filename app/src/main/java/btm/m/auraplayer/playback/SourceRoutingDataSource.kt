@@ -7,9 +7,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import btm.m.auraplayer.BuildConfig
+import btm.m.auraplayer.catalog.CatalogLookup
 import btm.m.auraplayer.catalog.CatalogMatch
+import btm.m.auraplayer.catalog.CatalogSearchOutcome
 import btm.m.auraplayer.catalog.MusicPlatform
 import btm.m.auraplayer.catalog.PlaybackCatalog
 import btm.m.auraplayer.catalog.Recording
@@ -23,22 +26,29 @@ import btm.m.auraplayer.sources.LxQuality
 import btm.m.auraplayer.sources.LxTrack
 import btm.m.auraplayer.sources.PlaybackSourceOrder
 import btm.m.auraplayer.sources.SelectedLxStream
+import btm.m.auraplayer.sources.SourcePolicyException
 import btm.m.auraplayer.sources.alternateChoice
-import btm.m.auraplayer.sources.sourceMessage
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
+import java.io.InterruptedIOException
 
 internal const val ORIGINAL_AUDIO = "original"
 internal const val ACCOUNT_AUDIO = "account"
 internal const val FAILED_AUDIO_ROUTE_PARAM = "ohmyFailedRoute"
 internal const val SEARCH_PLAYBACK_PARAM = "ohmySearchPlayback"
+internal const val PLAYBACK_SESSION_PARAM = "ohmyPlaybackSession"
 private const val NATIVE_AUDIO_ROUTE = "native"
 private const val MAX_CUSTOM_ATTEMPTS = 8
 private const val MAX_PLAYBACK_ROUTE_ATTEMPTS = 16
 private const val CUSTOM_TIMEOUT_MS = 50_000L
 private const val CUSTOM_ATTEMPT_TIMEOUT_MS = 8_000L
 private val sourceRevision = java.util.concurrent.atomic.AtomicLong()
+private val playbackSessionSequence = java.util.concurrent.atomic.AtomicLong()
+
+internal fun nextPlaybackSession(): String = playbackSessionSequence.incrementAndGet().toString()
+
+internal fun Uri.playbackSessionId(): Long? = getQueryParameter(PLAYBACK_SESSION_PARAM)?.toLongOrNull()
 
 internal fun lxRouteId(ref: TrackRef, sourceId: String): String = "lx:$sourceId:${ref.platform.lxId}:${ref.id}"
 
@@ -70,10 +80,11 @@ internal fun nextPlaybackRouteExclusions(
 internal fun Uri.revisedPlaybackSource(failedRoutes: Set<String> = emptySet()): Uri = buildUpon().clearQuery().apply {
     for (name in queryParameterNames) {
         if (name == "sourceRevision" || name == FAILED_AUDIO_ROUTE_PARAM) continue
-        if (name == SEARCH_PLAYBACK_PARAM && failedRoutes.isEmpty()) continue
+        if (failedRoutes.isEmpty() && (name == SEARCH_PLAYBACK_PARAM || name == PLAYBACK_SESSION_PARAM)) continue
         getQueryParameters(name).forEach { appendQueryParameter(name, it) }
     }
     appendQueryParameter("sourceRevision", sourceRevision.incrementAndGet().toString())
+    if (failedRoutes.isEmpty()) appendQueryParameter(PLAYBACK_SESSION_PARAM, nextPlaybackSession())
     failedRoutes.forEach { appendQueryParameter(FAILED_AUDIO_ROUTE_PARAM, it) }
 }.build()
 
@@ -109,6 +120,7 @@ internal data class PlaybackOrigin(
     val info: StreamInfo? = null,
     val accountBacked: Boolean = false,
     val customRouteId: String? = null,
+    val diagnosticAttempt: RouteAttempt? = null,
 )
 
 internal enum class SourceRouteIssueKind {
@@ -118,8 +130,7 @@ internal enum class SourceRouteIssueKind {
 internal data class SourceRouteIssue(
     val kind: SourceRouteIssueKind,
     val sourceName: String? = null,
-    val detail: String? = null,
-    val unmatchedPlatforms: Set<MusicPlatform> = emptySet(),
+    val reason: RouteReason? = null,
 )
 
 internal data class PlaybackRoute(
@@ -158,6 +169,7 @@ internal class SourceRoutingDataSource(
     private var nativeAlternative: Pair<Uri, TrackRef>? = null
     private var track: Uri? = null
     private var activeRoute: String? = null
+    private var diagnosticSession: Long? = null
     private var lxIssue: SourceRouteIssue? = null
     private var customAttempts = 0
     private var customDeadline = 0L
@@ -178,12 +190,17 @@ internal class SourceRoutingDataSource(
             nativePinned = false
             nativeAlternative = null
             activeRoute = null
+            diagnosticSession = uri.playbackSessionId()
             lxIssue = null
             customAttempts = 0
             customDeadline = 0L
         }
         val ref = uri.playbackTrackRef() ?: return openNative(dataSpec, null)
-        if (!sources.onlineEnabled) throw IOException("CLOUD_DISABLED")
+        diagnosticSession?.let { sources.diagnostics.begin(it, ref.platform) }
+        if (!sources.onlineEnabled) {
+            attempt(ref)?.record(RouteStage.SOURCE_UNAVAILABLE, reason = RouteReason.CLOUD_DISABLED)
+            throw IOException("CLOUD_DISABLED")
+        }
         pinnedStream?.let { (played, stream) -> return continueRoute { openCustom(dataSpec, played, stream) } }
         nativeAlternative?.let { (target, played) -> return continueRoute { openNative(dataSpec.withUri(target), ref, played) } }
         if (nativePinned) return continueRoute { openNative(dataSpec, ref) }
@@ -231,8 +248,8 @@ internal class SourceRoutingDataSource(
                 else -> null
             }
         }
-        val savedAlternates by lazy {
-            if (recording == null) emptyList() else runBlocking {
+        val savedLookup by lazy {
+            if (recording == null) CatalogLookup() else runBlocking {
                 if (manualAlternate != null) catalog.findSaved(recording.recording)
                 else {
                     val platforms = scriptPlatforms.filterKeys { it.independentPlayback }.values.flatten().toSet()
@@ -240,14 +257,30 @@ internal class SourceRoutingDataSource(
                 }
             }
         }
-        val onlineAlternates by lazy {
-            if (recording == null) emptyList() else runBlocking { catalog.findOnline(recording.recording) }
+        val onlineLookup by lazy {
+            if (recording == null) CatalogLookup() else runBlocking { catalog.findOnline(recording.recording) }
         }
+        val savedAlternates by lazy { savedLookup.matches }
+        val onlineAlternates by lazy { onlineLookup.matches }
         val confirmed by lazy { sources.confirmedAlternate(ref) }
         val automaticSaved by lazy { savedAlternates.automaticAlternates(confirmed) }
         val automaticOnline by lazy { onlineAlternates.automaticAlternates(confirmed) }
-        var unmatchedPlatforms = emptySet<MusicPlatform>()
         fun tryScripts(): Long? {
+            if (!automatic && explicitScript == null) return null
+            if (explicitScript != null && selectedSource == null) {
+                attempt(ref, explicitScript)?.record(RouteStage.SOURCE_UNAVAILABLE)
+            }
+            for (source in configuredSources) {
+                val originalAttempt = attempt(ref, source.id)
+                val stage = when {
+                    options.strictQuality -> RouteStage.STRICT_QUALITY
+                    recording == null -> RouteStage.TRACK_DATA_MISSING
+                    ref.platform !in source.capabilities.qualities -> RouteStage.PLATFORM_UNSUPPORTED
+                    ref.platform !in scriptPlatforms[source].orEmpty() -> RouteStage.QUALITY_UNAVAILABLE
+                    else -> null
+                }
+                if (stage != null) originalAttempt?.record(stage)
+            }
             if (recording == null) return null
             for ((source, platforms) in scriptPlatforms) {
                 if (!sources.onlineEnabled || customAttempts >= MAX_CUSTOM_ATTEMPTS ||
@@ -279,9 +312,22 @@ internal class SourceRoutingDataSource(
                 } else emptyList()
                 openAlternates(dataSpec, ref, desired, remainingOnline, AlternateRoute.CUSTOM, source.id)
                     ?.let { return it }
-                if (source == scriptPlatforms.keys.first()) {
-                    unmatchedPlatforms = otherPlatforms - savedPlatforms -
-                        remainingOnline.map { it.recording.ref.platform }.toSet() - listOfNotNull(preferredOnline?.recording?.ref?.platform).toSet()
+                val selectedPlatforms = (saved + remainingOnline + listOfNotNull(preferredOnline))
+                    .mapTo(mutableSetOf()) { it.recording.ref.platform }
+                for (platform in otherPlatforms - selectedPlatforms) {
+                    val outcome = when {
+                        platform in onlinePlatforms -> onlineLookup.outcomes[platform]
+                        source.independentPlayback -> savedLookup.outcomes[platform]
+                        else -> null
+                    }
+                    val stage = when (outcome) {
+                        CatalogSearchOutcome.MATCHED, CatalogSearchOutcome.FILTERED -> RouteStage.CATALOG_FILTERED
+                        CatalogSearchOutcome.FAILED -> RouteStage.CATALOG_FAILED
+                        CatalogSearchOutcome.TIMEOUT -> RouteStage.TIMEOUT
+                        else -> if (savedAlternates.any { it.recording.ref.platform == platform })
+                            RouteStage.CATALOG_FILTERED else RouteStage.CATALOG_EMPTY
+                    }
+                    diagnosticSession?.let { sources.diagnostics.attempt(it, platform, source.id)?.record(stage) }
                 }
             }
             return null
@@ -308,9 +354,11 @@ internal class SourceRoutingDataSource(
         fun tryOriginal(): Long? =
             try {
                 attempted.add(NATIVE_AUDIO_ROUTE)
+                attempt(ref)?.record(RouteStage.STARTED)
                 val allowPreview = recording == null || (!automatic && scriptPlatforms.keys.none(LxSource::independentPlayback))
                 openCompleteNative(dataSpec, ref, ref, allowPreview).also { originalPreview = it == null }
             } catch (failure: IOException) {
+                attempt(ref)?.recordMediaFailure(failure)
                 originalError = failure
                 null
             }
@@ -318,11 +366,6 @@ internal class SourceRoutingDataSource(
             tryOriginal()?.let { return it }
         }
         tryScripts()?.let { return it }
-        if (unmatchedPlatforms.isNotEmpty()) {
-            lxIssue = lxIssue?.copy(unmatchedPlatforms = unmatchedPlatforms)
-                ?: SourceRouteIssue(SourceRouteIssueKind.METADATA, scriptPlatforms.keys.first().metadata.name,
-                    unmatchedPlatforms = unmatchedPlatforms)
-        }
         if (allowNative && originalError == null && !originalPreview) tryOriginal()?.let { return it }
         if (automatic) {
             openAlternates(dataSpec, ref, desired, automaticOnline, AlternateRoute.NATIVE)?.let { return it }
@@ -361,13 +404,14 @@ internal class SourceRoutingDataSource(
             } else {
                 if (target == null || route == AlternateRoute.ACCOUNT && !login) continue
                 if (target.playbackTrackRef() != ref || !attempted.add(candidate.choice)) continue
+                attempt(ref)?.record(RouteStage.CATALOG_MATCHED)
                 try {
                     openCompleteNative(spec.withUri(target), original, ref, allowPreview = manual)?.let {
                         nativeAlternative = target to ref
                         return it
                     }
-                } catch (_: IOException) {
-                    // A different candidate can still provide a complete stream.
+                } catch (failure: IOException) {
+                    attempt(ref)?.recordMediaFailure(failure)
                 }
             }
         }
@@ -405,41 +449,68 @@ internal class SourceRoutingDataSource(
             if (customAttempts >= MAX_CUSTOM_ATTEMPTS || attempted.size >= MAX_PLAYBACK_ROUTE_ATTEMPTS) break
             if (SystemClock.elapsedRealtime() >= customDeadline) {
                 if (lxIssue == null) lxIssue = SourceRouteIssue(SourceRouteIssueKind.TIMEOUT, source.metadata.name)
+                attempt(ref, source.id)?.record(RouteStage.TIMEOUT)
                 break
             }
             if (!attempted.add(lxRouteId(ref, source.id))) continue
+            val diagnostic = attempt(ref, source.id)
+            if (ref != spec.uri.playbackTrackRef()) diagnostic?.record(RouteStage.CATALOG_MATCHED)
+            diagnostic?.record(RouteStage.STARTED)
             customAttempts++
             val grantedQuality = source.playbackQuality(quality) { originalQuality }
             if (grantedQuality == null) {
+                diagnostic?.record(RouteStage.AUTHORIZATION_DENIED, reason = RouteReason.OFFICIAL_PLAYBACK)
                 if (lxIssue == null) lxIssue = SourceRouteIssue(SourceRouteIssueKind.AUTHORIZATION, source.metadata.name)
                 continue
             }
-            if (recording.selectQuality(source.capabilities, grantedQuality, strict = false) == null) {
+            val requestedQuality = recording.selectQuality(source.capabilities, grantedQuality, strict = false)
+            if (requestedQuality == null) {
+                diagnostic?.record(RouteStage.QUALITY_UNAVAILABLE)
                 lxIssue = SourceRouteIssue(SourceRouteIssueKind.QUALITY_UNAVAILABLE, source.metadata.name)
                 continue
             }
+            diagnostic?.record(RouteStage.REQUEST_QUALITY, requestedQuality,
+                reason = if (source.independentPlayback) RouteReason.INDEPENDENT_SOURCE else RouteReason.OFFICIAL_PLAYBACK)
             val stream = try {
                 val remaining = minOf(CUSTOM_ATTEMPT_TIMEOUT_MS, customDeadline - SystemClock.elapsedRealtime())
-                withTimeoutOrNull(remaining) { sources.resolve(recording, grantedQuality, source) }
+                withTimeoutOrNull(remaining) { sources.resolve(recording, grantedQuality, source, diagnostic) }
             } catch (failure: IOException) {
-                lxIssue = SourceRouteIssue(SourceRouteIssueKind.SCRIPT, source.metadata.name, sourceMessage(failure))
+                val causes = generateSequence<Throwable>(failure) { it.cause }.take(8).toList()
+                val blocked = causes.filterIsInstance<SourcePolicyException>().firstOrNull()
+                val restricted = causes.any { it.message.orEmpty().contains("仅支持当前已授权的客户端") }
+                val reason = blocked?.reason ?: RouteReason.CLIENT_RESTRICTED.takeIf { restricted }
+                val stage = when {
+                    restricted -> RouteStage.AUTHORIZATION_DENIED
+                    blocked?.redirect == true -> RouteStage.REDIRECT_REJECTED
+                    blocked != null -> RouteStage.URL_REJECTED
+                    causes.any { it is kotlinx.coroutines.TimeoutCancellationException } -> RouteStage.TIMEOUT
+                    else -> RouteStage.JS_EXCEPTION
+                }
+                diagnostic?.record(stage, requestedQuality, reason = reason)
+                lxIssue = SourceRouteIssue(SourceRouteIssueKind.SCRIPT, source.metadata.name, reason)
                 continue
             }
             if (stream == null) {
+                diagnostic?.record(RouteStage.TIMEOUT, requestedQuality)
                 lxIssue = SourceRouteIssue(SourceRouteIssueKind.TIMEOUT, source.metadata.name)
                 continue
             }
+            diagnostic?.record(RouteStage.URL_RESOLVED, stream.quality)
             try {
                 val length = openCustom(spec, ref, stream)
                 pinnedStream = ref to stream
                 lxIssue = null
                 return length
             } catch (failure: IOException) {
-                lxIssue = SourceRouteIssue(SourceRouteIssueKind.STREAM, source.metadata.name, sourceMessage(failure))
+                diagnostic?.recordMediaFailure(failure)
+                lxIssue = SourceRouteIssue(SourceRouteIssueKind.STREAM, source.metadata.name)
             }
         }
         return null
     }
+
+    private fun attempt(ref: TrackRef, source: String? = null): RouteAttempt? =
+        diagnosticSession?.let { sources.diagnostics.attempt(it, ref.platform, source, ref.id) }
 
     private fun effectiveQuality(uri: Uri, platform: MusicPlatform): StreamQuality {
         val preferences = PlaybackPreferences(context)
@@ -459,6 +530,7 @@ internal class SourceRoutingDataSource(
         val length = openWith(nativeFactory.createDataSource(), spec)
         val info = nativeStreamInfo(played)
         if (!allowPreview && info?.isTrial == true) {
+            attempt(played)?.record(RouteStage.AUTHORIZATION_DENIED, reason = RouteReason.OFFICIAL_PLAYBACK)
             close()
             return null
         }
@@ -478,8 +550,11 @@ internal class SourceRoutingDataSource(
             val routeId = if (playbackRef == ref) NATIVE_AUDIO_ROUTE else "alternate:${playbackRef.platform.lxId}:${playbackRef.id}"
             activeRoute = routeId
             attempted.add(routeId)
+            val diagnostic = attempt(playbackRef)
+            diagnostic?.record(RouteStage.MEDIA_OPENED)
             val origin = PlaybackOrigin(playbackRef.platform, null, info,
-                accountBacked = hasAccount(playbackRef.platform) && sources.nativeUsesAccount(spec.uri))
+                accountBacked = hasAccount(playbackRef.platform) && sources.nativeUsesAccount(spec.uri),
+                diagnosticAttempt = diagnostic)
             track?.let { sources.report(it, PlaybackRoute(origin, lxIssue, attempted.toSet())) }
         }
     }
@@ -493,8 +568,10 @@ internal class SourceRoutingDataSource(
         val length = openWith(media, spec.buildUpon().setUri(Uri.parse(stream.url)).setKey(null).build())
         val routeId = lxRouteId(ref, stream.source.id)
         activeRoute = routeId
+        val diagnostic = attempt(ref, stream.source.id)
+        diagnostic?.record(RouteStage.MEDIA_OPENED, stream.quality)
         sources.report(spec.uri, PlaybackRoute(PlaybackOrigin(
-            ref.platform, stream.source.metadata.name, customRouteId = routeId,
+            ref.platform, stream.source.metadata.name, customRouteId = routeId, diagnosticAttempt = diagnostic,
         ), attemptedRoutes = attempted.toSet()))
         return length
     }
@@ -530,6 +607,19 @@ internal class SourceRoutingDataSource(
         delegated = null
         source.close()
     }
+}
+
+internal fun RouteAttempt.recordMediaFailure(failure: Throwable) {
+    val causes = generateSequence(failure) { it.cause }.take(8).toList()
+    val blocked = causes.filterIsInstance<SourcePolicyException>().firstOrNull()
+    val status = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+    val stage = when {
+        blocked?.redirect == true -> RouteStage.REDIRECT_REJECTED
+        blocked != null -> RouteStage.URL_REJECTED
+        causes.any { it is InterruptedIOException } -> RouteStage.TIMEOUT
+        else -> RouteStage.MEDIA_CONNECTION_FAILED
+    }
+    record(stage, status = status, reason = blocked?.reason)
 }
 
 private fun Uri.toLxTrack(ref: TrackRef): LxTrack? {
