@@ -80,6 +80,16 @@ internal class PublicCatalog(
                 qq.search(query, offset, pageSize)
         },
     )
+    suspend fun trackDetails(ref: TrackRef): Song? {
+        if (!online()) return null
+        val song = when (ref.platform) {
+            MusicPlatform.NETEASE -> ref.id.toLongOrNull()?.takeIf { it > 0 }?.let { netease.songDetail(it) }
+            MusicPlatform.QQ -> qq.publicSongDetail(ref.id)
+            else -> null
+        }
+        return song?.takeIf { online() }
+    }
+
     private val lock = Mutex()
     private val matches = LinkedHashMap<Recording, Pair<Long, CatalogLookup>>()
 

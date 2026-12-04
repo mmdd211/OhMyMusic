@@ -359,6 +359,12 @@ class QqMusicApi(
         CloudPage(albums, offset + albums.size, hasMore, total.takeIf { it > 0 })
     }
 
+    internal suspend fun publicSongDetail(mid: String): Song? = withContext(Dispatchers.IO) {
+        if (usingCustomEndpoint || !mid.matches(Regex("[A-Za-z0-9]{1,64}"))) return@withContext null
+        val raw = official.primaryTrack(mid) ?: return@withContext null
+        parseSongs(JSONArray().put(raw)).singleOrNull { it.uri == "aura://qqmusic/$mid" }
+    }
+
     internal fun confirmsPublicPlayback(songmid: String): Boolean =
         !usingCustomEndpoint && official.confirmsPublicPlayback(songmid)
 
@@ -488,7 +494,12 @@ class QqMusicApi(
         val trackId = o.optLong("songid", o.optLong("id")).takeIf { it > 0 }
         val id = trackId ?: (mid.hashCode().toLong() and 0x7fffffffL)
         val singers = o.optJSONArray("singer") ?: JSONArray()
-        val artist = (0 until singers.length()).mapNotNull { singers.optJSONObject(it)?.optString("name")?.takeIf(String::isNotBlank) }.joinToString(" / ")
+        val artists = (0 until singers.length()).mapNotNull { index ->
+            val singer = singers.optJSONObject(index) ?: return@mapNotNull null
+            val name = singer.optString("name").takeIf(String::isNotBlank) ?: return@mapNotNull null
+            SongArtist(singer.optLong("id"), name)
+        }
+        val artist = artists.joinToString(" / ") { it.name }
         val albumMid = o.optString("albummid", o.optJSONObject("album")?.optString("mid").orEmpty())
         val album = o.optString("albumname", o.optJSONObject("album")?.optString("name").orEmpty())
         val seconds = o.optLong("interval", 0L)
@@ -497,14 +508,15 @@ class QqMusicApi(
         val vip = pay?.optInt("pay_play", pay.optInt("payplay", 0)) == 1 || o.optInt("isvip", 0) == 1
         Song(id, o.optString("songname", o.optString("name", o.optString("title"))), artist, album, 0, 0, seconds * 1000L,
             "aura://qqmusic/$mid", albumMid.takeIf { it.isNotBlank() }?.let { "https://y.qq.com/music/photo_new/T002R500x500M000$it.jpg" }.orEmpty(),
-            cloud = true, provider = PROVIDER_QQ, vip = vip,
+            cloud = true, provider = PROVIDER_QQ, vip = vip, artists = artists,
             qqPublicPlayback = !vip && pay?.optInt("pay_play", pay.optInt("payplay", -1)) == 0,
             qqTrackId = trackId, qqMediaMid = o.optJSONObject("file")?.optString("media_mid").orEmpty(),
             qqAlbumMid = albumMid, qqArtistMid = singers.optJSONObject(0)?.let {
                 it.optString("mid").ifBlank { it.optString("singer_mid") }
                     .ifBlank { it.optLong("id").takeIf { id -> id > 0L }?.toString().orEmpty() }
             }.orEmpty(), isrc = validIsrc(o.optString("isrc", o.optString("ISRC"))),
-            recordingVersion = o.optString("versionName").take(100))
+            recordingVersion = o.optString("versionName").take(100),
+            lxQualitySizes = qqLxQualitySizes(o.optJSONObject("file")))
     }
 
     private fun String.https() = if (startsWith("http://")) "https://" + removePrefix("http://") else this

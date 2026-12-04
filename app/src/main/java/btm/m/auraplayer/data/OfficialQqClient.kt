@@ -53,7 +53,7 @@ internal class OfficialQqClient(
         return emptyList()
     }
 
-    private fun primaryTrack(songmid: String): JSONObject? =
+    internal fun primaryTrack(songmid: String): JSONObject? =
         musicu(mapOf("songinfo" to JSONObject().apply {
             put("module", "music.pf_song_detail_svr")
             put("method", "get_song_detail_yqq")

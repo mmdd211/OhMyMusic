@@ -19,6 +19,8 @@ import btm.m.auraplayer.catalog.Recording
 import btm.m.auraplayer.catalog.TrackRef
 import btm.m.auraplayer.catalog.automaticAlternates
 import btm.m.auraplayer.data.NetworkTrafficPolicy
+import btm.m.auraplayer.data.decodeLxQualitySizes
+import btm.m.auraplayer.library.publicArtwork
 import btm.m.auraplayer.sources.LxSource
 import btm.m.auraplayer.sources.LxSources
 import btm.m.auraplayer.sources.AccountPlayback
@@ -61,7 +63,7 @@ internal fun CatalogMatch.lxTrack(): LxTrack {
         kugouHash = kugou?.ref?.id.orEmpty(), qualities = hashes.keys,
         kugouSongId = kugou?.nativeSongId?.toLongOrNull(), kugouQualityHashes = hashes,
         miguSongMid = savedTrack?.takeIf { it.ref.platform == MusicPlatform.MIGU }?.nativeSongId.orEmpty(),
-    )
+    ).withDetails(song)
 }
 
 internal class RoutedStreamReadException(
@@ -445,6 +447,8 @@ internal class SourceRoutingDataSource(
             }
         }
         val ref = recording.recording.ref
+        var hydrated = recording
+        var checkedDetails = false
         for (source in candidates) {
             if (customAttempts >= MAX_CUSTOM_ATTEMPTS || attempted.size >= MAX_PLAYBACK_ROUTE_ATTEMPTS) break
             if (SystemClock.elapsedRealtime() >= customDeadline) {
@@ -463,7 +467,17 @@ internal class SourceRoutingDataSource(
                 if (lxIssue == null) lxIssue = SourceRouteIssue(SourceRouteIssueKind.AUTHORIZATION, source.metadata.name)
                 continue
             }
-            val requestedQuality = recording.selectQuality(source.capabilities, grantedQuality, strict = false)
+            if (!checkedDetails && hydrated.needsMobileDetails) {
+                checkedDetails = true
+                val remaining = customDeadline - SystemClock.elapsedRealtime()
+                hydrated = hydrated.withDetails(catalog.trackDetails(ref, remaining))
+            }
+            if (!hydrated.hasRequiredMetadata) {
+                diagnostic?.record(RouteStage.TRACK_DATA_MISSING)
+                lxIssue = SourceRouteIssue(SourceRouteIssueKind.METADATA, source.metadata.name)
+                continue
+            }
+            val requestedQuality = hydrated.selectQuality(source.capabilities, grantedQuality, strict = false)
             if (requestedQuality == null) {
                 diagnostic?.record(RouteStage.QUALITY_UNAVAILABLE)
                 lxIssue = SourceRouteIssue(SourceRouteIssueKind.QUALITY_UNAVAILABLE, source.metadata.name)
@@ -473,7 +487,7 @@ internal class SourceRoutingDataSource(
                 reason = if (source.independentPlayback) RouteReason.INDEPENDENT_SOURCE else RouteReason.OFFICIAL_PLAYBACK)
             val stream = try {
                 val remaining = minOf(CUSTOM_ATTEMPT_TIMEOUT_MS, customDeadline - SystemClock.elapsedRealtime())
-                withTimeoutOrNull(remaining) { sources.resolve(recording, grantedQuality, source, diagnostic) }
+                withTimeoutOrNull(remaining) { sources.resolve(hydrated, grantedQuality, source, diagnostic) }
             } catch (failure: IOException) {
                 val causes = generateSequence<Throwable>(failure) { it.cause }.take(8).toList()
                 val blocked = causes.filterIsInstance<SourcePolicyException>().firstOrNull()
@@ -628,9 +642,11 @@ private fun Uri.toLxTrack(ref: TrackRef): LxTrack? {
         Recording(ref, name, getQueryParameter("lxArtist").orEmpty(), getQueryParameter("lxAlbum").orEmpty(),
             getQueryParameter("lxDuration")?.toLongOrNull() ?: 0L,
             getQueryParameter("ohmyIsrc").orEmpty(), getQueryParameter("ohmyVersion").orEmpty()),
+        picture = publicArtwork(getQueryParameter("lxPicture").orEmpty()),
         albumId = getQueryParameter("lxAlbumId").orEmpty(),
         qqSongId = getQueryParameter("lxQqSongId")?.toLongOrNull(),
         qqMediaMid = getQueryParameter("lxMediaMid").orEmpty(),
         qqAlbumMid = getQueryParameter("lxAlbumMid").orEmpty(),
+        mobileQualitySizes = decodeLxQualitySizes(getQueryParameter("lxFileSizes")),
     )
 }

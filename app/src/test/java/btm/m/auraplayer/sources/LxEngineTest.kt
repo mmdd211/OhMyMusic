@@ -26,7 +26,7 @@ class LxEngineTest {
                 if (lx.env !== 'mobile' || lx.version !== '2.0.0') throw new Error('bad environment');
                 on(EVENT_NAMES.request, ({source, action, info}) => new Promise((resolve, reject) => {
                     if (source !== 'wy' || action !== 'musicUrl' || info.type !== '128k' ||
-                        info.musicInfo.meta.songId !== 123) throw new Error('bad music info');
+                        info.musicInfo.songmid !== 123) throw new Error('bad music info');
                     request('https://example.com/catalog', {method: 'POST', body: {id: 123}},
                         (error, response, body) => {
                             if (error || response.statusCode !== 200) reject(error || new Error('bad response'));
@@ -38,7 +38,7 @@ class LxEngineTest {
             val capabilities = LxCapabilities.fromJson(JSONObject(runtime.initialize(bootstrap(), script, metadata)).getJSONObject("sources"))
             assertEquals(setOf(LxQuality.STANDARD), capabilities.qualities[MusicPlatform.NETEASE])
             assertEquals("https://example.com/sine.wav", runtime.resolve(
-                """{"source":"wy","action":"musicUrl","info":{"type":"128k","musicInfo":{"meta":{"songId":123}}}}""",
+                """{"source":"wy","action":"musicUrl","info":{"type":"128k","musicInfo":{"songmid":123}}}""",
             ))
             assertEquals("POST", called.single().getJSONObject("options").getString("method"))
         }

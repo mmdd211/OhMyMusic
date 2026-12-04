@@ -623,7 +623,14 @@ class NeteaseApi(
         val response = request("cloudsearch", mapOf("keywords" to query, "type" to "1", "limit" to "50", "offset" to "$offset"))
         return parseSongs(response.optJSONObject("result")?.optJSONArray("songs") ?: JSONArray())
     }
-    suspend fun songDetail(id: Long): Song? = parseSongs(request("song/detail", mapOf("ids" to "$id")).optJSONArray("songs") ?: JSONArray()).firstOrNull()
+    suspend fun songDetail(id: Long): Song? {
+        val response = request("song/detail", mapOf("ids" to "$id"))
+        val permissions = response.optJSONArray("privileges")
+        val privilege = (0 until (permissions?.length() ?: 0)).firstNotNullOfOrNull { index ->
+            permissions?.optJSONObject(index)?.takeIf { it.optLong("id") == id }
+        }
+        return parseSongs(response.optJSONArray("songs") ?: JSONArray(), privilege).firstOrNull { it.id == id }
+    }
     suspend fun dailySongs(refresh: Boolean = false): List<Song> {
         val response = request("recommend/songs", if (refresh) mapOf("afresh" to "true") else emptyMap())
         val rows = response.optJSONObject("data")?.optJSONArray("dailySongs") ?: response.optJSONArray("recommend") ?: JSONArray()
@@ -1249,7 +1256,9 @@ class NeteaseApi(
         return NativeStream(resolved, streamInfo, confirmed)
     }
     private fun parseAccount(profile: JSONObject) = CloudAccount(profile.getLong("userId"), profile.optString("nickname"), profile.optString("avatarUrl"))
-    internal fun parseSongs(array: JSONArray): List<Song> = List(array.length()) { i ->
+    internal fun parseSongs(array: JSONArray): List<Song> = parseSongs(array, null)
+
+    private fun parseSongs(array: JSONArray, privilege: JSONObject?): List<Song> = List(array.length()) { i ->
         val o = array.getJSONObject(i)
         val artistData = o.optJSONArray("ar") ?: o.optJSONArray("artists") ?: JSONArray()
         val artists = List(artistData.length()) { index -> artistData.getJSONObject(index).let {
@@ -1262,6 +1271,7 @@ class NeteaseApi(
             album.optString("name"), album.optLong("id"), artists.firstOrNull()?.id ?: 0,
             o.optLong("dt", o.optLong("duration")), "aura://netease/$id", album.optString("picUrl"), cloud = true, artists = artists, vip = vip,
             isrc = validIsrc(o.optString("isrc", o.optString("ISRC"))),
-            recordingVersion = o.optString("versionName").take(100))
+            recordingVersion = o.optString("versionName").take(100),
+            lxQualitySizes = neteaseLxQualitySizes(o, o.optJSONObject("privilege") ?: privilege?.takeIf { it.optLong("id") == id }))
     }
 }

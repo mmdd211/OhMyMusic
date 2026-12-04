@@ -26,6 +26,8 @@ import btm.m.auraplayer.library.collectOfficialPlaylist
 import btm.m.auraplayer.library.libraryKey
 import btm.m.auraplayer.library.safeTrackRef
 import btm.m.auraplayer.playback.PlaybackService
+import btm.m.auraplayer.data.encodeLxQualitySizes
+import btm.m.auraplayer.library.publicArtwork
 import btm.m.auraplayer.playback.PLAYBACK_SESSION_PARAM
 import btm.m.auraplayer.playback.SEARCH_PLAYBACK_PARAM
 import btm.m.auraplayer.playback.nextPlaybackSession
@@ -825,6 +827,8 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
                 appendQueryParameter("lxArtist", song.artist.take(256))
                 appendQueryParameter("lxAlbum", song.album.take(256))
                 appendQueryParameter("lxDuration", song.duration.toString())
+                publicArtwork(song.artwork).takeIf(String::isNotEmpty)?.let { appendQueryParameter("lxPicture", it) }
+                song.lxQualitySizes?.let { appendQueryParameter("lxFileSizes", encodeLxQualitySizes(it)) }
                 if (song.albumId > 0) appendQueryParameter("lxAlbumId", song.albumId.toString())
                 if (song.qqPublicPlayback) appendQueryParameter("lxQqPublic", "1")
                 song.qqTrackId?.let { appendQueryParameter("lxQqSongId", it.toString()) }

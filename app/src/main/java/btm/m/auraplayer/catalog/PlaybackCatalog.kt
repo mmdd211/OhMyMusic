@@ -1,6 +1,16 @@
 package btm.m.auraplayer.catalog
 
 import android.database.sqlite.SQLiteException
+import android.os.SystemClock
+import btm.m.auraplayer.data.Song
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import btm.m.auraplayer.library.LibraryTrack
 import btm.m.auraplayer.library.PersonalLibrary
 import btm.m.auraplayer.library.safeTrackRef
@@ -11,6 +21,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal class PlaybackCatalog(private val publicCatalog: PublicCatalog, private val library: PersonalLibrary) {
     val onlinePlatforms: Set<MusicPlatform> = publicCatalog.providers.mapTo(mutableSetOf()) { it.platform }
+    private val details = CatalogTrackDetails(SystemClock::elapsedRealtime, publicCatalog::trackDetails)
+
+    suspend fun trackDetails(ref: TrackRef, budgetMs: Long): Song? = details.get(ref, budgetMs)
 
     suspend fun findOtherPlatforms(original: Recording): CatalogLookup = coroutineScope {
         val online = async { findOnline(original) }
@@ -59,3 +72,41 @@ internal fun List<LibraryTrack>.matchSavedRecordings(original: Recording): List<
     if (confidence == RecordingMatch.NONE) return@mapNotNull null
     CatalogMatch(null, recording, confidence, track.artwork, track.albumId.takeIf { it > 0L }?.toString().orEmpty(), track)
 }.sortedWith(compareBy<CatalogMatch> { it.confidence.ordinal }.thenBy { it.recording.ref.platform.ordinal })
+
+internal class CatalogTrackDetails(
+    private val clock: () -> Long,
+    private val fetch: suspend (TrackRef) -> Song?,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lock = Mutex()
+    private val cached = LinkedHashMap<TrackRef, Pair<Long, Song>>()
+    private val pending = mutableMapOf<TrackRef, Deferred<Song?>>()
+
+    suspend fun get(ref: TrackRef, budgetMs: Long = 3_000): Song? = withTimeoutOrNull(budgetMs.coerceAtMost(3_000)) {
+        val inFlight = lock.withLock {
+            val cachedValue = cached[ref]
+            if (cachedValue != null && clock() - cachedValue.first < 90_000) return@withTimeoutOrNull cachedValue.second
+            pending[ref] ?: scope.async(start = CoroutineStart.LAZY) {
+                try {
+                    val result = withTimeoutOrNull(3_000) { fetch(ref)?.takeIf { it.trackRef() == ref } }
+                    if (result != null) lock.withLock {
+                        cached.remove(ref)
+                        if (cached.size == 64) cached.remove(cached.keys.first())
+                        cached[ref] = clock() to result
+                    }
+                    result
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    lock.withLock { pending.remove(ref) }
+                }
+            }.also {
+                pending[ref] = it
+                it.start()
+            }
+        }
+        inFlight.await()
+    }
+}

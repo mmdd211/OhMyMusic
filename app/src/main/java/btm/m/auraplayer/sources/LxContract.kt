@@ -1,6 +1,12 @@
 package btm.m.auraplayer.sources
 
 import btm.m.auraplayer.catalog.MusicPlatform
+import btm.m.auraplayer.catalog.trackRef
+import btm.m.auraplayer.data.Song
+import btm.m.auraplayer.data.creditedArtists
+import btm.m.auraplayer.library.mediaId
+import btm.m.auraplayer.library.publicArtwork
+import java.util.Locale
 import btm.m.auraplayer.catalog.Recording
 import btm.m.auraplayer.playback.StreamQuality
 import org.json.JSONArray
@@ -134,41 +140,88 @@ internal data class LxTrack(
     val kugouSongId: Long? = null,
     val kugouQualityHashes: Map<LxQuality, String> = emptyMap(),
     val miguSongMid: String = "",
+    val mobileQualitySizes: Map<String, Long?>? = null,
 ) {
+    private val mobilePlatform get() = recording.ref.platform in setOf(MusicPlatform.NETEASE, MusicPlatform.QQ)
+
+    val hasRequiredMetadata: Boolean get() = when (recording.ref.platform) {
+        MusicPlatform.QQ -> mediaId(recording.ref.id).isNotEmpty() && mediaId(qqMediaMid).isNotEmpty() &&
+            qqSongId?.let { it > 0 } == true
+        MusicPlatform.NETEASE -> (recording.ref.id.toLongOrNull() ?: 0) > 0
+        else -> true
+    }
+
+    val needsMobileDetails: Boolean get() = mobilePlatform &&
+        (!hasRequiredMetadata || mobileQualitySizes == null || picture.isBlank() ||
+            recording.durationMs <= 0 || recording.album.isBlank())
+
+    fun withDetails(song: Song?): LxTrack {
+        if (song == null || song.trackRef() != recording.ref || !mobilePlatform) return this
+        val credits = song.creditedArtists().joinToString("、") { it.name }
+        return copy(
+            recording = recording.copy(
+                title = recording.title.ifBlank { song.title },
+                artist = credits.ifBlank { recording.artist },
+                album = recording.album.ifBlank { song.album },
+                durationMs = recording.durationMs.takeIf { it > 0 } ?: song.duration,
+            ),
+            picture = publicArtwork(song.artwork).ifBlank { picture },
+            albumId = song.albumId.takeIf { it > 0 }?.toString() ?: albumId,
+            qqSongId = song.qqTrackId?.takeIf { it > 0 } ?: qqSongId,
+            qqMediaMid = mediaId(song.qqMediaMid).ifBlank { mediaId(qqMediaMid) },
+            qqAlbumMid = mediaId(song.qqAlbumMid).ifBlank { mediaId(qqAlbumMid) },
+            mobileQualitySizes = song.lxQualitySizes ?: mobileQualitySizes,
+        )
+    }
+
     fun selectQuality(capabilities: LxCapabilities, requested: StreamQuality, strict: Boolean): LxQuality? =
         capabilities.select(recording.ref.platform, requested, strict, kugouQualityHashes.keys.takeIf { it.isNotEmpty() })
 
     fun request(quality: LxQuality): JSONObject {
         val (platform, trackId) = recording.ref
         val songId = when (platform) {
-            MusicPlatform.NETEASE -> trackId.toLongOrNull() ?: trackId
+            MusicPlatform.NETEASE -> requireNotNull(trackId.toLongOrNull())
             MusicPlatform.KUGOU -> kugouSongId ?: trackId
             else -> trackId
         }
-        fun qualityInfo(type: LxQuality) = JSONObject().put("size", JSONObject.NULL).apply {
+        val requestQualities = if (mobilePlatform) {
+            LxQuality.entries.filter { mobileQualitySizes?.containsKey(it.code) == true }
+        } else qualities
+        fun qualityInfo(type: LxQuality) = JSONObject()
+            .put("size", mobileQualitySizes?.get(type.code)?.let(::formatLxSize) ?: JSONObject.NULL).apply {
             kugouQualityHashes[type]?.let { put("hash", it) }
         }
-        val types = JSONArray(qualities.map { qualityInfo(it).put("type", it.code) })
+        val types = JSONArray(requestQualities.map { qualityInfo(it).put("type", it.code) })
         val typesByName = JSONObject().apply {
-            qualities.forEach { put(it.code, qualityInfo(it)) }
+            requestQualities.forEach { put(it.code, qualityInfo(it)) }
         }
+        val seconds = recording.durationMs.coerceAtLeast(0L) / 1000
+        val interval = when {
+            seconds > 0 -> "%02d:%02d".format(Locale.ROOT, seconds / 60, seconds % 60)
+            platform == MusicPlatform.NETEASE -> "--/--"
+            else -> JSONObject.NULL
+        }
+        val scriptAlbum = when (platform) {
+            MusicPlatform.NETEASE -> albumId.toLongOrNull()?.takeIf { it > 0 }
+            MusicPlatform.QQ -> mediaId(qqAlbumMid)
+            else -> albumId
+        }
+        val artist = if (mobilePlatform) recording.artist.replace(" / ", "、") else recording.artist
+        val music = JSONObject()
+            .put("name", recording.title).put("singer", artist).put("source", platform.lxId)
+            .put("interval", interval).put("songmid", songId).put("albumName", recording.album)
+            .put("img", picture).put("types", types).put("_types", typesByName).put("typeUrl", JSONObject())
+        if (scriptAlbum != null) music.put("albumId", scriptAlbum)
+        if (platform == MusicPlatform.QQ) {
+            require(hasRequiredMetadata) { "Missing QQ song or media MID" }
+            music.put("songId", qqSongId).put("albumMid", mediaId(qqAlbumMid)).put("strMediaMid", mediaId(qqMediaMid))
+        }
+        if (mobilePlatform) return requestFor(platform, quality, music)
+
         val meta = JSONObject().put("songId", songId).put("albumName", recording.album)
             .put("picUrl", picture).put("albumId", albumId).put("qualitys", types).put("_qualitys", typesByName)
-        val seconds = recording.durationMs.coerceAtLeast(0L) / 1000
-        val interval = if (seconds > 0) "%02d:%02d".format(java.util.Locale.ROOT, seconds / 60, seconds % 60) else JSONObject.NULL
-        val music = JSONObject()
-            .put("id", platform.lxId + "_" + trackId)
-            .put("name", recording.title).put("singer", recording.artist).put("source", platform.lxId)
-            .put("interval", interval).put("meta", meta)
-            .put("songmid", songId).put("albumName", recording.album).put("albumId", albumId)
-            .put("img", picture).put("types", types).put("_types", typesByName).put("typeUrl", JSONObject())
+        music.put("id", platform.lxId + "_" + trackId).put("meta", meta)
         when (platform) {
-            MusicPlatform.QQ -> {
-                val mid = qqMediaMid.ifBlank { trackId }
-                meta.put("strMediaMid", mid).put("albumMid", qqAlbumMid)
-                music.put("strMediaMid", mid).put("albumMid", qqAlbumMid)
-                qqSongId?.let { meta.put("id", it); music.put("songId", it) }
-            }
             MusicPlatform.KUGOU -> {
                 meta.put("hash", kugouHash)
                 music.put("hash", kugouHash)
@@ -180,9 +233,23 @@ internal data class LxTrack(
             }
             else -> Unit
         }
-        return JSONObject().put("source", platform.lxId).put("action", "musicUrl")
-            .put("info", JSONObject().put("type", quality.code).put("musicInfo", music))
+        return requestFor(platform, quality, music)
     }
+
+    private fun requestFor(platform: MusicPlatform, quality: LxQuality, music: JSONObject): JSONObject =
+        JSONObject().put("source", platform.lxId).put("action", "musicUrl")
+            .put("info", JSONObject().put("type", quality.code).put("musicInfo", music))
+}
+
+private fun formatLxSize(bytes: Long): String {
+    val units = listOf("B", "KiB", "MiB", "GiB", "TiB")
+    var size = bytes.toDouble()
+    var unit = 0
+    while (size >= 1024 && unit < units.lastIndex) {
+        size /= 1024
+        unit++
+    }
+    return "%.2f %s".format(Locale.ROOT, size, units[unit])
 }
 
 internal fun sourceMessage(error: Throwable): String =

@@ -4,6 +4,8 @@ import btm.m.auraplayer.catalog.MusicPlatform
 import btm.m.auraplayer.catalog.Recording
 import btm.m.auraplayer.catalog.TrackRef
 import btm.m.auraplayer.playback.StreamQuality
+import btm.m.auraplayer.data.neteaseLxQualitySizes
+import btm.m.auraplayer.data.qqLxQualitySizes
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -59,16 +61,47 @@ class LxContractTest {
         assertNull(revoked.playbackQuality(StreamQuality.STANDARD) { null })
     }
 
-    @Test fun qqMetaKeepsRawMidAndNumericIdSeparate() {
+    @Test fun qqMobilePayloadKeepsRawMidAndNumericIdSeparate() {
         val track = LxTrack(
             Recording(TrackRef(MusicPlatform.QQ, "00abc"), "Generated", "Test", "Demo", 145_000),
             qqSongId = 19, qqMediaMid = "00def", qqAlbumMid = "00album",
+            mobileQualitySizes = qqLxQualitySizes(JSONObject("""{"size_128mp3":1024,"size_flac":1048576}""")),
         )
         val info = track.request(LxQuality.FLAC).getJSONObject("info").getJSONObject("musicInfo")
         assertEquals("00abc", info.getString("songmid"))
         assertEquals("02:25", info.getString("interval"))
         assertEquals(19L, info.getLong("songId"))
-        assertEquals("00def", info.getJSONObject("meta").getString("strMediaMid"))
+        assertEquals("00def", info.getString("strMediaMid"))
+        assertEquals("00album", info.getString("albumId"))
+        assertEquals("00album", info.getString("albumMid"))
+        assertEquals("1.00 MiB", info.getJSONObject("_types").getJSONObject("flac").getString("size"))
+        assertEquals("128k", info.getJSONArray("types").getJSONObject(0).getString("type"))
+        assertFalse(info.has("meta"))
+        assertFalse(info.has("id"))
+        assertThrows(IllegalArgumentException::class.java) {
+            track.copy(qqMediaMid = "").request(LxQuality.FLAC)
+        }
+    }
+
+    @Test fun neteaseUsesNumericIdsAndTheMobileFields() {
+        val sizes = neteaseLxQualitySizes(
+            JSONObject("""{"l":{"size":1024},"h":{"size":1048576}}"""),
+            JSONObject("""{"maxbr":320000}"""),
+        )
+        val track = LxTrack(
+            Recording(TrackRef(MusicPlatform.NETEASE, "5000000001"), "Generated", "Test / Other", "Demo", 0),
+            albumId = "52", mobileQualitySizes = sizes, picture = "https://p1.music.126.net/example.jpg",
+        )
+        val info = track.request(LxQuality.HIGH).getJSONObject("info").getJSONObject("musicInfo")
+        assertTrue(info.get("songmid") is Number)
+        assertEquals(5000000001L, info.getLong("songmid"))
+        assertTrue(info.get("albumId") is Number)
+        assertEquals("Test、Other", info.getString("singer"))
+        assertEquals("--/--", info.getString("interval"))
+        assertEquals("1.00 KiB", info.getJSONObject("_types").getJSONObject("128k").getString("size"))
+        assertEquals("https://p1.music.126.net/example.jpg", info.getString("img"))
+        assertFalse(info.has("meta"))
+        assertNull(qqLxQualitySizes(JSONObject()))
     }
 
     @Test fun privateGrantAllowsOnlyExactOriginAndAddress() {
