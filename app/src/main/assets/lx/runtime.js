@@ -23,6 +23,8 @@
     let update;
     let nextRequest = 0;
     let nextTimer = 0;
+    let operationRequests = 0;
+    let operationTimers = 0;
     const timers = new Map();
     const requests = new Map();
 
@@ -173,7 +175,8 @@
             options = {};
         }
         if (typeof callback !== "function") throw new TypeError("A request callback is required");
-        if (requests.size >= 4 || nextRequest >= 24) throw new Error("Source HTTP request limit reached");
+        if (requests.size >= 4 || operationRequests >= 24) throw new Error("Source HTTP request limit reached");
+        operationRequests++;
         const id = String(++nextRequest);
         const payload = stringify({ id, url, options: options || {} });
         requests.set(id, callback);
@@ -209,7 +212,8 @@
 
     function setTimer(callback, milliseconds = 0, ...args) {
         if (typeof callback !== "function") throw new TypeError("A timer callback is required");
-        if (timers.size >= 32 || nextTimer >= 128) throw new Error("Source timer limit reached");
+        if (timers.size >= 32 || operationTimers >= 128) throw new Error("Source timer limit reached");
+        operationTimers++;
         const id = ++nextTimer;
         timers.set(id, callback);
         delay(String(id), Math.min(10000, Math.max(0, Number(milliseconds) || 0))).then(() => {
@@ -250,6 +254,16 @@
                 if (!scriptInit) throw new Error("The script did not send the inited event");
                 if (!handler) throw new Error("The script did not register the request event");
                 return stringify({ sources: parse(scriptInit), update });
+            },
+        },
+        __ohmy_finish_operation: {
+            value() {
+                const pendingRequests = [...requests.keys()];
+                requests.clear();
+                for (const id of pendingRequests) abort(id);
+                for (const id of timers.keys()) clearTimer(id);
+                operationRequests = 0;
+                operationTimers = 0;
             },
         },
         __ohmy_resolve: {

@@ -585,7 +585,10 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         settings.update(transform)
         val after = settings.value
         if (before.heartbeatEnabled && !after.heartbeatEnabled) leaveHeartbeat()
-        if (!before.cloudDisabled && after.cloudDisabled) shutdownCloud()
+        if (!before.cloudDisabled && after.cloudDisabled) {
+            app.lxSources.cancelAll()
+            shutdownCloud()
+        }
         else if (before.cloudDisabled && !after.cloudDisabled) { restoreAccount(); refreshQq() }
         if (before.cloudSearchSource != after.cloudSearchSource && searchCloud) {
             if (after.cloudSearchSource == "qq" && searchCategory !in listOf(SearchCategory.ALL, SearchCategory.SONG)) searchCategory = SearchCategory.ALL

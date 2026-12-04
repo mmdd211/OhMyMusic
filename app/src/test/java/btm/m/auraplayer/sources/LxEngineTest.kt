@@ -2,6 +2,9 @@ package btm.m.auraplayer.sources
 
 import btm.m.auraplayer.catalog.MusicPlatform
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertNull
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -134,4 +137,61 @@ class LxEngineTest {
             assertEquals("https://example.com/sine.wav", runtime.resolve("{}"))
         }
     }
+
+    @Test fun successiveOperationsRetainScriptStateAndResetTheRequestQuota() = runBlocking {
+        val reply = """{"response":{"statusCode":200,"statusMessage":"OK","headers":{},"content":"{\"ok\":true}"}}"""
+        LxEngine({ reply }, {}).use { engine ->
+            engine.initialize(bootstrap(), """
+                let requests = 0;
+                lx.on(lx.EVENT_NAMES.request, async () => {
+                    requests++;
+                    for (let i = 0; i < 13; i++) {
+                        await new Promise((resolve, reject) => {
+                            lx.request("https://example.org/test", (error, response, body) => {
+                                if (error || !body.ok) reject(error || Error("bad reply"));
+                                else resolve();
+                            });
+                        });
+                    }
+                    return "https://example.org/track" + requests;
+                });
+                lx.send(lx.EVENT_NAMES.inited, { sources: { wy: { type: "music", actions: ["musicUrl"], qualitys: ["128k"] } } });
+            """.trimIndent(), JSONObject())
+            repeat(2) { index ->
+                assertEquals("https://example.org/track${index + 1}", engine.resolve("{}"))
+                engine.finishOperation()
+            }
+        }
+    }
+
+    @Test fun mobileAesEcbMatchesTheNistVectorWithoutAddingPadding() = runBlocking {
+        LxEngine({ error("Unexpected HTTP") }, {}).use { engine ->
+            engine.initialize(bootstrap(), """
+                lx.on(lx.EVENT_NAMES.request, async () => {
+                    const { aesEncrypt } = lx.utils.crypto;
+                    const { from, bufToString } = lx.utils.buffer;
+                    const key = from("2b7e151628aed2a6abf7158809cf4f3c", "hex");
+                    const input = from("6bc1bee22e409f96e93d7e117393172a", "hex");
+                    const encrypted = aesEncrypt(input, "aes-128-ecb", key);
+                    let rejected = false;
+                    try { aesEncrypt(input.slice(1), "aes-128-ecb", key); } catch { rejected = true; }
+                    if (!rejected) throw Error("unaligned input accepted");
+                    return "https://example.org/" + bufToString(encrypted, "hex");
+                });
+                lx.send(lx.EVENT_NAMES.inited, { sources: { wy: { type: "music", actions: ["musicUrl"], qualitys: ["128k"] } } });
+            """.trimIndent(), JSONObject())
+            assertEquals("https://example.org/3ad77bb40d7a3660a89ecaf32466ef97", engine.resolve("{}"))
+        }
+    }
+
+    @Test fun hungHttpIsCancelledWithoutReturningAPlaybackUrl() = runBlocking {
+        LxEngine({ awaitCancellation() }, {}).use { engine ->
+            engine.initialize(bootstrap(), """
+                lx.on(lx.EVENT_NAMES.request, () => new Promise(resolve => lx.request("https://example.org/wait", resolve)));
+                lx.send(lx.EVENT_NAMES.inited, { sources: { wy: { type: "music", actions: ["musicUrl"], qualitys: ["128k"] } } });
+            """.trimIndent(), JSONObject())
+            assertNull(withTimeoutOrNull(100) { engine.resolve("{}") })
+        }
+    }
+
 }

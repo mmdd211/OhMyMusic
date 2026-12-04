@@ -280,6 +280,7 @@ class PlaybackService : MediaSessionService() {
             it.syncInitial(player)
         }
         val failureSkips = PlaybackFailureSkips()
+        var liveSession = player.currentMediaItem?.localConfiguration?.uri?.playbackSessionId()
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 val item = player.currentMediaItem ?: return
@@ -365,6 +366,11 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) {
+                val activeSession = player.currentMediaItem?.localConfiguration?.uri?.playbackSessionId()
+                if (liveSession != activeSession) {
+                    liveSession?.let(app.lxSources::cancelPlayback)
+                    liveSession = activeSession
+                }
                 if (events.contains(androidx.media3.common.Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                     app.effects.notifyTrackChanged(trackKey(player.currentMediaItem))
                     notifyAuraSingTrack(app, player)

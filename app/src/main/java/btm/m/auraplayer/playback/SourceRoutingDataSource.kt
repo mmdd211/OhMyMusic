@@ -43,8 +43,25 @@ internal const val PLAYBACK_SESSION_PARAM = "ohmyPlaybackSession"
 private const val NATIVE_AUDIO_ROUTE = "native"
 private const val MAX_CUSTOM_ATTEMPTS = 8
 private const val MAX_PLAYBACK_ROUTE_ATTEMPTS = 16
-private const val CUSTOM_TIMEOUT_MS = 50_000L
-private const val CUSTOM_ATTEMPT_TIMEOUT_MS = 8_000L
+private const val CUSTOM_TIMEOUT_MS = 40_000L
+private const val CUSTOM_ATTEMPT_TIMEOUT_MS = 20_000L
+
+internal class LxResolutionBudget(private val clock: () -> Long) {
+    private val deadline = clock() + CUSTOM_TIMEOUT_MS
+    private var attempts = 0
+
+    fun remainingMs(): Long = (deadline - clock()).coerceAtLeast(0)
+
+    @Synchronized
+    fun canAttempt(): Boolean = attempts < MAX_CUSTOM_ATTEMPTS && remainingMs() > 0
+
+    @Synchronized
+    fun tryAttempt(): Boolean {
+        if (!canAttempt()) return false
+        attempts++
+        return true
+    }
+}
 private val sourceRevision = java.util.concurrent.atomic.AtomicLong()
 private val playbackSessionSequence = java.util.concurrent.atomic.AtomicLong()
 
@@ -173,8 +190,7 @@ internal class SourceRoutingDataSource(
     private var activeRoute: String? = null
     private var diagnosticSession: Long? = null
     private var lxIssue: SourceRouteIssue? = null
-    private var customAttempts = 0
-    private var customDeadline = 0L
+    private var customBudget: LxResolutionBudget? = null
 
     override fun addTransferListener(transferListener: TransferListener) {
         if (transferListener !in listeners) listeners.add(transferListener)
@@ -194,8 +210,7 @@ internal class SourceRoutingDataSource(
             activeRoute = null
             diagnosticSession = uri.playbackSessionId()
             lxIssue = null
-            customAttempts = 0
-            customDeadline = 0L
+            customBudget = null
         }
         val ref = uri.playbackTrackRef() ?: return openNative(dataSpec, null)
         diagnosticSession?.let { sources.diagnostics.begin(it, ref.platform) }
@@ -252,15 +267,15 @@ internal class SourceRoutingDataSource(
         }
         val savedLookup by lazy {
             if (recording == null) CatalogLookup() else runBlocking {
-                if (manualAlternate != null) catalog.findSaved(recording.recording)
+                if (manualAlternate != null) catalog.findSaved(recording.recording, budgetMs = remainingCustomTime())
                 else {
                     val platforms = scriptPlatforms.filterKeys { it.independentPlayback }.values.flatten().toSet()
-                    catalog.findSaved(recording.recording, platforms)
+                    catalog.findSaved(recording.recording, platforms, remainingCustomTime())
                 }
             }
         }
         val onlineLookup by lazy {
-            if (recording == null) CatalogLookup() else runBlocking { catalog.findOnline(recording.recording) }
+            if (recording == null) CatalogLookup() else runBlocking { catalog.findOnline(recording.recording, remainingCustomTime()) }
         }
         val savedAlternates by lazy { savedLookup.matches }
         val onlineAlternates by lazy { onlineLookup.matches }
@@ -283,11 +298,14 @@ internal class SourceRoutingDataSource(
                 }
                 if (stage != null) originalAttempt?.record(stage)
             }
-            if (recording == null) return null
+            if (recording == null || scriptPlatforms.isEmpty()) return null
+            startCustomBudget()
             for ((source, platforms) in scriptPlatforms) {
-                if (!sources.onlineEnabled || customAttempts >= MAX_CUSTOM_ATTEMPTS ||
-                    attempted.size >= MAX_PLAYBACK_ROUTE_ATTEMPTS
-                ) break
+                if (!sources.onlineEnabled || attempted.size >= MAX_PLAYBACK_ROUTE_ATTEMPTS) break
+                if (customBudget?.canAttempt() != true) {
+                    attempt(ref, source.id)?.record(RouteStage.TIMEOUT)
+                    break
+                }
                 if (ref.platform in platforms) {
                     tryCustomSources(dataSpec, uri, recording, desired, listOf(source))?.let { return it }
                 }
@@ -338,6 +356,7 @@ internal class SourceRoutingDataSource(
         val accountFirst = selected == null && options.order == PlaybackSourceOrder.ACCOUNT_FIRST &&
             options.accountPlayback == AccountPlayback.AUTO && !hasAccount(ref.platform)
         if (manualAlternate != null) {
+            if (!requestedAlternateAccount && !options.strictQuality && configuredSources.isNotEmpty()) startCustomBudget()
             val saved = savedAlternates.firstOrNull { it.choice == manualAlternate }
             val match = if (saved == null || saved.recording.ref.platform in catalog.onlinePlatforms) {
                 onlineAlternates.firstOrNull { it.choice == manualAlternate } ?: saved
@@ -427,9 +446,9 @@ internal class SourceRoutingDataSource(
         quality: StreamQuality,
         candidates: List<LxSource>,
     ): Long? {
-        if (candidates.isEmpty() || customAttempts >= MAX_CUSTOM_ATTEMPTS) return null
-        if (customDeadline == 0L) customDeadline = SystemClock.elapsedRealtime() + CUSTOM_TIMEOUT_MS
-        return runBlocking { trySources(spec, authorizationUri, recording, quality, candidates) }
+        if (candidates.isEmpty()) return null
+        val budget = startCustomBudget()
+        return runBlocking { trySources(spec, authorizationUri, recording, quality, candidates, budget) }
     }
 
     private suspend fun trySources(
@@ -438,6 +457,7 @@ internal class SourceRoutingDataSource(
         recording: LxTrack,
         quality: StreamQuality,
         candidates: List<LxSource>,
+        budget: LxResolutionBudget,
     ): Long? {
         val originalQuality by lazy {
             authorizationUri?.let { uri ->
@@ -450,17 +470,18 @@ internal class SourceRoutingDataSource(
         var hydrated = recording
         var checkedDetails = false
         for (source in candidates) {
-            if (customAttempts >= MAX_CUSTOM_ATTEMPTS || attempted.size >= MAX_PLAYBACK_ROUTE_ATTEMPTS) break
-            if (SystemClock.elapsedRealtime() >= customDeadline) {
+            if (attempted.size >= MAX_PLAYBACK_ROUTE_ATTEMPTS) break
+            val routeId = lxRouteId(ref, source.id)
+            if (routeId in attempted) continue
+            if (!budget.tryAttempt()) {
                 if (lxIssue == null) lxIssue = SourceRouteIssue(SourceRouteIssueKind.TIMEOUT, source.metadata.name)
                 attempt(ref, source.id)?.record(RouteStage.TIMEOUT)
                 break
             }
-            if (!attempted.add(lxRouteId(ref, source.id))) continue
+            attempted.add(routeId)
             val diagnostic = attempt(ref, source.id)
             if (ref != spec.uri.playbackTrackRef()) diagnostic?.record(RouteStage.CATALOG_MATCHED)
             diagnostic?.record(RouteStage.STARTED)
-            customAttempts++
             val grantedQuality = source.playbackQuality(quality) { originalQuality }
             if (grantedQuality == null) {
                 diagnostic?.record(RouteStage.AUTHORIZATION_DENIED, reason = RouteReason.OFFICIAL_PLAYBACK)
@@ -469,7 +490,7 @@ internal class SourceRoutingDataSource(
             }
             if (!checkedDetails && hydrated.needsMobileDetails) {
                 checkedDetails = true
-                val remaining = customDeadline - SystemClock.elapsedRealtime()
+                val remaining = budget.remainingMs()
                 hydrated = hydrated.withDetails(catalog.trackDetails(ref, remaining))
             }
             if (!hydrated.hasRequiredMetadata) {
@@ -486,7 +507,7 @@ internal class SourceRoutingDataSource(
             diagnostic?.record(RouteStage.REQUEST_QUALITY, requestedQuality,
                 reason = if (source.independentPlayback) RouteReason.INDEPENDENT_SOURCE else RouteReason.OFFICIAL_PLAYBACK)
             val stream = try {
-                val remaining = minOf(CUSTOM_ATTEMPT_TIMEOUT_MS, customDeadline - SystemClock.elapsedRealtime())
+                val remaining = minOf(CUSTOM_ATTEMPT_TIMEOUT_MS, budget.remainingMs())
                 withTimeoutOrNull(remaining) { sources.resolve(hydrated, grantedQuality, source, diagnostic) }
             } catch (failure: IOException) {
                 val causes = generateSequence<Throwable>(failure) { it.cause }.take(8).toList()
@@ -522,6 +543,11 @@ internal class SourceRoutingDataSource(
         }
         return null
     }
+
+    private fun startCustomBudget(): LxResolutionBudget =
+        customBudget ?: sources.playbackBudget(diagnosticSession).also { customBudget = it }
+
+    private fun remainingCustomTime(): Long = customBudget?.remainingMs() ?: CUSTOM_TIMEOUT_MS
 
     private fun attempt(ref: TrackRef, source: String? = null): RouteAttempt? =
         diagnosticSession?.let { sources.diagnostics.attempt(it, ref.platform, source, ref.id) }
