@@ -344,3 +344,49 @@ Android 端缓存保留原有流式 `JsonReader` 和磁盘格式。网易云测�
 | 隔离运行时 | Debug 构建和 407 项单测通过。覆盖 40 秒共享预算、8 次尝试限制、相同 QuickJS 实例的连续回调、挂起 HTTP 取消、AES-128-ECB 已知向量及块长度校验。Android Binder 生命周期和真实慢响应留待真机验收。 |
 | 录音匹配 | Debug 构建和 410 项单测通过。新增别名与合作署名、两轮搜索和原生 ID 去重、候选分差测试。伴奏、混音、现场版、时长差及不同 ISRC 负例通过。 |
 | 网络与音质 | Debug 构建和 413 项单测通过。受控重定向验证了逐源 HTTP 授权、跨来源凭证移除和 DNS 地址拦截。音质用例覆盖「较高」映射到已知可用的 128k，以及目录与脚本声明无交集。实际音频格式由 Media3 提供。 |
+
+### 安装和运行时回归
+
+- 小米 11 的系统报告 Android 17。发行 APK 为 ARM64，版本名 `1.0.1`，版本号 `1010040`。v2 签名、ZIP 16 KiB 对齐和四个 ARM64 原生库的 ELF LOAD 段 16 KiB 对齐通过。覆盖安装后，主用户的 appId 和首次安装时间一致。设备与本机 APK 的 SHA-256 均为 `07D7270CDBF0FC66E4ED90C031C221F1D0EAE8249D8321A9D1A3D95716014BF3`。
+- 最终 Debug 构建和 415 项单测通过，失败、错误及跳过均为 0。补充 RSA 无填充左补齐、Unicode MD5、CBC 密文、二进制 HTTP 回调以及超过旧 8 秒窗口的受控回调。挂起请求取消及 40 秒共享预算仍有单测覆盖。
+- 临时 Android 用户中的两平台测试用脚本已经移除，主系统保留现有应用数据。正式对照需要相同平台条目、授权脚本文件和可确认的缓存状态。
+
+### 受控完整录音回归
+
+[录音夹具](tools/lx/authorized-recordings.js) 用于小米 11 的临时 Android 用户。脚本 SHA-256 为 `f0df4d2f052ff1b075a677acb4afdf28b3ef7e74a0fbe14662436f97c9590d5f`，导入前在设备上复核字节。夹具只识别标题、艺人和时长均符合的三首公开授权完整录音，经 HTTPS 返回文件，并为每次脚本取链使用新的查询值。脚本声明 `128k`。ADB 核实会话进入 `PLAYING` 并推进了位置，音频规格以 Media3 记录为准。录音作者 Kevin MacLeod（incompetech.com），使用 CC BY 3.0 原文件。 [Monkeys Spinning Monkeys](https://commons.wikimedia.org/wiki/File:Monkeys_Spinning_Monkeys_(ISRC_USUAN1400011).mp3) · [Sneaky Snitch](https://commons.wikimedia.org/wiki/File:Sneaky_Snitch_(ISRC_USUAN1100772).mp3) · [Fluffing a Duck](https://commons.wikimedia.org/wiki/File:Fluffing_a_Duck_(ISRC_USUAN1100768).mp3) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
+
+| 试次 | 已核实线路的诊断样本 | ADB 实播 | 从点播到首个 PLAYING 的中位数 / 最大值 |
+| --- | --- | --- | --- |
+| 网易云《Monkeys Spinning Monkeys》，同名专辑 | 1/1 网易云脚本取链、Media3 MP3 320 kb/s | 3/3 | 3.019 s / 3.024 s |
+| QQ《Sneaky Snitch》，Mystery | 1/1 QQ 脚本取链、Media3 MP3 320 kb/s | 3/3 | 2.978 s / 3.013 s |
+| 网易云《Fluffing a Duck》，Byte Revolution | 1/1 匹配到同专辑 QQ 条目。原脚本线路失败，QQ 脚本取链成功 | 3/3 | 2.971 s / 2.998 s |
+| 网易云《Fluffing a Duck》，25 Years (Volume 2) | 1/1 QQ 候选进入人工核对，最终网易云官方流播放 | 3/3 | 0.898 s / 6.525 s |
+
+每行的 3 次均通过 ADB 轮询看到了位置增长。线路列的分母是保存了完整尝试摘要的次数。官方流可能命中缓存，最后一行耗时只作观察。样本不足以估计 P95 或第三方脚本兼容率。旧版的 CC0 测试音、手动换源和这批完整录音使用不同夹具，结果分别记录。
+
+```text
+Playback 597 · wy
+#1 source#1 wy STARTED 15ms
+#1 source#1 wy REQUEST_QUALITY 15ms 128k INDEPENDENT_SOURCE
+#1 source#1 wy JS_EXCEPTION 89ms 128k
+#2 source#1 tx CATALOG_MATCHED 93ms
+#2 source#1 tx REQUEST_QUALITY 93ms 128k INDEPENDENT_SOURCE
+#2 source#1 tx URL_RESOLVED 104ms 128k
+#2 source#1 tx MEDIA_OPENED 1272ms 128k
+#2 source#1 tx AUDIO_FORMAT 1396ms MP3 · 48000 Hz · 320000 b/s
+#2 source#1 tx PLAYING 2317ms
+```
+
+旧版 `96b1eca` 在同一台小米 11 上用单独的 CC0 夹具通过网易云、QQ 各一次直接取链，随后从 QQ 手动查到网易云同名专辑的 125 秒《Monkeys Spinning Monkeys》，切换官方流后播放位置增长。洛雪原版 v1.9.4 在临时用户中完成 APK 校验、安装和启动。按主用户现有配置复测的结果见下节。 [旧版使用的 CC0 音频](https://commons.wikimedia.org/wiki/File:440_Sine_wave.ogg) · [洛雪移动端 v1.9.4](https://github.com/lyswhut/lx-music-mobile/releases/tag/v1.9.4)
+
+### 主系统现有音源复测
+
+直接使用主用户已安装的癞皮狗 `26.10.94`、覆盖更新后的 OhMyMusic `1.0.1` 和 OhMyMusic 已配置的星海音乐源。两端保留现有缓存。小米 11 的 ADB Logcat 窗口未出现对应阶段日志，采用新版的脱敏尝试摘要与 ADB 媒体会话取证。
+
+| 曲目与原平台 | 已核实的阶段 | 实播 |
+| --- | --- | --- |
+| 《七里香》，QQ | 星海线路把「较高」映射到已知可用的 `128k`。脚本 HTTP 有一次超时记录，随后收到 HTTP 200，最终被拒为 `AUTHORIZATION_DENIED / CLIENT_RESTRICTED`。网易云候选被过滤，QQ 官方媒体连接失败。 | OhMyMusic `ERROR`，位置 0。癞皮狗标为 QQ FLAC，已有会话从 1853 ms 增至 2515 ms。 |
+| 《Monkeys Spinning Monkeys》，网易云 | 星海网易云直取 `flac`。HTTP 200，4764 ms 解析到 URL，5161 ms 进入 `PLAYING`，Media3 识别 FLAC 44.1 kHz。 | 位置从 0 增至 2943 ms。 |
+| 《Sneaky Snitch》，QQ，Mystery | QQ 直取 `128k`，HTTP 504 后脚本失败。18505 ms 匹配网易云条目，替代请求经历 504、429 后收到 200，30983 ms 取链，31141 ms 进入 `PLAYING`。Media3 识别 MP3 128 kb/s。 | 恢复时位置从 2052 ms 增至 5115 ms，最终暂停在 8334 ms。 |
+
+《七里香》的两端原始平台 ID、脚本 SHA-256、请求音质及冷缓存的一致性未确立。它属于服务商客户端授权与连接的现场证据。两首授权完整录音在主系统各试一次，用于按路线定位。三类正式 A/B 的有效样本均为 0，暂无法计算正式前后成功率及耗时差。复验仍需原版同源同条目的交错试次及缓存证据。真机慢请求取消、沙箱崩溃重建、官方账号权益、真实 DRM、歌词与最终 APK 的本地跳歌场景也需独立复验。
