@@ -270,6 +270,20 @@ class PlaybackService : MediaSessionService() {
             override fun onAudioSessionIdChanged(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, audioSessionId: Int) {
                 app.effects.audioSessionId = audioSessionId
             }
+
+            override fun onAudioInputFormatChanged(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                format: androidx.media3.common.Format,
+                decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
+            ) {
+                if (eventTime.windowIndex !in 0 until eventTime.timeline.windowCount) return
+                val window = eventTime.timeline.getWindow(eventTime.windowIndex, androidx.media3.common.Timeline.Window())
+                val uri = window.mediaItem.localConfiguration?.uri ?: return
+                app.lxSources.activeRoutes.value[uri]?.origin?.diagnosticAttempt?.record(
+                    RouteStage.AUDIO_FORMAT,
+                    audio = PlaybackAudioFormat.from(format.sampleMimeType, format.sampleRate, format.bitrate),
+                )
+            }
         })
         player.repeatMode = state.getInt("repeatMode", androidx.media3.common.Player.REPEAT_MODE_ALL)
             .coerceIn(androidx.media3.common.Player.REPEAT_MODE_OFF, androidx.media3.common.Player.REPEAT_MODE_ALL)

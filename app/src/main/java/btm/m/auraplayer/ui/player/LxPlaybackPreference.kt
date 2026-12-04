@@ -73,9 +73,19 @@ internal fun LxPlaybackPreference(
         tr("lx_actual_playback", "实际播放 %s").format(name) +
             if (it.accountBacked) " · " + tr("lx_actual_account", "账号权益") else ""
     }
+    val requested = actual?.requestedLxQuality?.let {
+        tr("lx_requested_format", "取链请求 %s").format(it.code)
+    }
+    val verifiedAudio = if (actual?.requestedLxQuality != null) {
+        playbackSession?.let(traces::get)?.events?.lastOrNull { event ->
+            event.attempt == actual.diagnosticAttempt?.number && event.audio != null
+        }?.audio?.let { tr("lx_actual_format", "实播格式 %s").format(it.label()) }
+    } else null
     val pending = route == null && uri?.getQueryParameter("sourceRevision") != null
     val summary = listOfNotNull(
         actualLabel,
+        requested,
+        verifiedAudio,
         if (pending) tr("lx_resolving_source", "正在连接播放来源…") else null,
         issue,
         originalLabel,

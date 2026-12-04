@@ -143,6 +143,7 @@ internal data class PlaybackOrigin(
     val accountBacked: Boolean = false,
     val customRouteId: String? = null,
     val diagnosticAttempt: RouteAttempt? = null,
+    val requestedLxQuality: LxQuality? = null,
 )
 
 internal enum class SourceRouteIssueKind {
@@ -500,6 +501,10 @@ internal class SourceRoutingDataSource(
                 lxIssue = SourceRouteIssue(SourceRouteIssueKind.QUALITY_UNAVAILABLE, source.metadata.name)
                 continue
             }
+            if (requestedQuality.aura < quality) {
+                diagnostic?.record(RouteStage.QUALITY_DOWNGRADED, requestedQuality,
+                    reason = RouteReason.HIGHER_HAS_NO_LX_TIER.takeIf { quality == StreamQuality.HIGHER })
+            }
             diagnostic?.record(RouteStage.REQUEST_QUALITY, requestedQuality,
                 reason = if (source.independentPlayback) RouteReason.INDEPENDENT_SOURCE else RouteReason.OFFICIAL_PLAYBACK)
             val stream = try {
@@ -512,8 +517,7 @@ internal class SourceRoutingDataSource(
                 val reason = blocked?.reason ?: RouteReason.CLIENT_RESTRICTED.takeIf { restricted }
                 val stage = when {
                     restricted -> RouteStage.AUTHORIZATION_DENIED
-                    blocked?.redirect == true -> RouteStage.REDIRECT_REJECTED
-                    blocked != null -> RouteStage.URL_REJECTED
+                    blocked != null -> RouteStage.RETURNED_URL_REJECTED
                     causes.any { it is kotlinx.coroutines.TimeoutCancellationException } -> RouteStage.TIMEOUT
                     else -> RouteStage.JS_EXCEPTION
                 }
@@ -608,6 +612,7 @@ internal class SourceRoutingDataSource(
         diagnostic?.record(RouteStage.MEDIA_OPENED, stream.quality)
         sources.report(spec.uri, PlaybackRoute(PlaybackOrigin(
             ref.platform, stream.source.metadata.name, customRouteId = routeId, diagnosticAttempt = diagnostic,
+            requestedLxQuality = stream.quality,
         ), attemptedRoutes = attempted.toSet()))
         return length
     }
@@ -650,8 +655,8 @@ internal fun RouteAttempt.recordMediaFailure(failure: Throwable) {
     val blocked = causes.filterIsInstance<SourcePolicyException>().firstOrNull()
     val status = causes.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
     val stage = when {
-        blocked?.redirect == true -> RouteStage.REDIRECT_REJECTED
-        blocked != null -> RouteStage.URL_REJECTED
+        blocked?.redirect == true -> RouteStage.MEDIA_REDIRECT_REJECTED
+        blocked != null -> RouteStage.MEDIA_URL_REJECTED
         causes.any { it is InterruptedIOException } -> RouteStage.TIMEOUT
         else -> RouteStage.MEDIA_CONNECTION_FAILED
     }

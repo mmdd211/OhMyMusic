@@ -289,7 +289,7 @@ internal class LxSandboxClient(
             } catch (error: Exception) {
                 call.attempt?.record(
                     when {
-                        error is SourcePolicyException -> if (error.redirect) RouteStage.REDIRECT_REJECTED else RouteStage.URL_REJECTED
+                        error is SourcePolicyException -> if (error.redirect) RouteStage.SCRIPT_REDIRECT_REJECTED else RouteStage.SCRIPT_URL_REJECTED
                         error is InterruptedIOException -> RouteStage.TIMEOUT
                         else -> RouteStage.HTTP_FAILED
                     },

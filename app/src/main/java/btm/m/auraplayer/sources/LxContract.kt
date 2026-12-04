@@ -174,8 +174,12 @@ internal data class LxTrack(
         )
     }
 
-    fun selectQuality(capabilities: LxCapabilities, requested: StreamQuality, strict: Boolean): LxQuality? =
-        capabilities.select(recording.ref.platform, requested, strict, kugouQualityHashes.keys.takeIf { it.isNotEmpty() })
+    fun selectQuality(capabilities: LxCapabilities, requested: StreamQuality, strict: Boolean): LxQuality? {
+        val available = if (mobilePlatform) {
+            LxQuality.entries.filterTo(mutableSetOf()) { mobileQualitySizes?.containsKey(it.code) == true }
+        } else kugouQualityHashes.keys.takeIf { it.isNotEmpty() }
+        return capabilities.select(recording.ref.platform, requested, strict, available)
+    }
 
     fun request(quality: LxQuality): JSONObject {
         val (platform, trackId) = recording.ref

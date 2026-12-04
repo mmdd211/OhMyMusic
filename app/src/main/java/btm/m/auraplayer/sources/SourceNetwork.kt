@@ -8,6 +8,7 @@ import okhttp3.CookieJar
 import okhttp3.Dns
 import okhttp3.FormBody
 import okhttp3.HttpUrl
+import okhttp3.Interceptor
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -127,40 +128,7 @@ internal class SourceNetwork(
                     return answers
                 }
             })
-            .addInterceptor { chain ->
-                var request = chain.request()
-                var redirects = 0
-                while (true) {
-                    try {
-                        checkedUrl(request.url.toString(), permission)
-                    } catch (blocked: SourcePolicyException) {
-                        if (redirects == 0) throw blocked
-                        throw SourcePolicyException(blocked.reason, blocked.message.orEmpty(), redirect = true)
-                    }
-                    val response = chain.proceed(request)
-                    val location = response.header("Location")
-                    if (response.code !in redirectCodes || location == null) return@addInterceptor response
-                    response.close()
-                    if (++redirects > 4) throw SourcePolicyException(RouteReason.REDIRECT_LIMIT, "Too many HTTP redirects", redirect = true)
-                    val destination = request.url.resolve(location) ?: throw SourcePolicyException(RouteReason.INVALID_REDIRECT, "Invalid HTTP redirect", redirect = true)
-                    val sameOrigin = destination.scheme == request.url.scheme &&
-                        destination.host == request.url.host && destination.port == request.url.port
-                    val next = request.newBuilder().url(destination)
-                    if (response.code == 303 || (response.code in 301..302 && request.method == "POST")) {
-                        if (request.method != "HEAD") next.get()
-                        next.removeHeader("Content-Type")
-                    } else if (!sameOrigin && request.body != null) {
-                        throw SourcePolicyException(RouteReason.REDIRECT_BODY, "A request body cannot be redirected to another origin", redirect = true)
-                    }
-                    if (!sameOrigin) {
-                        secretHeaders.forEach { next.removeHeader(it) }
-                        next.removeHeader("Referer")
-                    }
-                    request = next.build()
-                }
-                @Suppress("UNREACHABLE_CODE")
-                error("HTTP redirect loop exited unexpectedly")
-            }
+            .addInterceptor(redirectPolicy(permission))
             .addNetworkInterceptor { chain ->
                 val request = chain.request()
                 val address = chain.connection()?.route()?.socketAddress?.address
@@ -171,6 +139,41 @@ internal class SourceNetwork(
                 chain.proceed(request)
             }
             .build()
+
+    internal fun redirectPolicy(permission: SourceNetworkPermission): Interceptor = Interceptor { chain ->
+        var request = chain.request()
+        var redirects = 0
+        while (true) {
+            val response = try {
+                checkedUrl(request.url.toString(), permission)
+                chain.proceed(request)
+            } catch (blocked: SourcePolicyException) {
+                if (redirects == 0) throw blocked
+                throw SourcePolicyException(blocked.reason, blocked.message.orEmpty(), redirect = true)
+            }
+            val location = response.header("Location")
+            if (response.code !in redirectCodes || location == null) return@Interceptor response
+            response.close()
+            if (++redirects > 4) throw SourcePolicyException(RouteReason.REDIRECT_LIMIT, "Too many HTTP redirects", redirect = true)
+            val destination = request.url.resolve(location) ?: throw SourcePolicyException(RouteReason.INVALID_REDIRECT, "Invalid HTTP redirect", redirect = true)
+            val sameOrigin = destination.scheme == request.url.scheme &&
+                destination.host == request.url.host && destination.port == request.url.port
+            val next = request.newBuilder().url(destination)
+            if (response.code == 303 || (response.code in 301..302 && request.method == "POST")) {
+                if (request.method != "HEAD") next.get()
+                next.removeHeader("Content-Type")
+            } else if (!sameOrigin && request.body != null) {
+                throw SourcePolicyException(RouteReason.REDIRECT_BODY, "A request body cannot be redirected to another origin", redirect = true)
+            }
+            if (!sameOrigin) {
+                secretHeaders.forEach { next.removeHeader(it) }
+                next.removeHeader("Referer")
+            }
+            request = next.build()
+        }
+        @Suppress("UNREACHABLE_CODE")
+        error("HTTP redirect loop exited unexpectedly")
+    }
 
     private fun requestBody(options: JSONObject, contentType: String?): RequestBody? {
         val json = options.opt("body")

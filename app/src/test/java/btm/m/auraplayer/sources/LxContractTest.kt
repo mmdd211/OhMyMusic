@@ -104,6 +104,18 @@ class LxContractTest {
         assertNull(qqLxQualitySizes(JSONObject()))
     }
 
+    @Test fun requestedQualityHonorsTrackInventoryAndTheHigherCeiling() {
+        val track = LxTrack(
+            Recording(TrackRef(MusicPlatform.NETEASE, "23"), "Track", "Artist", "Album", 120_000),
+            mobileQualitySizes = mapOf("128k" to 1024L, "320k" to 2048L),
+        )
+        val source = LxCapabilities(mapOf(MusicPlatform.NETEASE to setOf(LxQuality.STANDARD, LxQuality.HIGH, LxQuality.FLAC)))
+        assertEquals(LxQuality.HIGH, track.selectQuality(source, StreamQuality.LOSSLESS, strict = false))
+        assertEquals(LxQuality.STANDARD, track.selectQuality(source, StreamQuality.HIGHER, strict = false))
+        assertNull(track.selectQuality(source, StreamQuality.HIGHER, strict = true))
+        assertNull(track.copy(mobileQualitySizes = null).selectQuality(source, StreamQuality.STANDARD, strict = false))
+    }
+
     @Test fun privateGrantAllowsOnlyExactOriginAndAddress() {
         val address = InetAddress.getByAddress(byteArrayOf(10, 7, 0, 5))
         val loopback = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
