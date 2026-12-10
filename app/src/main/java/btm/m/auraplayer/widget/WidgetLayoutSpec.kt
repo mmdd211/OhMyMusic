@@ -7,6 +7,7 @@ import androidx.media3.common.Player
 import btm.m.auraplayer.R
 
 internal enum class WidgetLayoutTier {
+    SIZE_2X1,
     SIZE_2X2,
     SIZE_4X1,
     SIZE_4X2,
@@ -18,6 +19,7 @@ internal fun selectPlayerWidgetLayoutTier(widthDp: Float, heightDp: Float): Widg
     val w = widthDp.coerceAtLeast(1f)
     val h = heightDp.coerceAtLeast(1f)
     return when {
+        h < 115f && w < 210f -> WidgetLayoutTier.SIZE_2X1
         h < 115f && w >= 210f -> WidgetLayoutTier.SIZE_4X1
         w < 210f || (w < 235f && h < 235f && (w / h) < 1.35f) -> WidgetLayoutTier.SIZE_2X2
         h < 230f -> WidgetLayoutTier.SIZE_4X2
@@ -28,6 +30,7 @@ internal fun selectPlayerWidgetLayoutTier(widthDp: Float, heightDp: Float): Widg
 
 @LayoutRes
 internal fun layoutResForTier(tier: WidgetLayoutTier): Int = when (tier) {
+    WidgetLayoutTier.SIZE_2X1 -> R.layout.widget_player_2x1
     WidgetLayoutTier.SIZE_2X2 -> R.layout.widget_player_2x2
     WidgetLayoutTier.SIZE_4X1 -> R.layout.widget_player_4x1
     WidgetLayoutTier.SIZE_4X2 -> R.layout.widget_player_4x2

@@ -24,7 +24,21 @@ import btm.m.auraplayer.ui.*
 import com.kyant.backdrop.Backdrop
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.*
+import top.yukonga.miuix.kmp.icon.symbol.Album2
+import top.yukonga.miuix.kmp.icon.symbol.AddFolder
+import top.yukonga.miuix.kmp.icon.symbol.Album2
+import top.yukonga.miuix.kmp.icon.symbol.ContactsCircle
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Favorites
+import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
+import top.yukonga.miuix.kmp.icon.symbol.File
+import top.yukonga.miuix.kmp.icon.symbol.Hide
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.Merge
+import top.yukonga.miuix.kmp.icon.symbol.Playlist
+import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import java.util.UUID
@@ -38,6 +52,7 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
                               dismiss: () -> Unit, onDismissFinished: () -> Unit,
                               openPage: (String) -> Unit = {}) {
     val song = request.song
+    val showCloudUpload = !song.cloud && model.showLocalCloudUpload
     val editTags = LocalOpenTagEditor.current
     val foreground = sheetForeground()
     val expressive = if (LocalAppUiStyle.current == AppUiStyle.MATERIAL) {
@@ -106,7 +121,7 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
                             fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(onClick = { model.toggleFavorite(song) }, modifier = Modifier.size(44.dp)) {
-                        Image(if (favorite) MiuixIcons.Regular.FavoritesFill else MiuixIcons.Regular.Favorites,
+                        Image(if (favorite) MiuixIcons.Symbol.FavoritesFill.toImageVector() else MiuixIcons.Symbol.Favorites.toImageVector(),
                             if (favorite) tr("unfavorite", "取消收藏") else tr("favorite", "收藏"), Modifier.size(24.dp),
                             colorFilter = ColorFilter.tint(if (favorite) expressive.primary else expressive.onSurface))
                     }
@@ -120,7 +135,7 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
                             fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(onClick = { model.toggleFavorite(song) }, modifier = Modifier.size(48.dp)) {
-                        Image(if (favorite) MiuixIcons.Regular.FavoritesFill else MiuixIcons.Regular.Favorites,
+                        Image(if (favorite) MiuixIcons.Symbol.FavoritesFill.toImageVector() else MiuixIcons.Symbol.Favorites.toImageVector(),
                             if (favorite) tr("unfavorite", "取消收藏") else tr("favorite", "收藏"), Modifier.size(26.dp), colorFilter = ColorFilter.tint(foreground))
                     }
                 }
@@ -130,29 +145,40 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
             Column(groupModifier, verticalArrangement = Arrangement.spacedBy(if (expressive != null) 2.dp else 0.dp)) {
                 LxPlaybackPreference(model, song, request.backdrop, expressive)
                 if (song.netease) SongDownloadPreference(model, song, show, request.backdrop, expressive = expressive, position = SheetItemPosition.TOP)
-                action(MiuixIcons.Regular.Layers, tr("play_next", "下一首播放"),
+                action(MiuixIcons.Symbol.Layers.toImageVector(), tr("play_next", "下一首播放"),
                     position = if (song.netease) SheetItemPosition.MIDDLE else SheetItemPosition.TOP) { model.enqueueNext(song); dismiss() }
-                action(MiuixIcons.Regular.Playlist, tr("add_to_queue", "添加到播放队列"), position = SheetItemPosition.MIDDLE) { model.enqueue(song); dismiss() }
-                action(MiuixIcons.Regular.AddFolder,
+                action(MiuixIcons.Symbol.Playlist.toImageVector(), tr("add_to_queue", "添加到播放队列"), position = SheetItemPosition.MIDDLE) { model.enqueue(song); dismiss() }
+                action(MiuixIcons.Symbol.AddFolder.toImageVector(),
                     if (personalFavorite) tr("library_remove_favorite", "取消独立收藏") else tr("library_add_favorite", "添加到独立收藏"),
                     position = SheetItemPosition.MIDDLE) { model.togglePersonalFavorite(song) }
-                action(MiuixIcons.Regular.AddFolder, tr("library_add_playlist", "添加到独立歌单"),
+                action(MiuixIcons.Symbol.AddFolder.toImageVector(), tr("library_add_playlist", "添加到独立歌单"),
                     position = SheetItemPosition.MIDDLE) { personalPicker = true }
                 if (song.cloud && model.cloudEnabled) {
-                    action(MiuixIcons.Regular.AddFolder,
+                    action(MiuixIcons.Symbol.AddFolder.toImageVector(),
                         if (officialFavorite) tr("library_remove_official", "取消官方收藏") else tr("library_add_official", "添加到官方收藏"),
                         summary = if (song.isQq) tr("library_official_unavailable", "该平台的官方歌曲收藏不可用") else null,
                         enabled = song.netease, position = SheetItemPosition.MIDDLE) { model.toggleOfficialFavorite(song) }
                 }
-                if (!song.cloud || model.cloudEnabled) action(MiuixIcons.Regular.AddFolder,
+                if (!song.cloud || model.cloudEnabled) action(MiuixIcons.Symbol.AddFolder.toImageVector(),
                     if (song.cloud) tr("library_add_official_playlist", "添加到官方账号歌单") else tr("library_add_local_playlist", "添加到本地歌单"),
                     summary = if (song.isQq) tr("library_official_playlist_unavailable", "该平台暂不支持写入官方歌单") else null,
-                    enabled = !song.isQq, position = if (request.remove != null) SheetItemPosition.MIDDLE else SheetItemPosition.BOTTOM) {
+                    enabled = !song.isQq, position = if (showCloudUpload || request.remove != null) SheetItemPosition.MIDDLE else SheetItemPosition.BOTTOM) {
                     playlistMounted = true
                     playlistOpen = true
                 }
+                if (showCloudUpload) {
+                    action(
+                        MiuixIcons.Symbol.UploadCloud.toImageVector(),
+                        tr("netease_cloud_upload", "上传到音乐云盘"),
+                        enabled = model.neteaseCloudUploadProgress == null,
+                        position = if (request.remove != null) SheetItemPosition.MIDDLE else SheetItemPosition.BOTTOM,
+                    ) {
+                        model.uploadLocalSongsToNetease(listOf(song))
+                        dismiss()
+                    }
+                }
                 request.remove?.let { remove ->
-                    action(MiuixIcons.Regular.Delete, tr("remove_from_playlist", "从歌单移除"), position = SheetItemPosition.BOTTOM) { remove(); dismiss() }
+                    action(MiuixIcons.Symbol.Delete.toImageVector(), tr("remove_from_playlist", "从歌单移除"), position = SheetItemPosition.BOTTOM) { remove(); dismiss() }
                 }
             }
             divider()
@@ -160,26 +186,26 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
                 val fromPublicCatalog = song.standaloneCatalog
                 val albumEntry = song.catalogEntry(CatalogKind.ALBUM).takeIf { (fromPublicCatalog || song.isQq) && model.cloudEnabled }
                 val artistEntry = song.catalogEntry(CatalogKind.ARTIST).takeIf { (fromPublicCatalog || song.isQq) && model.cloudEnabled }
-                action(MiuixIcons.Regular.Album, tr("album", "专辑"), song.album, albumEntry != null || song.albumId > 0 || !song.cloud,
+                action(MiuixIcons.Symbol.Album2.toImageVector(), tr("album", "专辑"), song.album, albumEntry != null || song.albumId > 0 || !song.cloud,
                     position = SheetItemPosition.TOP) {
                     dismiss()
                     if (albumEntry != null) openPage(albumEntry.route()) else model.openSongAlbum(song)
                 }
                 val artistPosition = SheetItemPosition.MIDDLE
                 if (artistEntry != null) {
-                    action(MiuixIcons.Regular.ContactsCircle, tr("artist", "艺术家"), artistEntry.title, position = artistPosition) {
+                    action(MiuixIcons.Symbol.ContactsCircle.toImageVector(), tr("artist", "艺术家"), artistEntry.title, position = artistPosition) {
                         dismiss()
                         openPage(artistEntry.route())
                     }
-                } else if (artists.size > 1) SheetDropdown(MiuixIcons.Regular.ContactsCircle, tr("artist", "艺术家"), song.artist, request.backdrop,
+                } else if (artists.size > 1) SheetDropdown(MiuixIcons.Symbol.ContactsCircle.toImageVector(), tr("artist", "艺术家"), song.artist, request.backdrop,
                     DropdownEntry(artists.map { artist -> DropdownItem(artist.name, enabled = !song.cloud || artist.id > 0,
                         icon = { Artwork(artist.artwork, it.size(30.dp), circular = true) },
                         onClick = { model.openSongArtist(song, artist); dismiss() }) }), expressive = expressive, position = artistPosition)
-                else action(MiuixIcons.Regular.ContactsCircle, tr("artist", "艺术家"), song.artist, song.artistId > 0 || !song.cloud,
+                else action(MiuixIcons.Symbol.ContactsCircle.toImageVector(), tr("artist", "艺术家"), song.artist, song.artistId > 0 || !song.cloud,
                     position = artistPosition) { model.openSongArtist(song); dismiss() }
                 if (song.cloud) {
                     action(
-                        MiuixIcons.Regular.Merge,
+                        MiuixIcons.Symbol.Merge.toImageVector(),
                         tr("production_team", "制作团队"),
                         position = SheetItemPosition.BOTTOM,
                     ) {
@@ -188,15 +214,15 @@ internal fun SongActionsSheet(model: AuraViewModel, request: SongActionRequest, 
                         openPage(songCreditsRoute(song))
                     }
                 } else {
-                    action(MiuixIcons.Regular.File, tr("tag_editor", "标签编辑器"), position = SheetItemPosition.MIDDLE) { dismiss(); editTags(song) }
-                    action(MiuixIcons.Regular.Info, tr("audio_info", "音频信息"), position = SheetItemPosition.BOTTOM) { audioInfoOpen = true }
+                    action(MiuixIcons.Symbol.File.toImageVector(), tr("tag_editor", "标签编辑器"), position = SheetItemPosition.MIDDLE) { dismiss(); editTags(song) }
+                    action(MiuixIcons.Symbol.Info.toImageVector(), tr("audio_info", "音频信息"), position = SheetItemPosition.BOTTOM) { audioInfoOpen = true }
                 }
             }
             if (!song.cloud) {
                 divider()
                 Column(groupModifier) {
                     SheetActionRow(
-                        icon = MiuixIcons.Regular.Hide,
+                        icon = MiuixIcons.Symbol.Hide.toImageVector(),
                         title = tr("block_song", "屏蔽该歌曲"),
                         expressive = expressive,
                         position = SheetItemPosition.SINGLE,

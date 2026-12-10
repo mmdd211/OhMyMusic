@@ -1,7 +1,10 @@
 package btm.m.auraplayer.ui
 
 import btm.m.auraplayer.data.Appearance
+import btm.m.auraplayer.data.AppGlassMaterial
 import btm.m.auraplayer.data.AuraSettings
+import btm.m.auraplayer.data.BottomNavigationTab
+import btm.m.auraplayer.data.UiScalePreset
 import btm.m.auraplayer.ui.navigation.NavigationMaterialSettings
 import btm.m.auraplayer.ui.navigation.NavigationStyle
 import dev.pascal.oneuikit.MonetTones
@@ -15,6 +18,21 @@ class UiStyleAndNavigationTest {
     @Test
     fun appearanceDefaultsToHyperUiStyle() {
         assertEquals("hyper", Appearance().uiStyle)
+    }
+
+    @Test
+    fun interfaceScaleUsesSavedPresetOrCustomHundredths() {
+        val appearance = Appearance(customUiScalePercentHundredths = 12_345)
+        assertEquals(UiScalePreset.PERCENT_100, UiScalePreset.fromPreference(null))
+        assertEquals(UiScalePreset.PERCENT_100, UiScalePreset.fromPreference("unknown"))
+        assertEquals(1f, appearance.uiScale, 0f)
+
+        val preset = UiScalePreset.fromPreference(UiScalePreset.PERCENT_75.name)
+        assertEquals(0.75f, appearance.copy(uiScalePreset = preset).uiScale, 0f)
+
+        val custom = UiScalePreset.fromPreference(UiScalePreset.CUSTOM.name)
+        assertEquals(1.2345f, appearance.copy(uiScalePreset = custom).uiScale, 0.000001f)
+        assertEquals(1f, Appearance(uiScalePreset = custom).uiScale, 0f)
     }
 
     @Test
@@ -35,6 +53,42 @@ class UiStyleAndNavigationTest {
         assertEquals(NavigationStyle.ONE, NavigationStyle.fromPreference("one"))
         assertEquals("one", NavigationStyle.ONE.preferenceValue)
         assertFalse(NavigationStyle.ONE in NavigationMaterialSettings.styles)
+    }
+
+    @Test
+    fun liquidNavigationAloneFollowsTheGlobalLiquidGlassVersion() {
+        assertEquals(listOf(NavigationStyle.LIQUID_GLASS), NavigationStyle.entries.filter { it.followsLiquidGlassVersion })
+    }
+
+    @Test
+    fun softGlassMaterialAndNavigationHaveIndependentPreferences() {
+        assertEquals("soft_glass", AppGlassMaterial.SOFT_GLASS.preferenceValue)
+        assertEquals(AppGlassMaterial.SOFT_GLASS, AppGlassMaterial.fromPreference("soft_glass"))
+        assertEquals(AppGlassMaterial.GLASS, AppGlassMaterial.fromPreference(null))
+        assertEquals(AppGlassMaterial.HYPER_GLASS, AppGlassMaterial.fromPreference("hyper_glass"))
+
+        val navigation = NavigationStyle.fromPreference("soft_glass")
+        assertEquals(NavigationStyle.SOFT_GLASS, navigation)
+        assertEquals("soft_glass", navigation.preferenceValue)
+        assertEquals(NavigationStyle.HYPER_OS_FLOATING, navigation.layoutStyle)
+        assertEquals(NavigationStyle.HYPER_OS_FLOATING, NavigationStyle.fromPreference(null))
+    }
+
+    @Test
+    fun bottomNavigationUsesConfiguredTabsInDisplayOrder() {
+        val defaults = Appearance()
+        assertEquals(BottomNavigationTab.entries.toList(), defaults.visibleBottomNavigationTabs())
+
+        val configured = defaults.copy(bottomNavigationTabs = setOf(BottomNavigationTab.LOCAL, BottomNavigationTab.CLOUD))
+        assertEquals(listOf(BottomNavigationTab.CLOUD, BottomNavigationTab.LOCAL), configured.visibleBottomNavigationTabs())
+        assertEquals(listOf(BottomNavigationTab.LOCAL), configured.copy(cloudDisabled = true).visibleBottomNavigationTabs())
+    }
+
+    @Test
+    fun cloudOnlyNavigationFallsBackToHomeInLocalMode() {
+        val configured = Appearance(bottomNavigationTabs = setOf(BottomNavigationTab.CLOUD))
+        assertEquals(listOf(BottomNavigationTab.CLOUD), configured.visibleBottomNavigationTabs())
+        assertEquals(listOf(BottomNavigationTab.HOME), configured.copy(cloudDisabled = true).visibleBottomNavigationTabs())
     }
 
     @Test

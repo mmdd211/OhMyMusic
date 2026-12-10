@@ -32,7 +32,8 @@ import top.yukonga.miuix.kmp.basic.DropdownDefaults
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -110,7 +111,7 @@ internal fun MorphHeaderRow(
                             height = DropdownDefaults.ChevronSize.height,
                         )
                         .graphicsLayer { rotationZ = arrowRotation() },
-                    imageVector = MiuixIcons.Basic.ArrowRight,
+                    imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
                     colorFilter = chevronColorFilter,
                     contentDescription = null,
                 )

@@ -30,7 +30,9 @@ val buildDate = LocalDate.now().toString().replace('-', '.')
 
 android {
     namespace = "btm.m.auraplayer"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     localProps.getProperty("ndk.dir")?.takeIf { it.isNotBlank() }?.let { dir ->
         val srcProps = file("$dir/source.properties")
         if (srcProps.isFile) {
@@ -42,8 +44,8 @@ android {
         applicationId = "btm.m.ohmymusic"
         minSdk = 33
         targetSdk = 37
-        versionCode = 1010040
-        versionName = "1.0.1"
+        versionCode = 1020039
+        versionName = "1.0.2"
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -93,22 +95,30 @@ android {
     }
 }
 dependencies {
+    implementation("io.github.proify.lyricon:provider:0.1.85")
     implementation("com.github.Adonai:jaudiotagger:2.3.15")
     implementation("com.google.zxing:core:3.5.3")
     implementation("androidx.work:work-runtime-ktx:2.11.0")
     implementation("com.mocharealm.accompanist:lyrics-core:0.4.7")
-    implementation("com.materialkolor:material-color-utilities:5.0.0")
+    implementation("com.materialkolor:material-color-utilities:6.1.0")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.31.0")
-    implementation("top.yukonga.miuix.kmp:miuix-ui-android:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-preference-android:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-icons-android:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-blur-android:0.9.4")
+    val miuixVersion = "0.9.5-rc03"
+    implementation("top.yukonga.miuix.kmp:miuix-ui-android:$miuixVersion")
+    implementation("top.yukonga.miuix.kmp:miuix-preference-android:$miuixVersion")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol-android:$miuixVersion")
+    implementation("top.yukonga.miuix.kmp:miuix-blur-android:$miuixVersion")
+    implementation("top.yukonga.miuix.kmp:miuix-material-android:$miuixVersion")
+    implementation("top.yukonga.miuix.kmp:miuix-glass-android:$miuixVersion")
     implementation("io.github.kyant0:backdrop:2.0.0")
+    implementation("com.github.HaoZai000.SoftGlass:softglass:0.1.7")
+    implementation("io.github.feice11:mochi-compose:0.3.0") {
+        exclude(group = "io.github.kyant0", module = "backdrop")
+    }
     implementation("io.github.kyant0:shapes:1.2.0")
     implementation("io.github.itoseo:coui:0.0.1-alpha9")
-    implementation("org.jetbrains.compose.ui:ui:1.11.0")
-    implementation("org.jetbrains.compose.foundation:foundation:1.11.0")
-    implementation("org.jetbrains.compose.animation:animation:1.11.0")
+    implementation("org.jetbrains.compose.ui:ui:1.13.0-rc01")
+    implementation("org.jetbrains.compose.foundation:foundation:1.13.0-rc01")
+    implementation("org.jetbrains.compose.animation:animation:1.13.0-rc01")
     implementation("androidx.activity:activity-compose:1.12.3")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")

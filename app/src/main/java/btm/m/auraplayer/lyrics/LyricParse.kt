@@ -318,6 +318,7 @@ object LyricParse {
 
     private val LRC_TIME = Regex("^\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?]")
     private val LRC_TAG = Regex("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?]")
+    private val COLON_FRACTION_TIME = Regex("\\[(\\d{1,3}):(\\d{2}):(\\d{1,3})]")
 
     /** The same line carrying a translation it did not come with. */
     private fun withTranslation(line: LyricLine, text: String): LyricLine {
@@ -342,7 +343,13 @@ object LyricParse {
         // Pasión). Uncaught on a worker thread that is the whole of SystemUI going down, once per
         // play of the song (2026-10-06, twice in fifteen seconds). A lyric that cannot be read is
         // no lyric.
-        val prepared = bracketWords(body)
+        // Some taggers write LRC fractions with a colon, for example [00:02:88],
+        // where the final two digits are hundredths. lyrics-core expects the standard
+        // decimal separator in that position, so normalize before format detection.
+        val normalizedBody = COLON_FRACTION_TIME.replace(body) { match ->
+            "[${match.groupValues[1]}:${match.groupValues[2]}.${match.groupValues[3]}]"
+        }
+        val prepared = bracketWords(normalizedBody)
         val lyrics = try {
             AutoParser().parse(prepared.body)
         } catch (t: Throwable) {

@@ -7,14 +7,21 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
+import btm.m.auraplayer.data.DeviceProfile
 import top.yukonga.miuix.kmp.theme.defaultTextStyles
 
-internal data class AuraLayoutInfo(val width: Float = 360f, val height: Float = 800f) {
-    val tablet get() = minOf(width, height) >= 600f
+internal data class AuraLayoutInfo(
+    val width: Float = 360f,
+    val height: Float = 800f,
+    val smallestScreenWidthDp: Int = 0,
+    val deviceLooksLikeTablet: Boolean = false,
+) {
+    val tablet get() = width >= 600f && (height >= 600f || smallestScreenWidthDp >= 600 || deviceLooksLikeTablet)
     val landscape get() = width > height
     val gridColumns get() = if (tablet) { if (landscape) 6 else 4 } else if (landscape) 4 else 2
     val listColumns get() = if (tablet) { if (landscape) 3 else 2 } else if (landscape) 2 else 1
@@ -27,8 +34,11 @@ internal val CompactPreferencePadding = PaddingValues(horizontal = 16.dp, vertic
 
 @Composable
 internal fun AuraAdaptiveLayout(content: @Composable () -> Unit) {
+    val smallestScreenWidthDp = LocalConfiguration.current.smallestScreenWidthDp
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val layout = remember(maxWidth, maxHeight) { AuraLayoutInfo(maxWidth.value, maxHeight.value) }
+        val layout = remember(maxWidth, maxHeight, smallestScreenWidthDp) {
+            AuraLayoutInfo(maxWidth.value, maxHeight.value, smallestScreenWidthDp, DeviceProfile.looksLikeTablet)
+        }
         CompositionLocalProvider(LocalAuraLayout provides layout, content = content)
     }
 }

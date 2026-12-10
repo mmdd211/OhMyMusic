@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.playback.LyricTheme
 import btm.m.auraplayer.playback.TokyoSceneLandmark
 import btm.m.auraplayer.playback.TokyoSceneTime
-import com.materialkolor.palettes.CorePalette
+import com.materialkolor.palettes.CorePalettes
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -436,7 +436,7 @@ internal fun PlayerLyricThemeBackdrop(
     theme: LyricTheme,
     blend: Float,
     phase: Float,
-    palette: CorePalette,
+    palette: CorePalettes,
     spatialTilt: Offset = Offset.Zero,
     tokyoSceneTime: TokyoSceneTime = TokyoSceneTime.FOLLOW_SYSTEM,
     tokyoSceneLandmark: TokyoSceneLandmark = TokyoSceneLandmark.CITY_WALK,
@@ -474,8 +474,8 @@ internal fun PlayerLyricThemeBackdrop(
         }
     }
     val hasSpatial = abs(spatialTilt.x) > 0.0005f || abs(spatialTilt.y) > 0.0005f
-    val tintA = remember(palette) { Color(palette.a1.tone(68)) }
-    val tintB = remember(palette) { Color(palette.a3.tone(72)) }
+    val tintA = remember(palette) { Color(palette.primary.tone(68)) }
+    val tintB = remember(palette) { Color(palette.tertiary.tone(72)) }
     Box(modifier.graphicsLayer { alpha = blend.coerceIn(0f, 1f) }) {
         Crossfade(targetState = theme, animationSpec = tween(420), label = "lyricThemeCrossfade") { current ->
             if (current == LyricTheme.BLUR) return@Crossfade
@@ -678,11 +678,11 @@ private fun DrawScope.drawAfterglowShore(
 private fun DrawScope.drawStreamingShadows(
     phase: Float,
     particles: List<BackdropParticle>,
-    palette: CorePalette,
+    palette: CorePalettes,
     hasShaderBase: Boolean,
 ) {
-    val tintA = Color(palette.a1.tone(68))
-    val tintB = Color(palette.a3.tone(72))
+    val tintA = Color(palette.primary.tone(68))
+    val tintB = Color(palette.tertiary.tone(72))
     if (!hasShaderBase) {
         drawRect(
             Brush.linearGradient(
@@ -1043,13 +1043,13 @@ private fun DrawScope.drawLimeSoda(
 private fun DrawScope.drawMonetGarden(
     phase: Float,
     particles: List<BackdropParticle>,
-    palette: CorePalette,
+    palette: CorePalettes,
     hasShaderBase: Boolean,
 ) {
     val lilyGreen = Color(0xFF69B58C)
     val lavender = Color(0xFFB59CF2)
     val rose = Color(0xFFF09EB4)
-    val coverHint = Color(palette.a1.tone(72))
+    val coverHint = Color(palette.primary.tone(72))
     val brushColors = listOf(lilyGreen, lavender, rose, coverHint)
     if (!hasShaderBase) {
         drawRect(Color(0xFF141C2E))

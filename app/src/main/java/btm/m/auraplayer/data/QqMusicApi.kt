@@ -3,6 +3,9 @@ package btm.m.auraplayer.data
 import btm.m.auraplayer.catalog.validIsrc
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -19,6 +22,16 @@ const val PROVIDER_QQ = "qq"
 val Song.netease: Boolean get() = cloud && provider != PROVIDER_QQ
 val Song.isQq: Boolean get() = cloud && provider == PROVIDER_QQ
 fun Song.qqMid(): String = uri.substringAfter("aura://qqmusic/", "").substringBefore('?').trim('/')
+
+internal data class QqChart(
+    val playlist: CloudPlaylist,
+    val period: String,
+    val frequency: String = "",
+    val tracks: List<NeteaseChartTrackPreview> = emptyList(),
+    val accentHex: Long = 0xFF269C74,
+)
+internal data class QqChartGroup(val title: String, val charts: List<QqChart>)
+internal data class QqCollectedPlaylist(val playlist: CloudPlaylist, val favorites: Long)
 
 /**
  * Uses official QQ Music endpoints by default (via [OfficialQqClient]), or an optional
@@ -240,14 +253,216 @@ class QqMusicApi(
         )
     }
 
+    suspend fun vipInfo(): CloudVipInfo = withContext(Dispatchers.IO) {
+        if (!usingCustomEndpoint) return@withContext official.vipInfo()
+        val id = userUin()
+        if (id.isBlank()) return@withContext CloudVipInfo()
+        val detail = runCatching { requestBlocking("user/detail", mapOf("id" to id)) }.getOrNull()
+        val creator = detail?.optJSONObject("data")?.optJSONObject("creator") ?: return@withContext CloudVipInfo()
+        if (creator.optInt("isVip", creator.optInt("vip", 0)) > 0) {
+            CloudVipInfo(label = "绿钻", level = creator.optInt("vip_level", 0), tier = "qq_green", active = true)
+        } else {
+            CloudVipInfo()
+        }
+    }
+
+    suspend fun subscribedAlbums(offset: Int = 0, limit: Int = 30): CloudPage<CatalogAlbum> = withContext(Dispatchers.IO) {
+        if (!usingCustomEndpoint) return@withContext official.subscribedAlbums(offset, limit, ::parseAlbums)
+        val id = userUin()
+        if (id.isBlank()) return@withContext CloudPage(emptyList(), offset, false, 0)
+        val resp = runCatching {
+            requestBlocking("user/collect/album", mapOf("id" to id, "pageNo" to "${offset / limit + 1}", "pageSize" to "$limit"))
+        }.getOrNull() ?: return@withContext CloudPage(emptyList(), offset, false, 0)
+        val data = resp.optJSONObject("data") ?: JSONObject()
+        val list = data.optJSONArray("list") ?: JSONArray()
+        val albums = parseAlbums(list)
+        val total = data.optInt("total", 0)
+        val next = offset + list.length()
+        CloudPage(albums, next, list.length() > 0 && (total == 0 || next < total), total.takeIf { it > 0 })
+    }
+
+    suspend fun purchasedAlbums(offset: Int = 0, limit: Int = 30): CloudPage<CloudPurchasedAlbum> = withContext(Dispatchers.IO) {
+        if (!usingCustomEndpoint) return@withContext official.purchasedAlbums(offset, limit)
+        CloudPage(emptyList(), offset, false, 0)
+    }
+
+    suspend fun purchasedSongs(offset: Int = 0, limit: Int = 50): CloudPage<Song> = withContext(Dispatchers.IO) {
+        if (!usingCustomEndpoint) return@withContext official.purchasedSongs(offset, limit, ::parseSongs)
+        CloudPage(emptyList(), offset, false, 0)
+    }
+
     /** [offset] is a zero-based page index; the returned nextOffset is the following page index. */
     suspend fun search(query: String, offset: Int = 0, pageSize: Int = 30): CloudPage<Song> = withContext(Dispatchers.IO) {
-        if (!usingCustomEndpoint) return@withContext official.search(query, offset, pageSize, ::parseSongs)
+        if (!usingCustomEndpoint) {
+            val original = cloudSection { official.search(query, offset, pageSize, parseSongs = ::parseSongs) }
+            if (original != null && original.items.isNotEmpty()) return@withContext original
+        }
+        searchPage(query, "song", 0, offset, pageSize, ::parseSongs)
+    }
+
+    internal suspend fun searchCategory(
+        query: String, category: SearchCategory, offset: Int = 0, searchLyrics: Boolean = true,
+    ): CloudPage<MusicSearchHit> =
+        withContext(Dispatchers.IO) {
+            when (category) {
+                SearchCategory.ALL -> {
+                    val pages = coroutineScope {
+                        val types = listOf(SearchCategory.SONG, SearchCategory.ALBUM, SearchCategory.ARTIST)
+                        (if (searchLyrics) types + SearchCategory.LYRICS else types).map { type ->
+                            async { cloudSection { searchCategory(query, type) } }
+                        }.awaitAll()
+                    }
+                    if (pages.all { it == null }) throw IOException("QQ_SEARCH_FAILED")
+                    searchPreviews(pages.filterNotNull())
+                }
+                SearchCategory.SONG -> search(query, offset).let { page ->
+                    CloudPage(page.items.map { it.toSearchHit(category) }, page.nextOffset, page.hasMore, page.total)
+                }
+                SearchCategory.LYRICS -> {
+                    if (!searchLyrics) return@withContext CloudPage(emptyList(), offset, false)
+                    val page = if (usingCustomEndpoint) {
+                        searchPage(query, "lyric", 7, offset, 30, ::parseSongs)
+                    } else {
+                        official.search(query, offset, 30, lyrics = true, parseSongs = ::parseSongs)
+                    }
+                    CloudPage(page.items.map { it.toSearchHit(category) }, page.nextOffset, page.hasMore, page.total)
+                }
+                SearchCategory.ALBUM -> searchPage(query, "album", 8, offset, 30) { rows ->
+                    parseAlbums(rows).map { album ->
+                        val seed = Song(0, "", album.artist, album.title, album.id, album.artistId, uri = "",
+                            artwork = album.artwork, cloud = true, provider = PROVIDER_QQ, albumRemoteId = album.remoteId)
+                        MusicSearchHit(album.id, category, album.title, album.artist, album.artwork, seed)
+                    }
+                }
+                SearchCategory.ARTIST -> searchPage(query, "singer", 9, offset, 30) { rows ->
+                    jsonObjects(rows).mapNotNull(::parseArtist).filter { it.id > 0 }.map { artist ->
+                        val seed = Song(0, "", artist.name, "", artistId = artist.id, uri = "", artwork = artist.artwork,
+                            cloud = true, artists = listOf(artist), provider = PROVIDER_QQ)
+                        MusicSearchHit(artist.id, category, artist.name, "", artist.artwork, seed)
+                    }
+                }
+                else -> CloudPage(emptyList(), 0, false)
+            }
+        }
+
+    private fun Song.toSearchHit(category: SearchCategory) = MusicSearchHit(id, category, title, artist, artwork, this)
+
+    private fun <T> searchPage(
+        query: String, category: String, type: Int, offset: Int, pageSize: Int, parse: (JSONArray) -> List<T>,
+    ): CloudPage<T> {
         val page = offset + 1
-        val data = request("search", mapOf("key" to query, "pageNo" to "$page", "pageSize" to "$pageSize", "t" to "0")).optJSONObject("data")
-        val songs = parseSongs(data?.optJSONArray("list") ?: JSONArray())
-        val total = data?.optJSONObject("pageInfo")?.optInt("total") ?: data?.optInt("total") ?: 0
-        CloudPage(songs, page, songs.isNotEmpty() && (total == 0 || page * pageSize < total), total.takeIf { it > 0 })
+        val data = if (usingCustomEndpoint) {
+            requestBlocking("search", mapOf("key" to query, "pageNo" to "$page", "pageSize" to "$pageSize", "t" to "$type"))
+                .optJSONObject("data") ?: throw IOException("INVALID_RESPONSE")
+        } else official.catalogSearch(query, category, type, page, pageSize)
+        val rows = data.optJSONArray("list") ?: JSONArray()
+        val total = data.optJSONObject("pageInfo")?.optInt("total")?.takeIf { it > 0 }
+            ?: data.optInt("total", data.optInt("totalnum"))
+        val hasMore = rows.length() > 0 && if (total > 0) page * pageSize < total else rows.length() >= pageSize
+        return CloudPage(parse(rows), page, hasMore, total.takeIf { it > 0 })
+    }
+
+    internal suspend fun charts(refresh: Boolean = false): List<QqChartGroup> = withContext(Dispatchers.IO) {
+        val result = cachedJson("charts", CloudMetadataCache.FRESH_MS, refresh) {
+            if (usingCustomEndpoint) requestBlocking("top/category", mapOf("showDetail" to "1"))
+            else official.catalogRequest("musicToplist.ToplistInfoServer", "GetAll")
+        }
+        val groups = result.optJSONArray("group") ?: result.optJSONArray("data") ?: throw IOException("INVALID_RESPONSE")
+        jsonObjects(groups).mapNotNull { group ->
+            val charts = jsonObjects(group.optJSONArray("toplist") ?: group.optJSONArray("list")).mapNotNull chart@ { chart ->
+                val id = chart.optLong("topId", chart.optLong("value"))
+                val name = chart.optString("title", chart.optString("label"))
+                val period = chart.optString("period")
+                if (id <= 0 || name.isBlank() || period.isBlank()) return@chart null
+                val artwork = chart.optString("headPicUrl").ifBlank { chart.optString("picUrl") }.https()
+                val tracks = jsonObjects(chart.optJSONArray("song")).take(3).mapNotNull { track ->
+                    val title = track.optString("title")
+                    title.takeIf(String::isNotBlank)?.let { NeteaseChartTrackPreview(it, track.optString("singerName")) }
+                }
+                val color = chart.optJSONObject("magicColor")
+                val accent = if (color == null) 0xFF269C74 else {
+                    0xFF000000L or (color.optLong("r") shl 16) or (color.optLong("g") shl 8) or color.optLong("b")
+                }
+                QqChart(CloudPlaylist(id, name, chart.optInt("totalNum"), artwork, provider = PROVIDER_QQ),
+                    period, chart.optString("updateTips"), tracks, accent)
+            }.distinctBy { it.playlist.id }
+            if (charts.isEmpty()) null else QqChartGroup(group.optString("groupName", group.optString("title")), charts)
+        }
+    }
+
+    internal suspend fun chartSongs(id: Long, period: String, offset: Int, refresh: Boolean): CloudPage<Song> =
+        withContext(Dispatchers.IO) {
+            val size = 50
+            val result = cachedJson("chart/$id/$period/$offset", CloudMetadataCache.FRESH_MS, refresh) {
+                if (usingCustomEndpoint) requestBlocking("top", mapOf(
+                    "id" to "$id", "period" to period, "pageNo" to "${offset / size + 1}", "pageSize" to "$size",
+                )).optJSONObject("data") ?: throw IOException("INVALID_RESPONSE")
+                else official.catalogRequest("musicToplist.ToplistInfoServer", "GetDetail", mapOf(
+                    "topId" to id, "period" to period, "offset" to offset, "num" to size,
+                ))
+            }
+            val rows = result.optJSONArray("songInfoList") ?: result.optJSONArray("list") ?: throw IOException("INVALID_RESPONSE")
+            val total = result.optJSONObject("data")?.optInt("totalNum") ?: result.optInt("total")
+            trackPage(rows, offset, size, total)
+        }
+
+    internal suspend fun dailySongs(): List<Song> = withContext(Dispatchers.IO) {
+        val tracks = if (usingCustomEndpoint) {
+            parseAlbumTracks(requestBlocking("recommend/daily"))
+        } else {
+            val id = official.dailyPlaylistId() ?: return@withContext emptyList()
+            official.playlistSongs(id, ::parseSongs).items
+        }
+        tracks.distinctBy { it.key }.take(30)
+    }
+
+    internal suspend fun newSongs(): List<Song> = withContext(Dispatchers.IO) {
+        val data = cachedJson("new-songs", CloudMetadataCache.FRESH_MS) {
+            if (usingCustomEndpoint) {
+                requestBlocking("new/songs").optJSONObject("data") ?: throw IOException("INVALID_RESPONSE")
+            } else {
+                official.catalogRequest("newsong.NewSongServer", "get_new_song_info", mapOf("type" to 5))
+            }
+        }
+        parseSongs(data.optJSONArray("songlist") ?: data.optJSONArray("list") ?: throw IOException("INVALID_RESPONSE"))
+            .distinctBy { it.key }
+    }
+
+    internal suspend fun radarSongs(page: Int): List<Song> = withContext(Dispatchers.IO) {
+        val response = official.catalogRequest("music.recommend.TrackRelationServer", "GetRadarSong", mapOf(
+            "Page" to page, "ReqType" to 0, "FavSongs" to emptyList<Long>(), "EntranceSongs" to emptyList<Long>(),
+        ))
+        val rows = JSONArray()
+        jsonObjects(response.optJSONArray("VecSongs")).forEach { row ->
+            row.optJSONObject("Track")?.let { rows.put(it) }
+        }
+        parseSongs(rows)
+    }
+
+    internal suspend fun mostCollectedPlaylist(): QqCollectedPlaylist? = withContext(Dispatchers.IO) {
+        val result = cachedJson("collected-playlists", CloudMetadataCache.FRESH_MS) {
+            official.catalogRequest("music.playlist.PlaylistSquare", "GetRecommendFeed", mapOf("From" to 0, "Size" to 100))
+        }
+        jsonObjects(result.optJSONArray("List")).mapNotNull { it.optJSONObject("Playlist")?.optJSONObject("basic") }
+            .filter { it.optLong("tid") > 0 && it.optLong("fav_cnt") > 0 && it.optString("title").isNotBlank() }
+            .maxByOrNull { it.optLong("fav_cnt") }
+            ?.let {
+                val playlist = CloudPlaylist(
+                    it.optLong("tid"), it.optString("title"), it.optInt("song_cnt"),
+                    it.optJSONObject("cover")?.optString("default_url").orEmpty().https(), provider = PROVIDER_QQ,
+                )
+                QqCollectedPlaylist(playlist, it.optLong("fav_cnt"))
+            }
+    }
+
+    internal suspend fun discoverAlbums(refresh: Boolean = false): List<CatalogAlbum> = withContext(Dispatchers.IO) {
+        val size = 20
+        val result = cachedJson("discover-albums", CloudMetadataCache.FRESH_MS, refresh) {
+            if (usingCustomEndpoint) requestBlocking("new/album", mapOf("type" to "1", "num" to "$size"))
+                .optJSONObject("data") ?: throw IOException("INVALID_RESPONSE")
+            else official.catalogRequest("newalbum.NewAlbumServer", "get_new_album_info", mapOf("area" to 0, "sin" to 0, "num" to size))
+        }
+        parseAlbums(result.optJSONArray("albums") ?: result.optJSONArray("list") ?: throw IOException("INVALID_RESPONSE"))
     }
 
     suspend fun playlists(refresh: Boolean = false): CloudPage<CloudPlaylist> = withContext(Dispatchers.IO) {
@@ -260,7 +475,7 @@ class QqMusicApi(
                     val arr = cached.optJSONArray("items") ?: JSONArray()
                     val items = List(arr.length()) { i ->
                         val o = arr.getJSONObject(i)
-                        CloudPlaylist(o.getLong("id"), o.optString("name"), o.optInt("count"), o.optString("artwork"), o.optInt("specialType"), provider = PROVIDER_QQ)
+                        CloudPlaylist(o.getLong("id"), o.optString("name"), o.optInt("count"), o.optString("artwork"), o.optInt("specialType"), o.optLong("creatorId", 0L), provider = PROVIDER_QQ)
                     }
                     return@withContext CloudPage(items, items.size, false, items.size)
                 }
@@ -269,7 +484,7 @@ class QqMusicApi(
                 if (page.items.isNotEmpty()) {
                     val arr = JSONArray().apply {
                         page.items.forEach { p ->
-                            put(JSONObject().put("id", p.id).put("name", p.name).put("count", p.count).put("artwork", p.artwork).put("specialType", p.specialType))
+                            put(JSONObject().put("id", p.id).put("name", p.name).put("count", p.count).put("artwork", p.artwork).put("specialType", p.specialType).put("creatorId", p.creatorId))
                         }
                     }
                     metadataCache?.write(cacheKey, JSONObject().put("items", arr))
@@ -340,6 +555,71 @@ class QqMusicApi(
         }
         parseAlbumTracks(json)
     }
+
+    internal suspend fun albumPage(remoteId: String, offset: Int, refresh: Boolean): CloudCatalogPage =
+        withContext(Dispatchers.IO) {
+            if (usingCustomEndpoint) {
+                val json = cachedJson("album/songs/$remoteId", CloudMetadataCache.FRESH_MS, refresh) {
+                    requestBlocking("album/songs", mapOf("albummid" to remoteId))
+                }
+                val tracks = parseAlbumTracks(json)
+                return@withContext CloudCatalogPage("", "", CloudPage(tracks, tracks.size, false, tracks.size))
+            }
+            val size = 50
+            val songs = cachedJson("official-album/$remoteId/$offset", CloudMetadataCache.FRESH_MS, refresh) {
+                official.albumSongs(remoteId, offset, size)
+            }
+            val details = if (offset == 0) cloudSection {
+                cachedJson("official-album-info/$remoteId", CloudMetadataCache.FRESH_MS, refresh) {
+                    val params = remoteId.toLongOrNull()?.let { mapOf("albumId" to it) } ?: mapOf("albumMId" to remoteId)
+                    official.catalogRequest("music.musichallAlbum.AlbumInfoServer", "GetAlbumDetail", params)
+                }
+            } else null
+            val album = details?.optJSONObject("basicInfo")
+            val artists = jsonObjects(details?.optJSONArray("singer")).mapNotNull(::parseArtist)
+            val albumMid = album?.optString("pmid").orEmpty().ifBlank { album?.optString("albumMid").orEmpty() }
+            val info = album?.let {
+                CatalogInfo(
+                    artistId = artists.firstOrNull()?.id ?: 0L,
+                    artist = artists.joinToString(" / ") { artist -> artist.name },
+                    published = parseQqDateMs(it.optString("publishDate")),
+                    company = details.optJSONObject("company")?.optString("name").orEmpty(),
+                    description = it.optString("desc"),
+                )
+            }
+            val page = trackPage(songs.optJSONArray("songList") ?: throw IOException("INVALID_RESPONSE"),
+                offset, size, songs.optInt("totalNum"))
+            CloudCatalogPage(album?.optString("albumName").orEmpty(), qqAlbumArt(albumMid), page, info)
+        }
+
+    internal suspend fun artistPage(remoteId: String, offset: Int, refresh: Boolean): CloudCatalogPage =
+        withContext(Dispatchers.IO) {
+            val size = 50
+            val data = cachedJson("artist/$remoteId/$offset", CloudMetadataCache.FRESH_MS, refresh) {
+                if (usingCustomEndpoint) requestBlocking("singer/songs", mapOf(
+                    "singermid" to remoteId, "page" to "${offset / size + 1}", "num" to "$size",
+                )).optJSONObject("data") ?: throw IOException("INVALID_RESPONSE")
+                else official.catalogRequest("music.web_singer_info_svr", "get_singer_detail_info", mapOf(
+                    "singermid" to remoteId, "sort" to 5, "sin" to offset, "num" to size,
+                ))
+            }
+            val artist = (data.optJSONObject("singer_info") ?: data.optJSONObject("singer"))?.let(::parseArtist)
+            val total = data.optInt("total_song", data.optInt("total"))
+            val rows = data.optJSONArray("songlist") ?: data.optJSONArray("list") ?: throw IOException("INVALID_RESPONSE")
+            val info = if (offset == 0) CatalogInfo(
+                artistId = artist?.id ?: 0L, artist = artist?.name.orEmpty(),
+                description = data.optString("desc").ifBlank { data.optString("singer_brief") },
+                albums = cloudSection { artistAlbums(remoteId).items.take(12) }.orEmpty(),
+                artistSongCount = total, artistAlbumCount = data.optInt("total_album"),
+            ) else null
+            CloudCatalogPage(artist?.name.orEmpty(), artist?.artwork.orEmpty(), trackPage(rows, offset, size, total), info)
+        }
+
+    private fun trackPage(rows: JSONArray, offset: Int, size: Int, total: Int): CloudPage<Song> {
+        val next = offset + rows.length()
+        val hasMore = rows.length() > 0 && if (total > 0) next < total else rows.length() >= size
+        return CloudPage(parseSongs(rows), next, hasMore, total.takeIf { it > 0 })
+    }
     suspend fun subscribeAlbum(albumMidOrId: String, subscribe: Boolean) = withContext(Dispatchers.IO) {
         if (!usingCustomEndpoint) {
             official.subscribeAlbum(albumMidOrId, subscribe)
@@ -353,10 +633,17 @@ class QqMusicApi(
         val page = offset / pageSize.coerceAtLeast(1) + 1
         val data = request("singer/album", mapOf("singermid" to singerMidOrId, "pageNo" to "$page", "pageSize" to "$pageSize"))
             .optJSONObject("data")
-        val albums = parseAlbums(data?.optJSONArray("list") ?: JSONArray())
+        val rows = data?.optJSONArray("list") ?: JSONArray()
         val total = data?.optInt("total", 0) ?: 0
-        val hasMore = albums.isNotEmpty() && (if (total > 0) offset + albums.size < total else albums.size >= pageSize)
-        CloudPage(albums, offset + albums.size, hasMore, total.takeIf { it > 0 })
+        val next = page * pageSize
+        val hasMore = rows.length() > 0 && if (total > 0) next < total else rows.length() >= pageSize
+        CloudPage(parseAlbums(rows), next, hasMore, total.takeIf { it > 0 })
+    }
+
+    internal suspend fun publicSongDetail(mid: String): Song? = withContext(Dispatchers.IO) {
+        if (usingCustomEndpoint || !mid.matches(Regex("[A-Za-z0-9]{1,64}"))) return@withContext null
+        val raw = official.primaryTrack(mid) ?: return@withContext null
+        parseSongs(JSONArray().put(raw)).singleOrNull { it.uri == "aura://qqmusic/$mid" }
     }
 
     internal fun confirmsPublicPlayback(songmid: String): Boolean =
@@ -442,20 +729,24 @@ class QqMusicApi(
             .firstOrNull { it.isNotBlank() && !it.equals("null", ignoreCase = true) }
             .orEmpty()
         val rawId = album.optLong("albumID", album.optLong("albumid", album.optLong("albumId", album.optLong("id"))))
-        val id = rawId.takeIf { it > 0L } ?: mid.takeIf { it.isNotBlank() }?.let { it.hashCode().toLong() and 0x7fffffffL } ?: 0L
+        val id = qqCatalogId(rawId, mid)
         val title = album.optString("albumName", album.optString("albumname", album.optString("album_name", album.optString("name"))))
-        if (id <= 0L && title.isBlank()) return@mapNotNull null
-        val singer = album.optJSONArray("singer")?.optJSONObject(0) ?: album.optJSONObject("singer")
-        val artistId = album.optLong("singerID", album.optLong("singerId", singer?.optLong("id") ?: defaultArtistId))
-        val artist = album.optString("singerName", album.optString("singername", singer?.optString("name").orEmpty()))
+        if (id <= 0L || title.isBlank()) return@mapNotNull null
+        val singers = jsonObjects(album.optJSONArray("singer") ?: album.optJSONArray("singers") ?: album.optJSONArray("singer_list"))
+            .ifEmpty { listOfNotNull(album.optJSONObject("singer")) }.mapNotNull(::parseArtist)
+        val artistId = album.optLong("singerID", album.optLong("singerId", album.optLong("singer_id",
+            singers.firstOrNull()?.id ?: defaultArtistId)))
+        val artist = album.optString("singerName", album.optString("singername", album.optString("singer_name",
+            singers.joinToString(" / ") { it.name })))
         val artwork = album.optString("albumPic", album.optString("picUrl", album.optString("pic"))).https()
-            .ifBlank { mid.takeIf { it.isNotBlank() }?.let { "https://y.qq.com/music/photo_new/T002R500x500M000$it.jpg" }.orEmpty() }
+            .ifBlank { qqAlbumArt(album.optString("pmid").ifBlank { album.optJSONObject("photo")?.optString("pic_mid").orEmpty() }.ifBlank { mid }) }
         val embeddedTracks = parseAlbumTracks(album)
         val rawCount = album.optInt("totalNum", album.optInt("song_count", album.optInt("songCount", album.optInt("cur_song_num", album.optInt("size", 0)))))
         val rawType = album.optString("albumType", album.optString("albumtype", album.optString("album_type", album.optString("type"))))
             .takeUnless { it.all(Char::isDigit) }.orEmpty()
         val published = album.optLong("publishTime", 0L).takeIf { it > 0L }
-            ?: parseQqDateMs(album.optString("publishDate", album.optString("pubTime", album.optString("aDate"))))
+            ?: parseQqDateMs(album.optString("publishDate", album.optString("publicTime", album.optString("pub_time",
+                album.optString("release_time", album.optString("pubTime", album.optString("aDate")))))))
         CatalogAlbum(
             id = id,
             title = title,
@@ -467,8 +758,28 @@ class QqMusicApi(
             type = rawType,
             tracks = embeddedTracks,
             provider = PROVIDER_QQ,
-            platformId = mid.ifBlank { rawId.takeIf { it > 0 }?.toString().orEmpty() },
+            remoteId = mid.ifBlank { rawId.takeIf { it > 0 }?.toString().orEmpty() },
         )
+    }
+
+    private fun jsonObjects(array: JSONArray?): List<JSONObject> =
+        if (array == null) emptyList() else (0 until array.length()).mapNotNull(array::optJSONObject)
+
+    private fun qqCatalogId(id: Long, mid: String): Long =
+        id.takeIf { it > 0 } ?: mid.takeIf(String::isNotBlank)?.let { it.hashCode().toLong() and 0x7fffffffL } ?: 0L
+
+    private fun qqAlbumArt(mid: String): String =
+        if (mid.isBlank()) "" else "https://y.qq.com/music/photo_new/T002R500x500M000$mid.jpg"
+
+    private fun parseArtist(singer: JSONObject): SongArtist? {
+        val mid = singer.optString("mid", singer.optString("singerMID", singer.optString("singer_mid")))
+        val name = singer.optString("name", singer.optString("singerName", singer.optString("singer_name")))
+        if (name.isBlank()) return null
+        val id = qqCatalogId(singer.optLong("id", singer.optLong("singerID", singer.optLong("singer_id"))), mid)
+        val artwork = singer.optString("singerPic").https().ifBlank {
+            if (mid.isBlank()) "" else "https://y.gtimg.cn/music/photo_new/T001R500x500M000$mid.jpg"
+        }
+        return SongArtist(id, name, artwork, mid, aliases = singer.artistAliases())
     }
 
     private fun parseQqDateMs(raw: String): Long {
@@ -482,29 +793,36 @@ class QqMusicApi(
     }
 
     internal fun parseSongs(array: JSONArray): List<Song> = (0 until array.length()).mapNotNull { i ->
-        val o = array.optJSONObject(i)?.let { it.optJSONObject("songInfo") ?: it } ?: return@mapNotNull null
+        val o = array.optJSONObject(i)?.let { it.optJSONObject("songInfo") ?: it.optJSONObject("musicData") ?: it }
+            ?: return@mapNotNull null
         val mid = o.optString("songmid", o.optString("mid"))
         if (mid.isBlank()) return@mapNotNull null
         val trackId = o.optLong("songid", o.optLong("id")).takeIf { it > 0 }
-        val id = trackId ?: (mid.hashCode().toLong() and 0x7fffffffL)
-        val singers = o.optJSONArray("singer") ?: JSONArray()
-        val artist = (0 until singers.length()).mapNotNull { singers.optJSONObject(it)?.optString("name")?.takeIf(String::isNotBlank) }.joinToString(" / ")
-        val albumMid = o.optString("albummid", o.optJSONObject("album")?.optString("mid").orEmpty())
-        val album = o.optString("albumname", o.optJSONObject("album")?.optString("name").orEmpty())
+        val id = qqCatalogId(trackId ?: 0L, mid)
+        val singers = jsonObjects(o.optJSONArray("singer")).mapNotNull(::parseArtist)
+        val artist = singers.joinToString(" / ") { it.name }
+        val albumInfo = o.optJSONObject("album")
+        val albumMid = o.optString("albummid", albumInfo?.optString("mid").orEmpty())
+        val albumId = qqCatalogId(o.optLong("albumid", albumInfo?.optLong("id") ?: 0L), albumMid)
+        val album = o.optString("albumname", albumInfo?.optString("name").orEmpty())
         val seconds = o.optLong("interval", 0L)
         if (o.has("file")) official.rememberTrackInfo(mid, o, seconds)
         val pay = o.optJSONObject("pay")
         val vip = pay?.optInt("pay_play", pay.optInt("payplay", 0)) == 1 || o.optInt("isvip", 0) == 1
-        Song(id, o.optString("songname", o.optString("name", o.optString("title"))), artist, album, 0, 0, seconds * 1000L,
-            "aura://qqmusic/$mid", albumMid.takeIf { it.isNotBlank() }?.let { "https://y.qq.com/music/photo_new/T002R500x500M000$it.jpg" }.orEmpty(),
-            cloud = true, provider = PROVIDER_QQ, vip = vip,
+        Song(id, o.optString("songname", o.optString("name", o.optString("title"))), artist, album, albumId,
+            singers.firstOrNull()?.id ?: 0L, seconds * 1000L, "aura://qqmusic/$mid",
+            qqAlbumArt(albumInfo?.optString("pmid").orEmpty().ifBlank { albumMid }),
+            track = o.optInt("index_album", o.optInt("belongCD")),
+            year = o.optString("time_public", o.optString("pubtime")).take(4).toIntOrNull()?.takeIf { it in 1000..9999 } ?: 0,
+            cloud = true, artists = singers, provider = PROVIDER_QQ, vip = vip, albumRemoteId = albumMid,
             qqPublicPlayback = !vip && pay?.optInt("pay_play", pay.optInt("payplay", -1)) == 0,
             qqTrackId = trackId, qqMediaMid = o.optJSONObject("file")?.optString("media_mid").orEmpty(),
-            qqAlbumMid = albumMid, qqArtistMid = singers.optJSONObject(0)?.let {
+            qqAlbumMid = albumMid, qqArtistMid = o.optJSONArray("singer")?.optJSONObject(0)?.let {
                 it.optString("mid").ifBlank { it.optString("singer_mid") }
                     .ifBlank { it.optLong("id").takeIf { id -> id > 0L }?.toString().orEmpty() }
             }.orEmpty(), isrc = validIsrc(o.optString("isrc", o.optString("ISRC"))),
-            recordingVersion = o.optString("versionName").take(100))
+            recordingVersion = o.optString("versionName").take(100),
+            lxQualitySizes = qqLxQualitySizes(o.optJSONObject("file")))
     }
 
     private fun String.https() = if (startsWith("http://")) "https://" + removePrefix("http://") else this

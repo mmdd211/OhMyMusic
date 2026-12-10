@@ -17,6 +17,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -40,14 +41,15 @@ import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.*
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
-import top.yukonga.miuix.kmp.blur.LayerBackdrop as MiuixLayerBackdrop
+import top.yukonga.miuix.kmp.blur.Backdrop as MiuixBackdrop
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop as rememberMiuixLayerBackdrop
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 internal val LocalAuraCouiBackdrop = staticCompositionLocalOf<CouiBackdrop?> { null }
@@ -67,6 +69,7 @@ internal fun AppPage(
     useLegacyTopBarBackdrop: Boolean = pageBackground != null,
     topBarTint: ComposeColor? = null,
     recordCouiBackdrop: Boolean = false,
+    rasterizeBackdropContent: Boolean = false,
     header: @Composable () -> Unit = {},
     overlay: @Composable BoxScope.() -> Unit = {},
     coveredBlur: Dp = 0.dp,
@@ -84,24 +87,23 @@ internal fun AppPage(
         drawRect(materialTint)
         drawContent()
     } else null
-    val progressiveBackdrop = rememberMiuixLayerBackdrop {
+    val progressiveRecording = if (!rasterizeBackdropContent) rememberMiuixLayerBackdrop {
         drawRect(materialTint)
         drawContent()
-    }
-    val collapsedFraction = scroll.state.collapsedFraction.coerceIn(0f, 1f)
-    val topBarMaterialProgress by animateFloatAsState(
-        targetValue = collapsedFraction,
-        animationSpec = tween(280, easing = FastOutSlowInEasing),
-        label = "topBarMaterialProgress",
-    )
+    } else null
+    val progressiveBackdrop = progressiveRecording ?: rememberMiuixBackdropFromKyant(backdrop)
+    val toolbarCollapse = remember(scroll) { { scroll.state.collapsedFraction.coerceIn(0f, 1f) } }
+    val recordedBackdropProgress = if (progressiveRecording != null) {
+        animateFloatAsState(toolbarCollapse(), tween(280, easing = FastOutSlowInEasing), label = "topBarMaterialProgress")
+    } else null
     val recordProgressiveBackdrop = !useLegacyTopBarBackdrop && uiStyle != AppUiStyle.MATERIAL &&
-        LocalAdvancedMaterialEnabled.current && topBarMaterialProgress > 0f
+        LocalAdvancedMaterialEnabled.current && (recordedBackdropProgress?.value ?: 0f) > 0f
     val provideScope: @Composable (@Composable () -> Unit) -> Unit = { inner ->
         if (couiBackdrop != null) ProvideCouiBackdrop(couiBackdrop, inner) else inner()
     }
     CompositionLocalProvider(
         LocalToolbarBackdrop provides backdrop,
-        LocalToolbarCollapsed provides collapsedFraction,
+        LocalToolbarCollapsed provides toolbarCollapse,
         LocalDialogBackdrop provides backdrop,
         LocalAuraCouiBackdrop provides couiBackdrop,
     ) {
@@ -116,6 +118,11 @@ internal fun AppPage(
         floatingToolbar = floatingToolbar,
         floatingToolbarPosition = floatingToolbarPosition,
         topBar = {
+            val collapsedFraction = toolbarCollapse()
+            // A shared recording needs no page-body update when the toolbar collapses.
+            val topBarMaterialProgress by recordedBackdropProgress ?: animateFloatAsState(
+                collapsedFraction, tween(280, easing = FastOutSlowInEasing), label = "topBarMaterialProgress",
+            )
             if (uiStyle == AppUiStyle.MATERIAL) {
                 val scheme = rememberActiveExpressiveScheme()
                 val scrolledColor = topBarTint ?: scheme.surfaceContainer
@@ -289,8 +296,16 @@ internal fun AppPage(
             if (useLegacyTopBarBackdrop && pageBackground != null) Modifier else Modifier.layerBackdrop(backdrop)
         )
         val contentModifier = if (couiBackdrop != null) baseContentModifier.couiBackdrop(couiBackdrop) else baseContentModifier
+        val backdropModifier = if (recordProgressiveBackdrop && progressiveRecording != null) contentModifier.miuixLayerBackdrop(progressiveRecording)
+            else contentModifier
         Box(
-            if (recordProgressiveBackdrop) contentModifier.miuixLayerBackdrop(progressiveBackdrop) else contentModifier
+            // Both the toolbar glass and the scroll-edge blur read the same list and artwork.
+            when {
+                rasterizeBackdropContent ->
+                    backdropModifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                usesMochiGlass() -> backdropModifier.graphicsLayer()
+                else -> backdropModifier
+            }
         ) {
             if (!useLegacyTopBarBackdrop) pageBackground?.invoke(this)
             CompositionLocalProvider(LocalPageScroll provides scroll) { content(padding, scroll) }
@@ -304,7 +319,7 @@ internal fun AppPage(
 
 @Composable
 private fun ProgressiveTopBarMaterial(
-    backdrop: MiuixLayerBackdrop,
+    backdrop: MiuixBackdrop?,
     collapsedFraction: Float,
     tint: ComposeColor,
     progressiveBlurRadius: Float = PROGRESSIVE_TOP_BAR_BLUR_RADIUS,
@@ -392,7 +407,7 @@ private fun LegacyProgressiveTopBarBackground(
 
 @Composable
 private fun ProgressiveTopBarBackground(
-    backdrop: MiuixLayerBackdrop,
+    backdrop: MiuixBackdrop?,
     progress: Float,
     tint: ComposeColor,
     blurRadius: Float = PROGRESSIVE_TOP_BAR_BLUR_RADIUS,
@@ -404,7 +419,7 @@ private fun ProgressiveTopBarBackground(
         return
     }
     Box(modifier.graphicsLayer { alpha = progress }) {
-        Box(
+        if (backdrop != null) Box(
             Modifier.matchParentSize().progressiveTextureBlur(
                 backdrop = backdrop,
                 shape = androidx.compose.ui.graphics.RectangleShape,
@@ -500,7 +515,7 @@ private val MaterialArrowBackIcon: ImageVector by lazy {
 private fun GlassBackButton(backdrop: LayerBackdrop, collapsedFraction: Float, onClick: () -> Unit) {
     val useArrowBack = LocalAppUiStyle.current == AppUiStyle.MATERIAL
     GlassToolbarIconButton(
-        icon = if (useArrowBack) MaterialArrowBackIcon else MiuixIcons.Regular.ChevronBackward,
+        icon = if (useArrowBack) MaterialArrowBackIcon else MiuixIcons.Symbol.ChevronBackward.toImageVector(),
         description = tr("\u8fd4\u56de", "\u8fd4\u56de"),
         onClick = onClick,
         backdrop = backdrop,
@@ -515,7 +530,7 @@ internal fun GlassToolbarIconButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     description: String,
     backdrop: Backdrop? = LocalToolbarBackdrop.current,
-    collapsedFraction: Float = LocalToolbarCollapsed.current,
+    collapsedFraction: Float = LocalToolbarCollapsed.current(),
     containerPadding: PaddingValues = PaddingValues(horizontal = 2.dp),
     iconTranslationX: Dp = 0.dp,
     surfaceAlpha: Float = TOOLBAR_GLASS_SURFACE_ALPHA,

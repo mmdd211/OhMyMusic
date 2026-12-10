@@ -30,7 +30,7 @@ Thank you for contributing to OhMyMusic. These guidelines keep changes reviewabl
 
 - Android Studio Narwhal (2025.1) or later
 - JDK 21 (matching CI; minimum JDK 17+)
-- Android SDK 37
+- Android SDK 37.2
 - A test device or emulator running Android 13 (API 33) or later
 
 Open the project in Android Studio, allow Gradle sync to complete, and verify your change with:

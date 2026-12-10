@@ -33,6 +33,13 @@ class NavigationMaterialCodecTest {
         assertEquals(defaults[NavigationStyle.LIQUID_GLASS], decoded[NavigationStyle.LIQUID_GLASS])
     }
 
+    @Test fun existingFloatingRecipeDoesNotSetNewNavigationStyles() {
+        val decoded = NavigationMaterialCodec.decode("""{"hyper_os_floating":{"blur":17,"selectionOpacity":9}}""")
+        assertEquals(17, decoded.getValue(NavigationStyle.HYPER_OS_FLOATING).blur)
+        assertEquals(NavigationMaterial(), decoded.getValue(NavigationStyle.HYPER_OS))
+        assertEquals(NavigationMaterial(selectionOpacity = 169), decoded.getValue(NavigationStyle.SOFT_GLASS))
+    }
+
     @Test fun untrustedImportedValuesStayWithinRendererBounds() {
         val decoded = NavigationMaterialCodec.decode("""{"liquid_glass":{"blur":9999,"opacity":-42,"refraction":9999,"thickness":-1,"highlight":9999,"selectionOpacity":9999,"pressBoost":-1}}""")
         assertEquals(NavigationMaterial(blur = 300, opacity = 0, refraction = 200,

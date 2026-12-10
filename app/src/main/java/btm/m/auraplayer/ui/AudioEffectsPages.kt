@@ -581,8 +581,17 @@ private fun decimal(v: Double) = String.format(Locale.ROOT, "%.1f", v)
         }
         is UsbExclusiveStatus.Fallback -> tr("audio_usb_exclusive_fallback", "%s 当前采样率或接口暂不兼容，已回退系统输出").format(status.deviceName)
     }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    HandleSettingsHighlightScroll(listState) { targetId ->
+        when (targetId) {
+            "audio_decoder_mode", "audio_usb_exclusive" -> 0
+            "audio_blacklist" -> 1
+            else -> null
+        }
+    }
     LazyColumn(
         pageContentModifier(),
+        state = listState,
         contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -618,16 +627,18 @@ private fun decimal(v: Double) = String.format(Locale.ROOT, "%.1f", v)
                 tr("audio_decoder_system_first", "系统解码优先（FFmpeg 补充）"),
                 tr("audio_decoder_system_only", "仅系统原生解码"),
             )
-            GlassDropdownPreference(
-                title = tr("audio_decoder_mode", "音频解码方式"),
-                items = decoderModeLabels,
-                selectedIndex = decoderModes.indexOf(state.decoderMode).coerceAtLeast(0),
-                backdrop = LocalToolbarBackdrop.current,
-            ) { index ->
-                val selectedMode = decoderModes[index]
-                if (selectedMode != state.decoderMode) {
-                    store.audio(decoderMode = selectedMode)
-                    decoderNoticeMode = selectedMode
+            SettingsHighlightItem("audio_decoder_mode") {
+                GlassDropdownPreference(
+                    title = tr("audio_decoder_mode", "音频解码方式"),
+                    items = decoderModeLabels,
+                    selectedIndex = decoderModes.indexOf(state.decoderMode).coerceAtLeast(0),
+                    backdrop = LocalToolbarBackdrop.current,
+                ) { index ->
+                    val selectedMode = decoderModes[index]
+                    if (selectedMode != state.decoderMode) {
+                        store.audio(decoderMode = selectedMode)
+                        decoderNoticeMode = selectedMode
+                    }
                 }
             }
             SwitchPreference(
@@ -635,21 +646,23 @@ private fun decimal(v: Double) = String.format(Locale.ROOT, "%.1f", v)
                 summary = tr("audio_native_previous_summary", "播放超过 3 秒时点击上一首回到歌曲开头，否则切换至上一首"),
                 checked = state.nativePreviousBehavior,
             ) { store.audio(nativePrevious = it) }
-            SwitchPreference(
-                title = tr("audio_usb_exclusive", "USB 独占输出"),
-                summary = usbExclusiveSummary,
-                checked = state.usbExclusive,
-            ) { enabled ->
-                store.audio(usbExclusive = enabled)
-                if (enabled) {
-                    val usbDevice = UsbAudioDevice.getInstance(context)
-                    val dac = usbDevice.findUsbAudioDevice()
-                    if (dac != null && !usbDevice.hasPermission(dac)) {
-                        usbDevice.requestPermission(dac) {
+            SettingsHighlightItem("audio_usb_exclusive") {
+                SwitchPreference(
+                    title = tr("audio_usb_exclusive", "USB 独占输出"),
+                    summary = usbExclusiveSummary,
+                    checked = state.usbExclusive,
+                ) { enabled ->
+                    store.audio(usbExclusive = enabled)
+                    if (enabled) {
+                        val usbDevice = UsbAudioDevice.getInstance(context)
+                        val dac = usbDevice.findUsbAudioDevice()
+                        if (dac != null && !usbDevice.hasPermission(dac)) {
+                            usbDevice.requestPermission(dac) {
+                                store.refreshUsbStatus()
+                            }
+                        } else {
                             store.refreshUsbStatus()
                         }
-                    } else {
-                        store.refreshUsbStatus()
                     }
                 }
             }

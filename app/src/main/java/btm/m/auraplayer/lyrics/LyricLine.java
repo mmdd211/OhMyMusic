@@ -99,6 +99,14 @@ public final class LyricLine {
     public String getTranslation() { return translation; }
     public String getRoma() { return roma; }
     public int getStart() { return start; }
+    public int getEnd() { return end; }
+    public boolean isOpposite() { return opposite; }
+    public LyricLine getBackgroundLine() { return bg; }
+    public int[] getSyllableStarts() { return sylStart == null ? null : sylStart.clone(); }
+    public int[] getSyllableEnds() { return sylEnd == null ? null : sylEnd.clone(); }
+    public int[] getCharacterEnds() { return charEnd == null ? null : charEnd.clone(); }
+    public boolean hasWordTiming() { return sylStart != null; }
+    public float sungCharProgress(int ms) { return sungChars(ms); }
 
     /**
      * The text drawn under the line for the switches in mode (LockLyrics.below()): the

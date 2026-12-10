@@ -25,7 +25,7 @@ class AlternatePlaybackTest {
             else -> platform.lxId
         }
         val song = Song(17, "Track", "Artist", "Album", albumId = 34, duration = 120_000,
-            uri = "aura://$path/$id", cloud = true, qqTrackId = 17, qqMediaMid = "media-mid", qqAlbumMid = "album-mid")
+            uri = "aura://$path/$id", cloud = true, qqTrackId = 17, qqMediaMid = "mediaMid", qqAlbumMid = "album-mid")
         return CatalogMatch(song, requireNotNull(song.recording()), confidence)
     }
 
@@ -44,20 +44,20 @@ class AlternatePlaybackTest {
 
     @Test fun theSameScriptGetsTheMatchedPlatformIdAndKeepsDistinctAttempts() {
         val original = match(MusicPlatform.NETEASE, "17")
-        val target = match(MusicPlatform.QQ, "qq-mid")
+        val target = match(MusicPlatform.QQ, "qqMid")
         val request = target.lxTrack().request(LxQuality.STANDARD)
         val info = request.getJSONObject("info").getJSONObject("musicInfo")
 
         assertEquals("tx", request.getString("source"))
-        assertEquals("qq-mid", info.getString("songmid"))
-        assertEquals("media-mid", info.getJSONObject("meta").getString("strMediaMid"))
+        assertEquals("qqMid", info.getString("songmid"))
+        assertEquals("mediaMid", info.getString("strMediaMid"))
         assertNotEquals(lxRouteId(original.recording.ref, "script"), lxRouteId(target.recording.ref, "script"))
-        assertEquals("lx:script:tx:qq-mid", lxRouteId(target.recording.ref, "script"))
+        assertEquals("lx:script:tx:qqMid", lxRouteId(target.recording.ref, "script"))
         assertTrue(listOf(match(MusicPlatform.QQ, "other", RecordingMatch.REVIEW)).automaticAlternates(null).isEmpty())
     }
 
     @Test fun savedLxKuwoRecordingUsesItsOwnIdWithoutAnOnlineCatalogTrack() {
-        val original = match(MusicPlatform.QQ, "qq-mid").recording
+        val original = match(MusicPlatform.QQ, "qqMid").recording
         val backup = """{"type":"playListPart_v2","data":{"id":"saved","name":"Test","list":[
             {"source":"kw","name":"Track","singer":"Artist","interval":"02:00",
             "meta":{"songId":"41","albumName":"Album","albumId":"37"}}]}}"""
@@ -72,11 +72,11 @@ class AlternatePlaybackTest {
         assertEquals("41", info.getString("songmid"))
         assertEquals("41", info.getJSONObject("meta").getString("songId"))
         assertEquals("37", info.getJSONObject("meta").getString("albumId"))
-        assertEquals(TrackRef(MusicPlatform.QQ, "qq-mid"), original.ref)
+        assertEquals(TrackRef(MusicPlatform.QQ, "qqMid"), original.ref)
     }
 
     @Test fun savedKuwoResultsKeepVersionAndConfidenceChecks() {
-        val original = match(MusicPlatform.QQ, "qq-mid").recording
+        val original = match(MusicPlatform.QQ, "qqMid").recording
         val review = LibraryTrack(TrackRef(MusicPlatform.KUWO, "41"), "Track", "Artist", "Compilation", duration = 121_000)
         val live = review.copy(ref = TrackRef(MusicPlatform.KUWO, "42"), recordingVersion = "Live")
         val invalid = review.copy(ref = TrackRef(MusicPlatform.KUWO, "missing"), album = original.album)
@@ -88,7 +88,7 @@ class AlternatePlaybackTest {
     }
 
     @Test fun kugouAlternatePassesItsNativeIdAndQualityHashesToAnLxSource() {
-        val original = match(MusicPlatform.QQ, "qq-mid").recording
+        val original = match(MusicPlatform.QQ, "qqMid").recording
         val baseHash = "a".repeat(32)
         val flacHash = "b".repeat(32)
         val backup = """{"type":"playListPart_v2","data":{"id":"kg","name":"Test","list":[
@@ -123,7 +123,7 @@ class AlternatePlaybackTest {
     }
 
     @Test fun oldKugouImportsUseKnownHashAndRejectAnIncompleteRecording() {
-        val original = match(MusicPlatform.QQ, "qq-mid").recording
+        val original = match(MusicPlatform.QQ, "qqMid").recording
         val baseHash = "c".repeat(32)
         val backup = """{"type":"playListPart","data":{"id":"kg-old","name":"Test","list":[
             {"source":"kg","name":"Track","singer":"Artist","interval":"02:00",
@@ -149,7 +149,7 @@ class AlternatePlaybackTest {
     }
 
     @Test fun matchesEveryKnownOnlinePlatformFromTheSavedCatalog() {
-        val original = match(MusicPlatform.QQ, "qq-mid").recording
+        val original = match(MusicPlatform.QQ, "qqMid").recording
         val hash = "d".repeat(32)
         val backup = """{"type":"playListPart_v2","data":{"name":"Test","list":[
             {"source":"wy","name":"Track","singer":"Artist","interval":"02:00",
@@ -177,11 +177,11 @@ class AlternatePlaybackTest {
             .lxTrack().request(LxQuality.STANDARD).getJSONObject("info").getJSONObject("musicInfo")
         assertEquals("QqMC804", qq.getString("songmid"))
         assertEquals("QqMedia805", qq.getString("strMediaMid"))
-        assertEquals(805, qq.getJSONObject("meta").getInt("id"))
+        assertEquals(805, qq.getInt("songId"))
     }
 
     @Test fun successiveStreamFailuresKeepEarlierAttemptsExcluded() {
-        val qq = lxRouteId(TrackRef(MusicPlatform.QQ, "qq-mid"), "chosen")
+        val qq = lxRouteId(TrackRef(MusicPlatform.QQ, "qqMid"), "chosen")
         val netease = lxRouteId(TrackRef(MusicPlatform.NETEASE, "801"), "chosen")
         val kg = lxRouteId(TrackRef(MusicPlatform.KUGOU, "hash"), "chosen")
         val kw = lxRouteId(TrackRef(MusicPlatform.KUWO, "803"), "chosen")
@@ -191,5 +191,13 @@ class AlternatePlaybackTest {
         assertEquals(listOf(qq, netease, kg, kw), second.toList())
         assertNull(nextPlaybackRouteExclusions(second.toList(), emptySet(), kg))
         assertNull(nextPlaybackRouteExclusions((1..15).map { "route:$it" }, emptySet(), "route:16"))
+    }
+
+    @Test fun onlyAWideEnoughScoreGapBreaksACrossPlatformTie() {
+        val best = match(MusicPlatform.QQ, "first").copy(score = 110)
+        val close = match(MusicPlatform.QQ, "second").copy(score = 105)
+        assertTrue(listOf(best, close).automaticAlternates(null).isEmpty())
+        assertEquals(listOf(best), listOf(close.copy(score = 100), best).automaticAlternates(null))
+        assertEquals(listOf(close), listOf(best, close).automaticAlternates(close.choice))
     }
 }

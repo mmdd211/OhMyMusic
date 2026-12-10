@@ -52,7 +52,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.audio.OutputWaveform
 import btm.m.auraplayer.playback.GlowProgressStyle
-import com.materialkolor.palettes.CorePalette
+import com.materialkolor.palettes.CorePalettes
 import kotlinx.coroutines.isActive
 import kotlin.math.PI
 import kotlin.math.ceil
@@ -62,8 +62,8 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /** Derives a rich saturated accent color from artwork Monet palette for glow progress bars. */
-internal fun vibrantCoverGlowColor(palette: CorePalette, isLightSurface: Boolean = false): Color {
-    val raw = Color(palette.a1.tone(if (isLightSurface) 46 else 62))
+internal fun vibrantCoverGlowColor(palette: CorePalettes, isLightSurface: Boolean = false): Color {
+    val raw = Color(palette.primary.tone(if (isLightSurface) 46 else 62))
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(raw.toArgb(), hsv)
     hsv[1] = hsv[1].coerceAtLeast(if (isLightSurface) 0.65f else 0.58f)

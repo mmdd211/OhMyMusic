@@ -105,7 +105,6 @@ import btm.m.auraplayer.ui.navigation.InteractiveHighlight
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.shadow.Shadow
@@ -115,10 +114,11 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 
@@ -395,7 +395,7 @@ private fun OobeFrame(
                 Row(Modifier.fillMaxWidth().height(76.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (back != null) {
                         Image(
-                            MiuixIcons.Regular.ChevronBackward,
+                            MiuixIcons.Symbol.ChevronBackward.toImageVector(),
                             tr("返回", "返回"),
                             Modifier.size(38.dp).clickable(onClick = back),
                             colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onBackground),
@@ -464,7 +464,7 @@ private fun OobeWelcomePage(next: () -> Unit) {
                 .clip(CircleShape)
                 .then(
                     if (advancedMaterial) {
-                        Modifier.drawBackdrop(
+                        Modifier.drawAppGlassBackdrop(
                             backdrop = backdrop,
                             shape = { CircleShape },
                             effects = {
@@ -500,7 +500,7 @@ private fun OobeWelcomePage(next: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Image(
-                MiuixIcons.Regular.ChevronForward,
+                MiuixIcons.Symbol.ChevronForward.toImageVector(),
                 tr("oobe_continue", "继续"),
                 Modifier.size(34.dp),
                 colorFilter = ColorFilter.tint(onBrandAccent),
@@ -703,13 +703,13 @@ private fun OobeStatusCard(
                     colorFilter = ColorFilter.tint(accent),
                 )
                 OobeStatusState.ACTION -> Image(
-                    MiuixIcons.Regular.ChevronForward,
+                    MiuixIcons.Symbol.ChevronForward.toImageVector(),
                     null,
                     Modifier.size(22.dp),
                     colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onSurfaceVariantSummary),
                 )
                 OobeStatusState.ERROR -> Image(
-                    MiuixIcons.Regular.Close,
+                    MiuixIcons.Symbol.Close1.toImageVector(),
                     null,
                     Modifier.size(24.dp),
                     colorFilter = ColorFilter.tint(Color(0xFFE53935)),
@@ -911,7 +911,7 @@ private fun OobeFeaturesPage(
         OobeFeatureItem(
             artwork = OobeFeatureArtwork.WIDGETS_REAR,
             badge = tr("oobe_feat_widget_badge", "多端触达"),
-            title = tr("oobe_feat_widget_title", "背屏协同与桌面小组件"),
+            title = tr("oobe_feat_widget_title", "背屏协同与桌面小部件"),
             description = tr(
                 "oobe_feat_widget_desc",
                 "提供多尺寸桌面灵动小组件，并适配背屏沉浸播放控制，息屏或桌面均可随手切歌。",
@@ -1461,7 +1461,7 @@ private fun OobeBackButton(onClick: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Image(
-            MiuixIcons.Regular.ChevronBackward,
+            MiuixIcons.Symbol.ChevronBackward.toImageVector(),
             tr("返回", "返回"),
             Modifier.size(27.dp),
             colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onSurface),

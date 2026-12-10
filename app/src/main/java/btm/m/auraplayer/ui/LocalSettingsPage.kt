@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -41,7 +42,8 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Music
+import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 import java.nio.ByteBuffer
@@ -129,12 +131,29 @@ fun LocalSettingsPage(model: AuraViewModel, padding: PaddingValues) {
     var avatarDialogOpen by remember { mutableStateOf(false) }
     var textTarget by remember { mutableStateOf<LocalProfileTextTarget?>(null) }
     var textDraft by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
+    HandleSettingsHighlightScroll(listState) { targetId ->
+        when (targetId) {
+            "disable_cloud" -> 0
+            else -> null
+        }
+    }
 
     LazyColumn(
         pageContentModifier(),
+        state = listState,
         contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item(key = "local_disable_cloud") {
+            SeamlessCard(
+                Modifier.fillMaxWidth(),
+                cornerRadius = 22.5.dp,
+                insideMargin = PaddingValues(0.dp),
+            ) {
+                InlineSettingControl(InlineSettingKey.DISABLE_CLOUD, model)
+            }
+        }
         item {
             Group(tr("local_home_profile", "首页展示")) {
                 Preference(
@@ -651,7 +670,7 @@ private fun LocalProfileImagePreview(
             )
         } else {
             Image(
-                imageVector = MiuixIcons.Regular.Music,
+                imageVector = MiuixIcons.Symbol.Music1.toImageVector(),
                 contentDescription = null,
                 modifier = Modifier.size(36.dp),
                 colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.primary),

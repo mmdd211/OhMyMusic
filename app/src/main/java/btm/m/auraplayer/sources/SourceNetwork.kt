@@ -1,5 +1,8 @@
 package btm.m.auraplayer.sources
 
+import btm.m.auraplayer.catalog.CatalogUnavailableException
+
+import btm.m.auraplayer.playback.RouteReason
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -7,6 +10,7 @@ import okhttp3.CookieJar
 import okhttp3.Dns
 import okhttp3.FormBody
 import okhttp3.HttpUrl
+import okhttp3.Interceptor
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
@@ -23,9 +27,13 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.Proxy
-import java.net.UnknownHostException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+
+private const val LX_HTTP_DEFAULT_TIMEOUT_MS = 13_000L
+
+internal fun lxHttpTimeoutMillis(options: JSONObject): Long =
+    options.optLong("timeout", LX_HTTP_DEFAULT_TIMEOUT_MS).coerceIn(1, LX_RESOLVE_TIMEOUT_MS)
 
 internal data class PrivateSourceOrigin(val host: String, val port: Int, val addresses: Set<String>)
 
@@ -33,6 +41,12 @@ internal data class SourceNetworkPermission(
     val publicHttp: Boolean = false,
     val privateHttps: PrivateSourceOrigin? = null,
 )
+
+internal class SourcePolicyException(
+    val reason: RouteReason,
+    message: String,
+    val redirect: Boolean = false,
+) : IOException(message)
 
 internal class SourceNetwork(
     private val online: () -> Boolean,
@@ -48,15 +62,47 @@ internal class SourceNetwork(
         }
     }
 
+    suspend fun catalogJson(url: HttpUrl): JSONObject {
+        val permission = SourceNetworkPermission()
+        val address = checkedUrl(url.toString(), permission)
+        val request = Request.Builder().url(address)
+            .header("Accept", "application/json")
+            .header("User-Agent", "OhMyMusic (recording catalog)")
+            .build()
+        return client(permission).newCall(request).withResponse(4_000) { response ->
+            if (response.code in setOf(401, 403, 451)) throw CatalogUnavailableException()
+            if (!response.isSuccessful) throw IOException("Catalog returned HTTP ${response.code}")
+            val body = response.body ?: throw IOException("Empty catalog response")
+            val bytes = body.byteStream().use { it.readLimited(524_288) }
+            JSONObject(bytes.toString(body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8))
+        }
+    }
+
     suspend fun request(
         rawUrl: String,
         options: JSONObject,
         permission: SourceNetworkPermission,
     ): JSONObject {
+        val request = scriptRequest(rawUrl, options, permission)
+        val timeout = lxHttpTimeoutMillis(options)
+        val scriptClient = client(permission).newBuilder()
+            .readTimeout(timeout, TimeUnit.MILLISECONDS)
+            .writeTimeout(timeout, TimeUnit.MILLISECONDS)
+            .build()
+        return scriptClient.newCall(request).withResponse(timeout) {
+            it.toLxHttpResponse(options.optBoolean("binary"))
+        }
+    }
+
+    internal fun scriptRequest(
+        rawUrl: String,
+        options: JSONObject,
+        permission: SourceNetworkPermission,
+    ): Request {
         val url = checkedUrl(rawUrl, permission)
         val method = options.optString("method", "GET").uppercase(Locale.ROOT)
         if (method !in supportedMethods) throw IOException("Unsupported request method")
-        val req = Request.Builder().url(url)
+        val req = Request.Builder().url(url).header("Accept", "application/json")
         val headers = options.optJSONObject("headers")
         headers?.keys()?.forEach { name ->
             if (name.lowercase(Locale.ROOT) !in transportHeaders &&
@@ -69,37 +115,24 @@ internal class SourceNetwork(
             "POST", "PUT", "PATCH" -> body ?: ByteArray(0).toRequestBody()
             else -> body
         })
-        val timeout = options.optLong("timeout", 8_000).coerceIn(1, 10_000)
-        return client(permission).newCall(req.build()).withResponse(timeout) { response ->
-            val bodyBytes = response.body?.byteStream()?.use { it.readLimited(131_072) } ?: ByteArray(0)
-            val binary = options.optBoolean("binary")
-            val content = if (binary) {
-                java.util.Base64.getEncoder().encodeToString(bodyBytes)
-            } else {
-                bodyBytes.toString(response.body?.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8)
-            }
-            val headerData = JSONObject()
-            response.headers.names().forEach { name -> headerData.put(name.lowercase(Locale.ROOT), response.header(name)) }
-            JSONObject().put("statusCode", response.code).put("statusMessage", response.message)
-                .put("headers", headerData).put("content", content).put("binary", binary)
-        }
+        return req.build()
     }
 
     fun checkedUrl(raw: String, permission: SourceNetworkPermission): HttpUrl {
-        if (!online()) throw IOException("Cloud functions are disabled")
+        if (!online()) throw SourcePolicyException(RouteReason.CLOUD_DISABLED, "Cloud functions are disabled")
         val url = raw.takeIf { it.length <= MAX_LINK_LENGTH }?.toHttpUrlOrNull()
-            ?: throw IOException("Expected an HTTP or HTTPS URL")
-        if (url.username.isNotEmpty() || url.password.isNotEmpty()) throw IOException("Credentials in URLs are unsupported")
-        if (!url.isHttps && !permission.publicHttp) throw IOException("This source requires HTTPS")
+            ?: throw SourcePolicyException(RouteReason.INVALID_URL, "Expected an HTTP or HTTPS URL")
+        if (url.username.isNotEmpty() || url.password.isNotEmpty()) throw SourcePolicyException(RouteReason.URL_CREDENTIALS, "Credentials in URLs are unsupported")
+        if (!url.isHttps && !permission.publicHttp) throw SourcePolicyException(RouteReason.HTTPS_REQUIRED, "This source requires HTTPS")
         val host = url.host.trimEnd('.')
-        if (host == "localhost" || host.endsWith(".localhost")) throw IOException("Localhost is blocked")
+        if (host == "localhost" || host.endsWith(".localhost")) throw SourcePolicyException(RouteReason.ADDRESS_BLOCKED, "Localhost is blocked")
         val allowed = permission.privateHttps
         if (allowed != null && host == allowed.host &&
             (!url.isHttps || url.port != allowed.port)
-        ) throw IOException("Address is outside the granted HTTPS origin")
+        ) throw SourcePolicyException(RouteReason.ADDRESS_BLOCKED, "Address is outside the granted HTTPS origin")
         if (isAddressLiteral(host)) {
             val address = InetAddress.getByName(host)
-            if (!allowedAddress(host, address, permission)) throw IOException("Connection address is blocked")
+            if (!allowedAddress(host, address, permission)) throw SourcePolicyException(RouteReason.ADDRESS_BLOCKED, "Connection address is blocked")
         }
         return url
     }
@@ -117,49 +150,56 @@ internal class SourceNetwork(
                 override fun lookup(hostname: String): List<InetAddress> {
                     val host = hostname.trimEnd('.')
                     val answers = systemDns.lookup(host).filter { allowedAddress(host, it, permission) }
-                    if (answers.isEmpty()) throw UnknownHostException("DNS did not resolve to a permitted address")
+                    if (answers.isEmpty()) throw SourcePolicyException(RouteReason.ADDRESS_BLOCKED, "DNS did not resolve to a permitted address")
                     return answers
                 }
             })
-            .addInterceptor { chain ->
-                var request = chain.request()
-                var redirects = 0
-                while (true) {
-                    checkedUrl(request.url.toString(), permission)
-                    val response = chain.proceed(request)
-                    val location = response.header("Location")
-                    if (response.code !in redirectCodes || location == null) return@addInterceptor response
-                    response.close()
-                    if (++redirects > 4) throw IOException("Too many HTTP redirects")
-                    val destination = request.url.resolve(location) ?: throw IOException("Invalid HTTP redirect")
-                    val sameOrigin = destination.scheme == request.url.scheme &&
-                        destination.host == request.url.host && destination.port == request.url.port
-                    val next = request.newBuilder().url(destination)
-                    if (response.code == 303 || (response.code in 301..302 && request.method == "POST")) {
-                        if (request.method != "HEAD") next.get()
-                        next.removeHeader("Content-Type")
-                    } else if (!sameOrigin && request.body != null) {
-                        throw IOException("A request body cannot be redirected to another origin")
-                    }
-                    if (!sameOrigin) {
-                        secretHeaders.forEach { next.removeHeader(it) }
-                        next.removeHeader("Referer")
-                    }
-                    request = next.build()
-                }
-                @Suppress("UNREACHABLE_CODE")
-                error("HTTP redirect loop exited unexpectedly")
-            }
+            .addInterceptor(redirectPolicy(permission))
             .addNetworkInterceptor { chain ->
                 val request = chain.request()
                 val address = chain.connection()?.route()?.socketAddress?.address
-                    ?: throw IOException("Connection address is unavailable")
+                    ?: throw SourcePolicyException(RouteReason.ADDRESS_BLOCKED, "Connection address is unavailable")
                 if (!allowedAddress(request.url.host.trimEnd('.'), address, permission)) {
-                    throw IOException("Connection address is blocked")
+                    throw SourcePolicyException(RouteReason.ADDRESS_BLOCKED, "Connection address is blocked")
                 }
                 chain.proceed(request)
             }
             .build()
+
+    internal fun redirectPolicy(permission: SourceNetworkPermission): Interceptor = Interceptor { chain ->
+        var request = chain.request()
+        var redirects = 0
+        while (true) {
+            val response = try {
+                checkedUrl(request.url.toString(), permission)
+                chain.proceed(request)
+            } catch (blocked: SourcePolicyException) {
+                if (redirects == 0) throw blocked
+                throw SourcePolicyException(blocked.reason, blocked.message.orEmpty(), redirect = true)
+            }
+            val location = response.header("Location")
+            if (response.code !in redirectCodes || location == null) return@Interceptor response
+            response.close()
+            if (++redirects > 4) throw SourcePolicyException(RouteReason.REDIRECT_LIMIT, "Too many HTTP redirects", redirect = true)
+            val destination = request.url.resolve(location) ?: throw SourcePolicyException(RouteReason.INVALID_REDIRECT, "Invalid HTTP redirect", redirect = true)
+            val sameOrigin = destination.scheme == request.url.scheme &&
+                destination.host == request.url.host && destination.port == request.url.port
+            val next = request.newBuilder().url(destination)
+            if (response.code == 303 || (response.code in 301..302 && request.method == "POST")) {
+                if (request.method != "HEAD") next.get()
+                next.removeHeader("Content-Type")
+            } else if (!sameOrigin && request.body != null) {
+                throw SourcePolicyException(RouteReason.REDIRECT_BODY, "A request body cannot be redirected to another origin", redirect = true)
+            }
+            if (!sameOrigin) {
+                secretHeaders.forEach { next.removeHeader(it) }
+                next.removeHeader("Referer")
+            }
+            request = next.build()
+        }
+        @Suppress("UNREACHABLE_CODE")
+        error("HTTP redirect loop exited unexpectedly")
+    }
 
     private fun requestBody(options: JSONObject, contentType: String?): RequestBody? {
         val json = options.opt("body")
@@ -206,6 +246,20 @@ internal class SourceNetwork(
         val transportHeaders = setOf("host", "connection", "content-length", "transfer-encoding", "upgrade", "proxy-authorization")
         val supportedMethods = setOf("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
     }
+}
+
+internal fun Response.toLxHttpResponse(binary: Boolean): JSONObject {
+    val bodyBytes = body?.byteStream()?.use { it.readLimited(131_072) } ?: ByteArray(0)
+    val content = if (binary) {
+        java.util.Base64.getEncoder().encodeToString(bodyBytes)
+    } else {
+        bodyBytes.toString(body?.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8)
+    }
+    val headerData = JSONObject()
+    headers.names().forEach { name -> headerData.put(name.lowercase(Locale.ROOT), header(name)) }
+    return JSONObject().put("statusCode", code).put("statusMessage", message)
+        .put("headers", headerData).put("content", content).put("binary", binary)
+        .put("url", request.url.toString()).put("ok", isSuccessful)
 }
 
 internal fun InputStream.readLimited(limit: Int): ByteArray {

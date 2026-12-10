@@ -31,6 +31,8 @@ data class Song(
     val qqArtistMid: String = "",
     val isrc: String = "",
     val recordingVersion: String = "",
+    val albumRemoteId: String = "",
+    val lxQualitySizes: Map<String, Long?>? = null,
 ) { val key: String get() = if (cloud) (if (provider == "qq") "cloud:qq:$id" else "cloud:$id") else "local:$uri" }
 
 internal val Song.standaloneCatalog: Boolean
@@ -42,6 +44,36 @@ data class MusicDirectory(val title: String, val collections: List<MusicCollecti
 
 data class CloudPlaylist(val id: Long, val name: String, val count: Int, val artwork: String, val specialType: Int = 0, val creatorId: Long = 0, val provider: String = "")
 data class CloudAccount(val userId: Long, val nickname: String, val avatar: String)
+data class CloudVipInfo(
+    val label: String = "",
+    val level: Int = 0,
+    val tier: String = "",
+    val active: Boolean = false,
+)
+data class CloudPurchasedAlbum(
+    val id: Long,
+    val title: String,
+    val artist: String,
+    val artwork: String,
+    val artistId: Long = 0L,
+    val boughtTime: Long = 0L,
+    val amount: Int = 1,
+    val trackCount: Int = 0,
+    val provider: String = "",
+    val remoteId: String = "",
+) {
+    fun toCatalogAlbum(): CatalogAlbum = CatalogAlbum(
+        id = id,
+        title = title,
+        artwork = artwork,
+        artistId = artistId,
+        artist = artist,
+        published = boughtTime,
+        count = trackCount,
+        provider = provider,
+        remoteId = remoteId,
+    )
+}
 data class CloudFollow(val userId: Long, val nickname: String, val avatar: String, val signature: String)
 
 /** Server supplied NetEase home recommendation item; never backed by the user's playlists. */
@@ -85,4 +117,17 @@ data class MusicSearchRequest(val query: String = "", val cloud: Boolean = false
 data class MusicSearchHit(val id: Long, val kind: SearchCategory, val title: String, val subtitle: String,
                           val artwork: String = "", val song: Song? = null, val artistId: Long = 0, val cloud: Boolean = true) {
     val key: String get() = "${if (cloud) "cloud" else "local:${song?.volume.orEmpty()}"}:${kind.name}:$id"
+}
+
+internal fun searchPreviews(pages: List<CloudPage<MusicSearchHit>>): CloudPage<MusicSearchHit> {
+    val songKeys = mutableSetOf<String>()
+    val hits = pages.flatMap { page ->
+        page.items.asSequence().filter { hit ->
+            when (hit.kind) {
+                SearchCategory.SONG, SearchCategory.LYRICS -> hit.song?.key?.let(songKeys::add) ?: true
+                else -> true
+            }
+        }.take(6).toList()
+    }
+    return CloudPage(hits, 0, false)
 }

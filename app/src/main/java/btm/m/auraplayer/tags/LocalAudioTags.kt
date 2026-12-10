@@ -33,11 +33,26 @@ internal object LocalAudioTags {
     private fun source(context: Context, song: Song): Pair<File, String> {
         require(!song.cloud) { "LOCAL_AUDIO_ONLY" }
         val uri = Uri.parse(song.uri)
-        var name = ""; var path = ""
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, MediaStore.Audio.Media.DATA), null, null, null)?.use {
-            if (it.moveToFirst()) { name = it.getString(0).orEmpty(); path = it.getString(1).orEmpty() }
+        var name = song.fileName
+        var path = ""
+        if (uri.scheme == "file") {
+            path = uri.path.orEmpty()
+            name = File(path).name
+        } else {
+            runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, MediaStore.Audio.Media.DATA), null, null, null)?.use {
+                    if (it.moveToFirst()) {
+                        name = it.getString(0).orEmpty().ifBlank { name }
+                        path = it.getString(1).orEmpty()
+                    }
+                }
+            }
+            if (name.isBlank()) {
+                name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0) else null
+                }.orEmpty()
+            }
         }
-        if (uri.scheme == "file") { path = uri.path.orEmpty(); name = File(path).name }
         val extension = name.substringAfterLast('.', "").lowercase()
         require(extension.matches(Regex("[a-z0-9]{2,5}")) && extension in setOf("mp3", "flac", "m4a", "mp4", "ogg", "opus", "wav", "aif", "aiff", "wma")) { "UNSUPPORTED_TAG_FORMAT" }
         val directory = File(context.cacheDir, "tag-editor/${java.util.UUID.randomUUID()}").apply { check(mkdirs()) }
@@ -118,6 +133,10 @@ internal object LocalAudioTags {
 
     suspend fun importCover(context: Context, uri: Uri): TagCover = withContext(Dispatchers.IO) {
         val bytes = context.contentResolver.openInputStream(uri)?.use { it.readNBytes(32 * 1024 * 1024 + 1) } ?: error("IMAGE_UNREADABLE")
+        importCoverBytes(bytes)
+    }
+
+    suspend fun importCoverBytes(bytes: ByteArray): TagCover = withContext(Dispatchers.IO) {
         require(bytes.size <= 32 * 1024 * 1024) { "IMAGE_TOO_LARGE" }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -203,15 +222,21 @@ internal object LocalAudioTags {
     }
 
     /** Called on the lyrics worker; read tags first so edits take effect before online lookup. */
-    fun embeddedLyrics(context: Context, song: Song): String {
+    fun embeddedLyrics(context: Context, song: Song, copyWhenMissingLyrics: Boolean = true): String {
         if (song.cloud) return ""
-        val path = context.contentResolver.query(Uri.parse(song.uri), arrayOf(MediaStore.Audio.Media.DATA), null, null, null)?.use {
-            if (it.moveToFirst()) it.getString(0) else null
-        }
+        val uri = Uri.parse(song.uri)
+        val path = if (uri.scheme == "file") uri.path else runCatching {
+            context.contentResolver.query(uri, arrayOf(MediaStore.Audio.Media.DATA), null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        }.getOrNull()
         val direct = path?.let(::File)?.takeIf { it.isFile && it.canRead() }
-        if (direct != null) return AudioTagFiles.read(direct)[AudioTagField.LYRICS]
+        if (direct != null) {
+            val hit = runCatching { AudioTagFiles.readEmbeddedLyrics(direct) }.getOrDefault("")
+            if (hit.isNotBlank() || !copyWhenMissingLyrics) return hit
+        }
         val (file, _) = source(context, song)
-        try { return AudioTagFiles.read(file)[AudioTagField.LYRICS] }
+        try { return AudioTagFiles.readEmbeddedLyrics(file) }
         finally { file.parentFile!!.deleteRecursively() }
     }
 }

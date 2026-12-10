@@ -31,13 +31,17 @@ internal fun lyricSizeLabel(size: LyricSize): String = when (size) {
     LyricSize.EXTRA_LARGE -> tr("lyrics_size_extra_large", "极大")
 }
 
-/** A single glass surface expands up from the button; its bottom-left corner stays anchored. */
+/** A single glass surface expands from the button's anchored corner. */
 @Composable
 internal fun LyricOptionsMenu(
     model: AuraViewModel, backdrop: Backdrop, monetTint: Color,
     anchorX: Dp, anchorY: Dp, screenWidth: Dp, topInset: Dp,
+    showLyricSize: Boolean,
     modifier: Modifier = Modifier,
     onExpandedChange: (Boolean) -> Unit = {},
+    expandDownTo: Dp? = null,
+    expandLeftTo: Dp = 0.dp,
+    buttonSize: Dp = 44.dp,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val progress = remember { Animatable(0f) }
@@ -52,20 +56,24 @@ internal fun LyricOptionsMenu(
     val p = progress.value.coerceIn(0f, 1f)
     val isLight = tint.luminance() >= 0.5f
     val menuInk = if (isLight) Color(0xFF1A1A1E) else Color.White
-    val buttonSize = 44.dp
-    val menuWidth = (minOf(260.dp, (screenWidth - anchorX - 16.dp).coerceAtLeast(buttonSize)) * .9f).coerceAtLeast(buttonSize)
-    // Seven 44dp rows plus the divider and size label fit in 348dp; expand when dual translation sources appear.
-    val baseMenuHeight = if (model.hasDualTranslationSources) 468.dp else 348.dp
-    val menuHeight = minOf(baseMenuHeight, (anchorY + buttonSize - topInset).coerceAtLeast(buttonSize))
+    val expandDown = expandDownTo != null
+    val availableWidth = if (expandDown) anchorX + buttonSize - expandLeftTo else screenWidth - anchorX - 16.dp
+    val menuWidth = (minOf(260.dp, availableWidth) * .9f).coerceAtLeast(buttonSize)
+    val baseMenuHeight = (if (showLyricSize) 348.dp else 92.dp) +
+        (if (model.hasDualTranslationSources) 120.dp else 0.dp)
+    val availableHeight = if (expandDownTo != null) expandDownTo - anchorY else anchorY + buttonSize - topInset
+    val menuHeight = minOf(baseMenuHeight, availableHeight.coerceAtLeast(buttonSize))
     val width = buttonSize + (menuWidth - buttonSize) * p
     val height = buttonSize + (menuHeight - buttonSize) * p
+    val menuX = if (expandDown) anchorX + buttonSize - width else anchorX
+    val menuY = if (expandDown) anchorY else anchorY + buttonSize - height
     val shape = RoundedCornerShape(22.dp + 4.dp * p)
     Box(Modifier.fillMaxSize().then(modifier)) {
         if (expanded || p > 0f) Box(Modifier.fillMaxSize()
             .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null) { expanded = false })
         Box(
-            Modifier.offset(anchorX, anchorY + buttonSize - height).size(width, height)
+            Modifier.offset(menuX, menuY).size(width, height)
                 .playerMenuMaterial(backdrop, tint, 22.dp + 4.dp * p)
                 .clip(shape)
                 .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -102,19 +110,22 @@ internal fun LyricOptionsMenu(
                             enabled = expanded, inkColor = menuInk,
                         ) { model.changeLyricTranslationSource(LyricTranslationSource.NETWORK) }
                     }
-                    Box(Modifier.padding(horizontal = 16.dp, vertical = 7.dp).fillMaxWidth()
-                        .height(1.dp).background(menuInk.copy(alpha = .16f)))
-                    Text(tr("lyrics_size", "歌词大小"), color = menuInk.copy(alpha = .65f), fontSize = 12.sp,
-                        modifier = Modifier.padding(start = 18.dp, bottom = 4.dp))
-                    LyricSize.entries.forEach { size ->
-                        OptionRow(lyricSizeLabel(size), model.lyricSize == size, enabled = expanded, inkColor = menuInk) {
-                            model.changeLyricSize(size)
+                    if (showLyricSize) {
+                        Box(Modifier.padding(horizontal = 16.dp, vertical = 7.dp).fillMaxWidth()
+                            .height(1.dp).background(menuInk.copy(alpha = .16f)))
+                        Text(tr("lyrics_size", "歌词大小"), color = menuInk.copy(alpha = .65f), fontSize = 12.sp,
+                            modifier = Modifier.padding(start = 18.dp, bottom = 4.dp))
+                        LyricSize.entries.forEach { size ->
+                            OptionRow(lyricSizeLabel(size), model.lyricSize == size, enabled = expanded, inkColor = menuInk) {
+                                model.changeLyricSize(size)
+                            }
                         }
                     }
                 }
                 val iconAlpha = (1f - p * 2f).coerceIn(0f, 1f)
                 if (iconAlpha > 0f) Image(painterResource(R.drawable.ic_player_translate), tr("lyrics_options", "歌词选项"),
-                    Modifier.align(Alignment.BottomStart).size(buttonSize).padding(10.dp)
+                    Modifier.align(if (expandDown) Alignment.TopEnd else Alignment.BottomStart)
+                        .size(buttonSize).padding(if (expandDown) 6.dp else 10.dp)
                         .graphicsLayer { alpha = iconAlpha }.blur((p * 16).dp),
                     colorFilter = ColorFilter.tint(menuInk))
             }

@@ -155,6 +155,7 @@ fun GlassMultiSelectDropdownPreference(
     enabled: Boolean = true,
     backdrop: Backdrop? = null,
     showValueOnEnd: Boolean = false,
+    requireSelection: Boolean = false,
     onToggleIndex: (Int) -> Unit,
 ) {
     GlassDropdownMenu(
@@ -163,7 +164,7 @@ fun GlassMultiSelectDropdownPreference(
                 DropdownItem(
                     text = text,
                     selected = index in selectedIndices,
-                    enabled = true,
+                    enabled = !requireSelection || selectedIndices.size != 1 || index !in selectedIndices,
                     onClick = { onToggleIndex(index) },
                 )
             },
@@ -355,6 +356,8 @@ fun GlassIconDropdownMenu(
     backdrop: Backdrop?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    maxHeight: Dp? = null,
+    dismissOnItemClick: Boolean = true,
     onExpandedChange: (Boolean) -> Unit = {},
     trigger: (@Composable (onClick: () -> Unit, enabled: Boolean) -> Unit)? = null,
     content: @Composable () -> Unit = {},
@@ -379,11 +382,13 @@ fun GlassIconDropdownMenu(
             entries = listOf(entry),
             show = expanded.value,
             onDismiss = { expanded.value = false },
+            maxHeight = maxHeight,
             dropdownColors = glassDropdownColors(),
             backdrop = backdrop,
             alignment = PopupPositionProvider.Align.End,
             horizontalOffset = 0.dp,
             useAnchorVerticalPosition = true,
+            dismissOnItemClick = dismissOnItemClick,
         )
     }
 }

@@ -2,6 +2,7 @@ OhMyMusic
 Based on Aura Player 1.0.1 (https://github.com/ColdP/AuraPlayer).
 Copyright 2026 btm_m
 Distributed under AGPL-3.0-or-later. See licenses/AGPL-3.0-or-later.txt.
+Source code and repository notices are available at https://github.com/ColdP/AuraPlayer.
 
 HyperChanger — https://github.com/ColdP/HyperChanger
 Copyright 2026 btm_m, AGPL-3.0-or-later.
@@ -20,9 +21,32 @@ abs_playlists.xml and HomeFragment.kt to MIUIX Compose. No Material UI is used.
 Backdrop / Shapes — https://github.com/Kyant0/AndroidLiquidGlass
 Copyright Kyant and contributors, Apache-2.0.
 LiquidBottomTabs interaction portions retain the upstream attribution in source; Shapes powers rounded squircle geometry.
+
+Mochi Compose 0.3.0 — feice11 and contributors (Apache-2.0).
+io.github.feice11:mochi-compose:0.3.0 renders Liquid Glass 27 through Aura Player's
+MochiGlassMaterial.kt adapter. Upstream credits the Liquid Glass port from
+liquid.refract.im, the inverse layer transform from Kyant's Backdrop, and
+overscroll code adapted from Cresto / Glasense.
+Full license: licenses/Apache-2.0.txt.
+Source: https://github.com/feice11/mochi-compose/tree/v0.3.0
+Upstream notices: https://github.com/feice11/mochi-compose/blob/v0.3.0/THIRD_PARTY_NOTICES.md
+
+SoftGlass 0.1.7 — Haooz and contributors (Apache-2.0).
+Renders Aura Player's Soft Glass material and navigation capsule.
+Full license: licenses/Apache-2.0.txt.
+Source: https://github.com/HaoZai000/SoftGlass/tree/0.1.7
+
 MIUIX — https://github.com/miuix-kotlin-multiplatform/miuix
 Copyright Yukonga and contributors, Apache-2.0.
 AndroidX / Media3 / JetBrains Compose Multiplatform — Copyright The Android Open Source Project / JetBrains s.r.o., Apache-2.0.
+
+Jellyfin Media3 FFmpeg decoder 1.9.0+1 — Jellyfin contributors (GPL-3.0).
+org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1 provides the FFmpeg software
+audio decoding extension for Media3. The tagged source includes the build
+scripts and pins the AndroidX Media and FFmpeg source revisions.
+Full license: licenses/HyperMusicCover-GPL-3.0.txt.
+Source: https://github.com/jellyfin/jellyfin-androidx-media/tree/v1.9.0%2B1
+
 Coil — https://github.com/coil-kt/coil, Apache-2.0.
 OkHttp — https://github.com/square/okhttp, Apache-2.0.
 
@@ -74,9 +98,18 @@ Apache-2.0: Kuwo provider and LunaBeat TTML Hub client; headers retained.
 
 Accompanist Lyrics Core 0.4.7 — https://github.com/6xingyv/Accompanist-Lyrics
 Copyright its respective contributors, Apache-2.0; used unmodified as a dependency.
-MaterialKolor 5.0.0 — https://github.com/jordond/MaterialKolor
+
+Lyricon Provider 0.1.85 — tomakino and contributors (Apache-2.0).
+io.github.proify.lyricon:provider:0.1.85 lets Aura Player publish synced lyrics
+and playback state through Lyricon Central for HyperLyrics Enhanced.
+Full license: licenses/Apache-2.0.txt.
+Source: https://github.com/tomakino/lyricon-api
+
+MaterialKolor Color Utilities 6.1.0 — https://github.com/jordond/MaterialKolor
+com.materialkolor:material-color-utilities:6.1.0
 Copyright Jordon de Hoog and contributors, MIT.
 Material Color Utilities — Copyright Google / Material Foundation, Apache-2.0.
+Full licenses are in licenses/MaterialKolor-MIT.txt and licenses/Apache-2.0.txt.
 Monet seed quantization and ambient orbit adapted from HyperChanger's
 ContributorsGallery.kt. No Material UI widgets are exposed.
 
@@ -143,6 +176,8 @@ Cover themes (Square, 3D Coverflow, and Tiled Cover Wall with MIUIX highlight ou
 Aura Player 1.0.1 Original Components (AGPL-3.0-or-later, Copyright 2026 btm_m):
 Multi-size desktop widgets (`btm/m/auraplayer/widget/`), Cutout Ring Indicator & overlay controller (`CutoutRingSettings.kt`, `CutoutRingGeometry.kt`, `CutoutRingOverlayController.kt`, `CutoutRingSettingsPage.kt`), OOBE onboarding flow (`Oobe.kt`, `OobeFeatureArt.kt`), Oklab & Monet curve theming (`OklabThemeEngine.kt`), custom effect visualizers (`CustomEffectsVisuals.kt`), home banner media & Motion Photo playback/export (`HomeBannerMedia.kt`, `BannerThemeColor.kt`, `BannerOverviewOverlay.kt`, `MotionPhotoSupport.kt`, `MotionPhotoExporter.kt`), home section ordering & irregular cover aspect-ratio adaptation (`HomeOrderPage.kt`, `CoverAspectRatio.kt`), NetEase listen report, scrobble tracker, discover albums & categorized charts (`NeteaseListenReport.kt`, `NeteaseListenStore.kt`, `NeteaseScrobbleTracker.kt`, `NeteaseCharts.kt`, `CloudChartsPage.kt`, `NeteaseHomeRecommendations.kt`, `NeteaseListenReportPage.kt`), cloud network policy (`CloudNetworkPolicy.kt`), and blocked songs / filename block rules (`BlockedSongsStore.kt`, `BlockedSongsPage.kt`, `FilenameBlockRules.kt`, `FilenameBlockRulesDialog.kt`).
 
+Aura Player 1.0.2 Original Components (AGPL-3.0-or-later, Copyright 2026 btm_m):
+Global glass material & navigation adapters (`AppGlassMaterial.kt`, `MochiGlassMaterial.kt`, `SoftGlassMaterial.kt`, `HyperOsGlassNavigation.kt`), floating lyrics overlay and HyperIsland / Lyricon lyrics integration (`FloatingLyricsSettings.kt`, `FloatingLyricsOverlayController.kt`, `FloatingLyricsOverlayView.kt`, `FloatingLyricsLiquidShader.kt`, `FloatingLyricsSettingsPage.kt`, `HyperIslandLyricsSettings.kt`, `HyperIslandLyricsController.kt`, `HyperIslandLyricsPayload.kt`, `LyriconProviderController.kt`), listening profile archive and poster export (`ListeningProfileStore.kt`, `ListeningProfileTracker.kt`, `HomeListeningSidebar.kt`, `HomeSidebarPosterSheet.kt`), lyric library, bookmarks, and snippet playback (`LyricLibraryStore.kt`, `LyricBookmarkStore.kt`, `LyricSnippetPlayer.kt`, `LyricLibraryPage.kt`, `LyricBookmarksPage.kt`), playback-end and scheduled sleep timers (`PlaybackSleepTimer.kt`), NetEase Cloud Drive upload and cloud purchased views (`NeteaseCloudUpload.kt`, `CloudPurchasedPage.kt`), desktop widget customization and `2x1` widget (`DesktopWidgetSettings.kt`, `DesktopWidgetSettingsPage.kt`), online tag metadata search, multi-select actions, and fast-scroll index (`OnlineTagMetadata.kt`, `TagOnlineSearchSheet.kt`, `SongMultiSelect.kt`, `SongScrollIndex.kt`, `AuraFastScroller.kt`), follow-cover theming and Monet core palettes (`MonetCorePalettes.kt`), local artwork thumbnail persistence (`LocalArtworkThumbnail.kt`), configurable interface scaling (`DeviceProfile.kt`), settings search and performance monitor (`SearchSettingsPage.kt`, `SettingsSearch.kt`, `PerformanceMonitor.kt`, `PerformanceMonitorPage.kt`), and expanded audio-format extraction (`AiffExtractor.kt`, `CafExtractor.kt`, `DsfExtractor.kt`, `AuraExtractorsFactory.kt`).
 OhMyMusic uses QuickJS-KT 1.1.0 by dokar3 and contributors (Apache-2.0), with
 QuickJS by Fabrice Bellard and Charlie Gordon (MIT), and c-vector by Evan
 Teran (MIT). See licenses/QuickJS-KT-Apache-2.0.txt, licenses/QuickJS-MIT.txt

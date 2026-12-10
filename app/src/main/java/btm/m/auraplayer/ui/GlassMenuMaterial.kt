@@ -13,15 +13,23 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.*
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** One material implementation for flat and cascading dropdown surfaces. */
 @Composable
 internal fun Modifier.glassMenuSurface(backdrop: Backdrop?, shape: Shape): Modifier {
+    if (usesHyperGlass()) {
+        val visuals = GlassPopupDefaults.visuals()
+        return hyperGlassSurface(
+            backdrop, shape, material = GlassPopupDefaults.material(), stroke = visuals.stroke,
+            shadow = visuals.shadow, fill = visuals.containerColor,
+        )
+    }
+    if (usesSoftGlass()) return softGlassSurface(backdrop, shape, thick = true)
     val uiStyle = LocalAppUiStyle.current
     if (uiStyle == AppUiStyle.MATERIAL) {
         val scheme = rememberActiveExpressiveScheme()
@@ -44,14 +52,15 @@ internal fun Modifier.glassMenuSurface(backdrop: Backdrop?, shape: Shape): Modif
     val lensAmount = if (isOne) 4.dp else 28.dp
     val chromatic = !isOne
     val highlightAlpha = .70f
-    val advancedMaterial = LocalAdvancedMaterialEnabled.current && top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported()
+    val advancedMaterial = LocalAdvancedMaterialEnabled.current && top.yukonga.miuix.kmp.material.isRuntimeShaderSupported()
     if (!advancedMaterial) {
         val solidTint = tint.copy(alpha = 1f)
         return shadow(10.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = if (light) .16f else .35f), spotColor = Color.Black.copy(alpha = if (light) .16f else .35f))
             .clip(shape)
             .background(solidTint, shape)
     }
-    return if (backdrop == null) background(tint, shape) else drawBackdrop(
+    val overlay = if (usesMochiGlass()) tint.copy(alpha = tint.alpha * .35f) else tint
+    return if (backdrop == null) background(tint, shape) else drawLiquidGlassBackdrop(
         backdrop = backdrop, shape = { shape },
         effects = {
             vibrancy()
@@ -60,6 +69,6 @@ internal fun Modifier.glassMenuSurface(backdrop: Backdrop?, shape: Shape): Modif
         },
         highlight = { Highlight.Default.copy(alpha = highlightAlpha) },
         shadow = { Shadow.Default.copy(radius = 12.dp, color = if (light) Color.Gray else Color.Black, alpha = .35f) },
-        innerShadow = null, onDrawSurface = { drawRect(tint) },
+        innerShadow = null, onDrawSurface = { drawRect(overlay) }, thick = true,
     )
 }

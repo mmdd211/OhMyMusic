@@ -40,6 +40,8 @@ class WidgetActionReceiver : BroadcastReceiver() {
         const val ACTION_PREV = btm.m.auraplayer.BuildConfig.APPLICATION_ID + ".widget.ACTION_PREV"
         const val ACTION_NEXT = btm.m.auraplayer.BuildConfig.APPLICATION_ID + ".widget.ACTION_NEXT"
         const val ACTION_PLAY_QUEUE_INDEX = btm.m.auraplayer.BuildConfig.APPLICATION_ID + ".widget.ACTION_PLAY_QUEUE_INDEX"
+        const val ACTION_TOGGLE_FAVORITE = btm.m.auraplayer.BuildConfig.APPLICATION_ID + ".widget.ACTION_TOGGLE_FAVORITE"
+        const val ACTION_CYCLE_PLAYBACK_MODE = btm.m.auraplayer.BuildConfig.APPLICATION_ID + ".widget.ACTION_CYCLE_PLAYBACK_MODE"
         const val EXTRA_QUEUE_INDEX = "queue_index"
 
         val SUPPORTED_ACTIONS = setOf(
@@ -47,6 +49,8 @@ class WidgetActionReceiver : BroadcastReceiver() {
             ACTION_PREV,
             ACTION_NEXT,
             ACTION_PLAY_QUEUE_INDEX,
+            ACTION_TOGGLE_FAVORITE,
+            ACTION_CYCLE_PLAYBACK_MODE,
         )
     }
 }

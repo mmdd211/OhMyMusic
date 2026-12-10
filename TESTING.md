@@ -2,7 +2,7 @@
 
 ## 工具链和命令
 
-使用 PowerShell 7。基线为 Android SDK 37、AGP 9.2.1、Gradle Wrapper 9.6.1、Java 编译目标 17、CMake 3.22.1 或兼容版本及 Android NDK 28.2.13676358。Windows 本机已确认 JDK 23，SDK 安装及构建结果在下方记录。
+使用 PowerShell 7。AuraPlayer 1.0.2 同步分支编译使用 Android SDK 37.2，保留 targetSdk 37、AGP 9.2.1、Gradle Wrapper 9.6.1、Java 编译目标 17、CMake 3.22.1 或兼容版本及 Android NDK 28.2.13676358。Windows 本机已确认 JDK 23，SDK 安装及构建结果在下方记录。
 
 ```powershell
 .\gradlew.bat --no-daemon --continue :app:testDebugUnitTest :app:assembleDebug
@@ -10,7 +10,7 @@
 .\gradlew.bat --no-daemon :app:assembleRelease
 ```
 
-按官方 SDK 工具安装 platform 37.0、build-tools、platform-tools、NDK 和 CMake。在忽略的 `local.properties` 配置 `sdk.dir`，或设置进程的 `ANDROID_HOME`。Release 使用原有 Gradle 属性、环境变量或忽略的本机签名配置，私钥留在版本控制之外。
+按官方 SDK 工具安装 platform 37.2、build-tools、platform-tools、NDK 和 CMake。在忽略的 `local.properties` 配置 `sdk.dir`，或设置进程的 `ANDROID_HOME`。Release 使用原有 Gradle 属性、环境变量或忽略的本机签名配置，私钥留在版本控制之外。
 
 ## 实际结果
 
@@ -122,7 +122,7 @@ git merge --no-ff upstream/main
 .\gradlew.bat --no-daemon --continue :app:testDebugUnitTest :app:assembleDebug
 ```
 
-当前基线是 ff00e1d。若需重测原版单测，可另建临时工作树，使用提交 54173fa 的测试夹具修正，依照本文件的既有测试基线对照失败项。验收完更新 PROGRESS.md、ARCHITECTURE.md、DECISIONS.md 和本文件，再将维护分支推送到 `origin`，复核通过后合入 `main`。
+原始开发基线是 ff00e1d。若需重测该基线的原版单测，可另建临时工作树，使用提交 54173fa 的测试夹具修正，依照本文件的既有测试基线对照失败项。验收完更新 PROGRESS.md、ARCHITECTURE.md、DECISIONS.md 和本文件，再将维护分支推送到 `origin`，复核通过后合入 `main`。
 
 ## GitHub 接入复验 2026-12-01
 
@@ -333,3 +333,130 @@ Android 端缓存保留原有流式 `JsonReader` 和磁盘格式。网易云测�
 
 - 执行 `:app:testDebugUnitTest :app:assembleRelease`，398 项单测通过，无失败、错误或跳过。ARM64 Release APK 的发行证书、v2 签名及 16 KiB 对齐均已核对。
 - 使用 `adb install -r` 覆盖安装到小米 11。设备报告 `versionName=1.0.1`、`versionCode=1010040`，已安装 APK 的 SHA-256 与本机产物一致。
+
+## Aura Player 1.0.2 同步 2026-12-10
+
+- 在 PowerShell 7 使用 JDK 23、Android SDK 37.2 和项目 Wrapper，执行 `.\gradlew.bat --offline --console=plain --continue :app:testDebugUnitTest :app:assembleDebug`。426 项 Android 单测通过，失败、错误和跳过均为 0。另执行 `node --test .github/scripts/issue-triage.test.cjs`，17 项通过。
+- QQ 相关用例覆盖原始行数偏移、远端总数、官方旧接口同偏移回退、普通搜索网页回退、歌词搜索及授权边界。独立库备份和迁移、LX 契约及脚本运行、播放遇错跳歌、导航和设置搜索的既有单测通过。
+- `app/build/outputs/apk/debug/app-debug.apk` 通过 APK v2 签名和 ZIP 16 KiB 对齐检查。包名 `btm.m.ohmymusic`，版本名 `1.0.2`，versionCode `1020039`，最低 API 33，仅 `arm64-v8a`。SHA-256 为 `30ECEEDE5DC252C7F5AE5772859B13DB7E37C0D9AA3D131FA1A123F9A62ACA5A`。已核对 APK 中的 LX 运行时及英日词典。
+- AGP 9.2.1 对编译 SDK 37.2 发出兼容性提示，实际构建成功。ADB 未列出真机。待核对同签名覆盖安装、账号及独立曲库保留、四种主页、LX 实流换源、歌词及小组件。
+
+## 洛雪移动端兼容专项 2026-12-04
+
+| 阶段 | 实测 |
+| --- | --- |
+| 基线 | `96b1eca` Debug 构建和 398 项单测通过。ADB 读到癞皮狗 QQ《七里香》暂停在 `2.598s`，OhMyMusic 同名条目为 `ERROR`。播放器面板显示服务商的客户端授权错误。文件哈希、目标条目与缓存一致性尚未确认。 |
+| 逐路线诊断 | Debug 构建和 400 项单测通过。新增用例覆盖直接取链与替代路线区分、保留早期失败、脱敏摘要、两级容量和过期回调。 |
+| 曲目契约 | Debug 构建和 403 项单测通过。验证网易云数值 ID、QQ 三类 ID、原版扁平字段、音质尺寸、按 ID 合并并发详情请求和拒绝不同 ID 的响应。 |
+| 隔离运行时 | Debug 构建和 407 项单测通过。覆盖 40 秒共享预算、8 次尝试限制、相同 QuickJS 实例的连续回调、挂起 HTTP 取消、AES-128-ECB 已知向量及块长度校验。Android Binder 生命周期和真实慢响应留待真机验收。 |
+| 录音匹配 | Debug 构建和 410 项单测通过。新增别名与合作署名、两轮搜索和原生 ID 去重、候选分差测试。伴奏、混音、现场版、时长差及不同 ISRC 负例通过。 |
+| 网络与音质 | Debug 构建和 413 项单测通过。受控重定向验证了逐源 HTTP 授权、跨来源凭证移除和 DNS 地址拦截。音质用例覆盖「较高」映射到已知可用的 128k，以及目录与脚本声明无交集。实际音频格式由 Media3 提供。 |
+
+### 安装和运行时回归
+
+- 小米 11 的系统报告 Android 17。发行 APK 为 ARM64，版本名 `1.0.1`，版本号 `1010040`。v2 签名、ZIP 16 KiB 对齐和四个 ARM64 原生库的 ELF LOAD 段 16 KiB 对齐通过。覆盖安装后，主用户的 appId 和首次安装时间一致。设备与本机 APK 的 SHA-256 均为 `07D7270CDBF0FC66E4ED90C031C221F1D0EAE8249D8321A9D1A3D95716014BF3`。
+- 最终 Debug 构建和 415 项单测通过，失败、错误及跳过均为 0。补充 RSA 无填充左补齐、Unicode MD5、CBC 密文、二进制 HTTP 回调以及超过旧 8 秒窗口的受控回调。挂起请求取消及 40 秒共享预算仍有单测覆盖。
+- 临时 Android 用户中的两平台测试用脚本已经移除，主系统保留现有应用数据。正式对照需要相同平台条目、授权脚本文件和可确认的缓存状态。
+
+### 受控完整录音回归
+
+[录音夹具](tools/lx/authorized-recordings.js) 用于小米 11 的临时 Android 用户。脚本 SHA-256 为 `f0df4d2f052ff1b075a677acb4afdf28b3ef7e74a0fbe14662436f97c9590d5f`，导入前在设备上复核字节。夹具只识别标题、艺人和时长均符合的三首公开授权完整录音，经 HTTPS 返回文件，并为每次脚本取链使用新的查询值。脚本声明 `128k`。ADB 核实会话进入 `PLAYING` 并推进了位置，音频规格以 Media3 记录为准。录音作者 Kevin MacLeod（incompetech.com），使用 CC BY 3.0 原文件。 [Monkeys Spinning Monkeys](https://commons.wikimedia.org/wiki/File:Monkeys_Spinning_Monkeys_(ISRC_USUAN1400011).mp3) · [Sneaky Snitch](https://commons.wikimedia.org/wiki/File:Sneaky_Snitch_(ISRC_USUAN1100772).mp3) · [Fluffing a Duck](https://commons.wikimedia.org/wiki/File:Fluffing_a_Duck_(ISRC_USUAN1100768).mp3) · [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
+
+| 试次 | 已核实线路的诊断样本 | ADB 实播 | 从点播到首个 PLAYING 的中位数 / 最大值 |
+| --- | --- | --- | --- |
+| 网易云《Monkeys Spinning Monkeys》，同名专辑 | 1/1 网易云脚本取链、Media3 MP3 320 kb/s | 3/3 | 3.019 s / 3.024 s |
+| QQ《Sneaky Snitch》，Mystery | 1/1 QQ 脚本取链、Media3 MP3 320 kb/s | 3/3 | 2.978 s / 3.013 s |
+| 网易云《Fluffing a Duck》，Byte Revolution | 1/1 匹配到同专辑 QQ 条目。原脚本线路失败，QQ 脚本取链成功 | 3/3 | 2.971 s / 2.998 s |
+| 网易云《Fluffing a Duck》，25 Years (Volume 2) | 1/1 QQ 候选进入人工核对，最终网易云官方流播放 | 3/3 | 0.898 s / 6.525 s |
+
+每行的 3 次均通过 ADB 轮询看到了位置增长。线路列的分母是保存了完整尝试摘要的次数。官方流可能命中缓存，最后一行耗时只作观察。样本不足以估计 P95 或第三方脚本兼容率。旧版的 CC0 测试音、手动换源和这批完整录音使用不同夹具，结果分别记录。
+
+```text
+Playback 597 · wy
+#1 source#1 wy STARTED 15ms
+#1 source#1 wy REQUEST_QUALITY 15ms 128k INDEPENDENT_SOURCE
+#1 source#1 wy JS_EXCEPTION 89ms 128k
+#2 source#1 tx CATALOG_MATCHED 93ms
+#2 source#1 tx REQUEST_QUALITY 93ms 128k INDEPENDENT_SOURCE
+#2 source#1 tx URL_RESOLVED 104ms 128k
+#2 source#1 tx MEDIA_OPENED 1272ms 128k
+#2 source#1 tx AUDIO_FORMAT 1396ms MP3 · 48000 Hz · 320000 b/s
+#2 source#1 tx PLAYING 2317ms
+```
+
+旧版 `96b1eca` 在同一台小米 11 上用单独的 CC0 夹具通过网易云、QQ 各一次直接取链，随后从 QQ 手动查到网易云同名专辑的 125 秒《Monkeys Spinning Monkeys》，切换官方流后播放位置增长。洛雪原版 v1.9.4 在临时用户中完成 APK 校验、安装和启动。按主用户现有配置复测的结果见下节。 [旧版使用的 CC0 音频](https://commons.wikimedia.org/wiki/File:440_Sine_wave.ogg) · [洛雪移动端 v1.9.4](https://github.com/lyswhut/lx-music-mobile/releases/tag/v1.9.4)
+
+### 主系统现有音源复测
+
+直接使用主用户已安装的癞皮狗 `26.10.94`、覆盖更新后的 OhMyMusic `1.0.1` 和 OhMyMusic 已配置的星海音乐源。两端保留现有缓存。小米 11 的 ADB Logcat 窗口未出现对应阶段日志，采用新版的脱敏尝试摘要与 ADB 媒体会话取证。
+
+| 曲目与原平台 | 已核实的阶段 | 实播 |
+| --- | --- | --- |
+| 《七里香》，QQ | 星海线路把「较高」映射到已知可用的 `128k`。脚本 HTTP 有一次超时记录，随后收到 HTTP 200，最终被拒为 `AUTHORIZATION_DENIED / CLIENT_RESTRICTED`。网易云候选被过滤，QQ 官方媒体连接失败。 | OhMyMusic `ERROR`，位置 0。癞皮狗标为 QQ FLAC，已有会话从 1853 ms 增至 2515 ms。 |
+| 《Monkeys Spinning Monkeys》，网易云 | 星海网易云直取 `flac`。HTTP 200，4764 ms 解析到 URL，5161 ms 进入 `PLAYING`，Media3 识别 FLAC 44.1 kHz。 | 位置从 0 增至 2943 ms。 |
+| 《Sneaky Snitch》，QQ，Mystery | QQ 直取 `128k`，HTTP 504 后脚本失败。18505 ms 匹配网易云条目，替代请求经历 504、429 后收到 200，30983 ms 取链，31141 ms 进入 `PLAYING`。Media3 识别 MP3 128 kb/s。 | 恢复时位置从 2052 ms 增至 5115 ms，最终暂停在 8334 ms。 |
+
+《七里香》的两端原始平台 ID、脚本 SHA-256、请求音质及冷缓存的一致性未确立。它属于服务商客户端授权与连接的现场证据。两首授权完整录音在主系统各试一次，用于按路线定位。三类正式 A/B 的有效样本均为 0，暂无法计算正式前后成功率及耗时差。复验仍需原版同源同条目的交错试次及缓存证据。真机慢请求取消、沙箱崩溃重建、官方账号权益、真实 DRM、歌词与最终 APK 的本地跳歌场景也需独立复验。
+
+## 1.0.2 合入洛雪兼容 2026-12-10
+
+- 合并 `feature/lx-mobile-compat` 后执行 `.\gradlew.bat --offline --console=plain --continue :app:testDebugUnitTest :app:assembleDebug`。ARM64 Debug 构建成功，443 项 Android 单测全部通过，失败、错误和跳过均为 0。Issue 自动处理的 17 项 Node 测试通过。
+- QQ 歌手快照兼容测试验证旧数据仍可读，艺术家 MID 和别名可同时保存和读回。原有 QQ 目录分页、独立曲库、歌单、本地与云端播放管线及 LX 测试均随完整套件执行。其中播放管线使用本机单测和夹具验证。
+- 合并构建在本机验证，依设备使用方要求本轮先完成离线调试。待后续同签名覆盖安装和主系统实流对照。
+
+### LX HTTP 和运行时本机对照
+
+- 本机执行洛雪移动端 v1.9.4 的原始 `fetchData`，仅用受控 fetch 和定时器替代 React Native 宿主。断言默认超时是 13 秒，显式 18 秒生效，默认 `Accept` 为 `application/json`，回调可获取重定向后的地址，且 HTTP 403 的 `ok` 为 `false`。 [洛雪移动端请求实现](https://github.com/lyswhut/lx-music-mobile/blob/c7ea485b7c4009fb708c043b4003269ddbe1b54f/src/core/init/userApi/request.js#L9-L105)
+- OhMyMusic 补齐这些 HTTP 请求和回调语义。11.25 秒的回包夹具首次复现 QuickJS-KT 1.1.0 的 `QuickJsInterruptedException`，查实其原生计时使用单调时钟且涵盖异步等待。初始化及清理仍用 10 秒原生上限，`musicUrl` 与外层取链都使用 20 秒，同次回退仍共享 40 秒。 [QuickJS-KT 计时实现](https://github.com/dokar3/quickjs-kt/blob/7f9b064228a290012309b66bfca10698189ebce6/quickjs/native/common/quickjs_interrupt.c#L17-L75)
+- JNI QuickJS JVM 回归中，慢回包在 11.259 秒完成，忙循环取消用例在 0.257 秒完成，挂起 HTTP 取消用例在 0.126 秒完成。回调覆盖 HTTP 200 和 403。受控重定向及逐源公网 HTTP 的用例继续验证跨来源凭证移除和默认拒绝规则。完整 Android 单测 447 项全部通过，ARM64 Debug 构建成功。
+- 历史设备对照已经核对 QQ《七里香》的 MID 为 `004Z8Ihr0JIu5s`。使用方确认癞皮狗走脚本取链，OhMyMusic 的星海音乐源在 `flac` 请求中仍曾收到 `CLIENT_RESTRICTED`。服务商的具体判定条件、两端脚本 SHA-256、新版 Android 实播均待验证。网易云直取、QQ 直取及跨平台的本轮有效真机对照各为 0，暂无成功率或耗时可比较。
+
+### 1.0.2 签名包校验
+
+- `.\gradlew.bat --offline --console=plain :app:assembleRelease` 完成 R8、Lint Vital 和打包。首次 Release 的 Lint 分析器在处理 `LxContract.kt` 时异常退出，最终使用默认参数重新分析和构建均成功。
+- `app/build/outputs/apk/release/app-release.apk` 的包名为 `btm.m.ohmymusic`，版本名为 `1.0.2`，versionCode 为 `1020039`，最低 API 33，仅包含 `arm64-v8a`。v2 证书与此前在小米 11 上核验过的发行包一致。APK ZIP 和四个原生库的 ELF LOAD 段均通过 16 KiB 对齐检查，包内已核对更新后的 LX 运行时。
+- 最终 APK 的 SHA-256 为 `C6FF458DFC8F9C16190AFFEFB00A1B6CAEDF4FB3AC83A9BB2D7D78117C6C97E2`。
+- 通过无线调试在小米 11 主系统（Android 用户 0）执行 `adb install -r --user 0 --no-incremental`，从 `1.0.1` 升级到 `1.0.2`（`1020039`）。安装成功，设备 APK 哈希与本机一致，应用 ID、首次安装时间和用户数据目录标识均保持一致。本次验收覆盖安装。账号与曲库状态、官方和本地播放、歌词、手动换源、失败跳歌及三组实流对照待验证。
+
+## 酷我、酷狗、咪咕同曲目录 2026-12-10
+
+- 对照洛雪移动端 v1.9.4 的目录字段及同曲流程。主机以普通游客 HTTPS 请求验证三个目录都能返回元数据。酷狗网页搜索返回周杰伦《七里香》同名专辑的 299 秒录音，包含真实 Audioid 和无损哈希。酷我游客搜索返回同名其他版本，检查前 100 条未发现此前在癞皮狗中核对的酷我原版 ID `94237`。咪咕按歌名搜索的第一页未核实到周杰伦的同名原版。 [洛雪同曲流程](https://github.com/lyswhut/lx-music-mobile/blob/c7ea485b7c4009fb708c043b4003269ddbe1b54f/src/utils/musicSdk/index.js#L62-L173)
+- 咪咕匿名搜索使用网页目录返回的分组条目。详情探针验证 `resourceinfo.do` 返回曲目时长、内容 ID、版权 ID 和歌曲 ID。仅在内容及版权标识均匹配时补齐时长。缺少可核实时长的候选只能进入人工确认。目录请求均使用游客访问，无平台账号凭证或客户端签名。
+- 执行 `--continue :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`。451 项 Android 单测和 17 项 Issue 脚本测试通过。新增回归覆盖酷我版本冲突、酷狗 Audioid 与档位哈希、咪咕相邻版本分组和详情标识验证。
+- 小米 11 主系统通过无线同签名覆盖安装。签名 v2、包名、ARM64 和 ZIP 16 KiB 对齐均通过，版本为 `1.0.2`（`1020039`）。设备与电脑 APK SHA-256 一致，均为 `54BB69BBDDCF09212BB50EF4E549BACE6B13F39FDB39B252EE1D2770DE44C75F`，原用户数据目录保留。
+- 使用主系统现有 QQ 原版《七里香》和星海 v3.2.23，无新增单曲节点。播放会话 31 记录同一脚本的 `tx REQUEST_QUALITY flac → HTTP_RESPONSE 200 → JS_EXCEPTION`，随后 `kg CATALOG_MATCHED → REQUEST_QUALITY flac → HTTP_RESPONSE 200 → RETURNED_URL_REJECTED / HTTPS_REQUIRED`。网易云、酷我、咪咕均记录 `CATALOG_FILTERED`，QQ 官方备用线路记录 `MEDIA_CONNECTION_FAILED`。目标曲目在实播观察窗口未进入 PLAYING，复核时进度为 0。
+- 队列自动前进后的《止战之殇》属于独立会话 13。咪咕候选经星海取链后进入 PLAYING，Media3 实测为 MP3 44.1 kHz、128 kb/s，请求档位为 `flac`。该会话验证可自动续试后续平台，未计入《七里香》的播放结果。
+
+## 聚合音乐首页 2026-12-10
+
+- 在 PowerShell 7 执行 `.\gradlew.bat --offline --console=plain --continue :app:testDebugUnitTest :app:assembleDebug`。454 项 Android 单测通过，失败、错误和跳过均为 0。新增 3 项单测覆盖精选优先选有封面的歌单、跨平台交错与去重、无封面回退和重试保留内容。扩展目录单测确认关闭云端时发现和搜索均在联网前终止。
+- 三份语言资源已解析并核对新增界面文案。Debug APK 为 `btm.m.ohmymusic` 1.0.2、`arm64-v8a`，通过 v2 验签与 16 KiB ZIP 对齐检查。SHA-256 为 `FC5EB0B161C1C818A28EC7EF76DB63B54461F2A4349BEC486F6C6047045A285C`。
+- ADB 未列出安卓设备。真机待验收首屏和横滑、长标题和点击区域、Hyper / Material / One 深浅主题、游客实网单平台重试、关闭云端切回本地，以及歌单、榜单、专辑、搜索、独立音乐库和最近播放跳转。
+
+### 小米 11 USB 验收
+
+- 在 `083f732` 执行 `.\gradlew.bat --offline --console=plain :app:assembleRelease`，R8、Lint Vital 和打包通过。ARM64 安装包使用原发行证书，验证 APK v2 签名及 16 KiB ZIP 对齐。
+- 小米 11 的 Android 用户 0 完成同签名覆盖安装。包名、版本 `1.0.2`（`1020039`）、首次安装时间和数据目录标识保持一致。设备与本机 APK 的 SHA-256 均为 `C6360772594B3F1B8053475E30B844CB7617F83959C88C8F1BF2BA4A61A2F0EB`。
+- 首屏可看到网易云完整精选卡和右侧 QQ 卡片的一部分，长歌单名在卡片底部换行。点击两张卡分别打开对应游客歌单，榜单「飙升榜」和新发行「声音的隐喻」进入对应详情。推荐歌单显示网易云、QQ 的交错顺序及真实封面。最近播放打开历史曲目，顶部独立音乐库和底部多平台搜索分别进入现有页面。
+- Hyper、Material、One 各测一遍浅色和深色。六种组合的聚合首页均显示精选、最近播放、推荐歌单及工具栏入口，屏幕取样确认背景模式。测试后恢复原来的 Hyper 和跟随系统设置。
+- 单平台错误重试与关闭云端由本机单测覆盖。真机继续使用原来的云端设置，保留现有在线播放队列。
+
+### 两列最近播放预览
+
+- Debug、Release 构建和 454 项 Android 单测通过。在 SQLite 中用 0、2、8 条历史验证预览取最近六条，完整历史保留全部记录。
+- 发行签名与手机原证书一致，ARM64 APK 通过 v2 签名及 16 KiB ZIP 对齐。SHA-256 为 `D444E5818C30EB40D73E5A6E4293202C458D9C035650592DF4329CAEFBF9F7F7`。
+- 小米 11 首次返回 `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user`，复核时旧版仍在。用户确认重试后，同签名覆盖安装成功，设备 APK 哈希与本机一致，数据目录和首次安装时间保持一致。
+- 真机核对最近播放预览共六首，左三首、右三首。从左列向下读完再读右列，顺序与完整历史的前六首一致。点击标题打开完整历史，返回后停留在聚合首页。
+
+### 最近播放横滑与发现列表
+
+- Debug、Release 构建及 456 项 Android 单测通过。新增用例验证四个发现列表路由及按平台独立重试。用 22 条 SQLite 历史验证首页取最新十八条，完整历史仍读取全部记录。
+- ARM64 安装包通过原发行证书、v2 签名及 16 KiB ZIP 对齐核验。SHA-256 为 `F81D423D47013FFC92F356408C9DA77B01AC4C9350692758177A6A97BC6D51BA`。
+- 小米 11 解锁后完成同签名覆盖安装，设备 APK 哈希与本机一致，数据目录标识和首次安装时间保持一致。
+- 真机确认最近播放首页仍是左三首、右三首，横滑后可见后续曲目，箭头打开完整历史。精选、推荐、排行榜和新发行的箭头均打开对应列表，各列表首项均进入原有目录详情。验收后返回聚合首页。
+
+## 1.0.2 主线集成 2026-12-10
+
+- 合入前以 `d36f5c4` 核对 1.0.2 集成源码。Git 合并预演无冲突，结果树与候选分支一致。
+- 使用 PowerShell 7 重跑 `.\gradlew.bat --offline --console=plain --continue :app:testDebugUnitTest --rerun :app:assembleDebug`，456 项单测和 ARM64 Debug 构建任务通过。另执行 `node --test .github/scripts/issue-triage.test.cjs`，17 项通过。
+- 同代码的发行签名 APK SHA-256 仍为 `F81D423D47013FFC92F356408C9DA77B01AC4C9350692758177A6A97BC6D51BA`，复核 v2 签名及 16 KiB ZIP 对齐通过。小米 11 的覆盖安装和首页交互见前节真机记录。

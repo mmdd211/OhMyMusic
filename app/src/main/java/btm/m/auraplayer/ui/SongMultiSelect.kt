@@ -83,17 +83,19 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.AddCircle
-import top.yukonga.miuix.kmp.icon.extended.AddFolder
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.ConvertFile
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.Hide
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.SelectAll
-import top.yukonga.miuix.kmp.icon.extended.Sort
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.AddCircle
+import top.yukonga.miuix.kmp.icon.symbol.AddFolder
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.ConvertFile
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.icon.symbol.Hide
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.SelectAll
+import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -114,6 +116,8 @@ internal fun SongMultiSelectFloatingToolbar(
     onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onClose: () -> Unit,
+    onUpload: (() -> Unit)? = null,
+    uploadEnabled: Boolean = false,
 ) {
     Box(Modifier.padding(bottom = bottomPadding)) {
         AnimatedVisibility(
@@ -133,7 +137,7 @@ internal fun SongMultiSelectFloatingToolbar(
                         modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
-                            MiuixIcons.Regular.SelectAll,
+                            MiuixIcons.Symbol.SelectAll.toImageVector(),
                             tr("select_all", "全选"),
                             Modifier.size(24.dp),
                         )
@@ -145,7 +149,7 @@ internal fun SongMultiSelectFloatingToolbar(
                             modifier = Modifier.size(44.dp),
                         ) {
                             Icon(
-                                MiuixIcons.Regular.Download,
+                                MiuixIcons.Symbol.Download.toImageVector(),
                                 tr("download", "下载"),
                                 Modifier.size(24.dp),
                             )
@@ -158,7 +162,7 @@ internal fun SongMultiSelectFloatingToolbar(
                             modifier = Modifier.size(44.dp),
                         ) {
                             Icon(
-                                if (deleteAsHide) MiuixIcons.Regular.Hide else MiuixIcons.Regular.Delete,
+                                if (deleteAsHide) MiuixIcons.Symbol.Hide.toImageVector() else MiuixIcons.Symbol.Delete.toImageVector(),
                                 if (deleteAsHide) tr("block_song", "屏蔽该歌曲") else tr("delete", "删除"),
                                 Modifier.size(24.dp),
                                 tint = if (selectedCount > 0 && !busy) {
@@ -175,7 +179,7 @@ internal fun SongMultiSelectFloatingToolbar(
                         modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
-                            MiuixIcons.Regular.AddCircle,
+                            MiuixIcons.Symbol.AddCircle.toImageVector(),
                             tr("add_to_queue", "添加到播放队列"),
                             Modifier.size(24.dp),
                         )
@@ -186,10 +190,23 @@ internal fun SongMultiSelectFloatingToolbar(
                         modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
-                            MiuixIcons.Regular.AddFolder,
+                            MiuixIcons.Symbol.AddFolder.toImageVector(),
                             tr("add_to_playlist", "收藏到歌单"),
                             Modifier.size(24.dp),
                         )
+                    }
+                    if (onUpload != null) {
+                        IconButton(
+                            enabled = uploadEnabled && !busy,
+                            onClick = onUpload,
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Icon(
+                                MiuixIcons.Symbol.UploadCloud.toImageVector(),
+                                tr("netease_cloud_upload", "上传到音乐云盘"),
+                                Modifier.size(24.dp),
+                            )
+                        }
                     }
                     IconButton(
                         enabled = !busy,
@@ -197,7 +214,7 @@ internal fun SongMultiSelectFloatingToolbar(
                         modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
-                            MiuixIcons.Regular.Close,
+                            MiuixIcons.Symbol.Close1.toImageVector(),
                             tr("close", "关闭"),
                             Modifier.size(24.dp),
                         )
@@ -347,7 +364,7 @@ internal fun BatchDownloadQualitySheet(
                     }
                     failed && singleLevels.isEmpty() -> {
                         SheetActionRow(
-                            icon = MiuixIcons.Regular.Refresh,
+                            icon = MiuixIcons.Symbol.Refresh.toImageVector(),
                             title = tr("quality_retry", "获取音质失败，点击重试"),
                             enabled = !model.downloadBusy,
                             expressive = expressive,
@@ -438,7 +455,7 @@ private fun BatchQualityOptionRow(
 ) {
     if (expressive != null || LocalAppUiStyle.current == AppUiStyle.ONE) {
         SheetActionRow(
-            icon = MiuixIcons.Regular.Download,
+            icon = MiuixIcons.Symbol.Download.toImageVector(),
             title = title,
             summary = if (selected) tr("current_default_quality", "当前默认音质") else null,
             enabled = enabled,
@@ -454,7 +471,7 @@ private fun BatchQualityOptionRow(
             summaryColor = BasicComponentColors(foreground.copy(alpha = .68f), foreground.copy(alpha = .3f)),
             startAction = {
                 Image(
-                    MiuixIcons.Regular.Download,
+                    MiuixIcons.Symbol.Download.toImageVector(),
                     null,
                     Modifier.padding(end = 14.dp).size(22.dp),
                     colorFilter = ColorFilter.tint(foreground),
@@ -617,7 +634,7 @@ internal fun BatchPlaylistPickerSheet(
                     titleColor = BasicComponentColors(foreground, foreground.copy(alpha = .35f)),
                     startAction = {
                         Image(
-                            MiuixIcons.Regular.Add,
+                            MiuixIcons.Symbol.Add.toImageVector(),
                             null,
                             Modifier.padding(end = 12.dp).size(22.dp),
                             colorFilter = ColorFilter.tint(foreground),
@@ -699,25 +716,25 @@ internal fun PlaylistToolbarMenu(
         if (isLocalUserPlaylist) {
             DropdownItem(
                 tr("add_songs", "添加歌曲"),
-                icon = { modifier -> Image(MiuixIcons.Regular.Add, null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) },
+                icon = { modifier -> Image(MiuixIcons.Symbol.Add.toImageVector(), null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) },
             )
         } else {
             DropdownItem(
                 tr("refresh", "刷新"),
-                icon = { modifier -> Image(MiuixIcons.Regular.Refresh, null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) },
+                icon = { modifier -> Image(MiuixIcons.Symbol.Refresh.toImageVector(), null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) },
             )
         },
         DropdownItem(
             tr("shuffle", "随机播放"),
-            icon = { modifier -> Image(MiuixIcons.Regular.ConvertFile, null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) },
+            icon = { modifier -> Image(MiuixIcons.Symbol.ConvertFile.toImageVector(), null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) },
         ),
         DropdownItem(
             tr("multi_select", "多选"),
-            icon = { modifier -> Image(MiuixIcons.Regular.SelectAll, null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) },
+            icon = { modifier -> Image(MiuixIcons.Symbol.SelectAll.toImageVector(), null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) },
         ),
         DropdownItem(
             tr("sort", "排序"),
-            icon = { modifier -> Image(MiuixIcons.Regular.Sort, null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) },
+            icon = { modifier -> Image(MiuixIcons.Symbol.Sort1.toImageVector(), null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) },
         ),
     ) + if (onManageNeteasePlaylist == null) emptyList() else listOf(
         DropdownItem(tr("netease_playlist_rename", "重命名网易云歌单")),

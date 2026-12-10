@@ -72,10 +72,11 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.ToolbarPosition
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.SelectAll
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.icon.symbol.SelectAll
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -242,7 +243,7 @@ fun LlmRawOutputHistoryPage(
             ) {
                 Row {
                     GlassToolbarIconButton(
-                        icon = MiuixIcons.Regular.Download,
+                        icon = MiuixIcons.Symbol.Download.toImageVector(),
                         description = tr("llm_raw_history_export_zip", "导出为 ZIP"),
                         onClick = {
                             if (busy) return@GlassToolbarIconButton
@@ -302,7 +303,7 @@ fun LlmRawOutputHistoryPage(
                                 },
                             ) {
                                 Icon(
-                                    MiuixIcons.Regular.SelectAll,
+                                    MiuixIcons.Symbol.SelectAll.toImageVector(),
                                     tr("llm_cache_select_all", "全选"),
                                     Modifier.size(26.4.dp),
                                 )
@@ -316,7 +317,7 @@ fun LlmRawOutputHistoryPage(
                                 },
                             ) {
                                 Icon(
-                                    MiuixIcons.Regular.Download,
+                                    MiuixIcons.Symbol.Download.toImageVector(),
                                     tr("export", "导出"),
                                     Modifier.size(26.4.dp),
                                 )
@@ -326,7 +327,7 @@ fun LlmRawOutputHistoryPage(
                                 onClick = { confirmBatchDelete = true },
                             ) {
                                 Icon(
-                                    MiuixIcons.Regular.Delete,
+                                    MiuixIcons.Symbol.Delete.toImageVector(),
                                     tr("delete", "删除"),
                                     Modifier.size(26.4.dp),
                                     tint = if (selectedIds.isNotEmpty() && !busy) {
@@ -338,7 +339,7 @@ fun LlmRawOutputHistoryPage(
                             }
                             IconButton(onClick = ::closeSelection) {
                                 Icon(
-                                    MiuixIcons.Regular.Close,
+                                    MiuixIcons.Symbol.Close1.toImageVector(),
                                     tr("close", "关闭"),
                                     Modifier.size(26.4.dp),
                                 )

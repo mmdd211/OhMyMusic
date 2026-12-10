@@ -57,25 +57,25 @@ import btm.m.auraplayer.spatialcover.SpatialDepthModel
 import btm.m.auraplayer.spatialcover.SpatialMattingModel
 import btm.m.auraplayer.playback.StreamQuality
 import btm.m.auraplayer.playback.NowPlayingConfig
-import btm.m.auraplayer.playback.MaterialPlayerBackground
 import btm.m.auraplayer.playback.PlayerTheme
 import btm.m.auraplayer.playback.GlowProgressStyle
 import btm.m.auraplayer.playback.CoverAnimation
 import btm.m.auraplayer.playback.CoverTheme
 import btm.m.auraplayer.ui.*
 import btm.m.auraplayer.ui.GlassIconDropdownMenu
+import btm.m.auraplayer.ui.navigation.NavigationStyle
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Precision
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.*
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.drawPlainBackdrop
+import btm.m.auraplayer.ui.drawAppGlassBackdrop
+import btm.m.auraplayer.ui.drawAppGlassPlainBackdrop
 import com.kyant.backdrop.effects.blur as backdropBlur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
-import com.materialkolor.palettes.CorePalette
+import com.materialkolor.palettes.CorePalettes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -86,9 +86,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.icon.extended.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.blur.Backdrop as MiuixBackdrop
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop as rememberMiuixBackdrop
@@ -128,6 +129,7 @@ internal object PlayerNavigationGeometry {
 
 @Composable
 internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: Boolean,
+                        navigationBackdrop: MiuixBackdrop?,
                         secondaryProgress: Float = 0f,
                         chromeExitProgress: Float = 0f,
                         restoreLyricsRequest: Int = 0,
@@ -212,7 +214,7 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
     val lyricThemeActiveOnScreen = appearance.lyricTheme != btm.m.auraplayer.playback.LyricTheme.BLUR && lyricsOpen && !queueOpen
     val effectivePlayerDark = appearance.resolveDarkTheme(dark) || lyricThemeActiveOnScreen
     val coverSeed = rememberPlayerArtworkColorSeed(song.artwork, useOklab = colorStyle.isOklab)
-    val coverPalette = remember(coverSeed) { CorePalette.of(coverSeed) }
+    val coverPalette = remember(coverSeed) { monetCorePalettes(coverSeed) }
     val oklabAmbient = remember(colorStyle, coverSeed, effectivePlayerDark) {
         if (colorStyle.isOklab) {
             OklabThemeEngine.generatePlayerAmbient(coverSeed, effectivePlayerDark, colorStyle.palette)
@@ -232,9 +234,9 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
         paletteIndex = colorStyle.palette,
     )
     val activeOneUi = if (isOneTheme) oneUiColors else null
-    val resolvedMenuTint = oklabAmbient?.menuTint ?: Color(coverPalette.a2.tone(if (effectivePlayerDark) 20 else 95))
-    val baseActiveInk = oklabAmbient?.activeInk ?: if (effectivePlayerDark) Color.White else Color(coverPalette.n1.tone(10))
-    val baseSecondaryInk = oklabAmbient?.secondaryInk ?: if (effectivePlayerDark) Color.White.copy(alpha = .85f) else Color(coverPalette.n1.tone(32)).copy(alpha = .88f)
+    val resolvedMenuTint = oklabAmbient?.menuTint ?: Color(coverPalette.secondary.tone(if (effectivePlayerDark) 20 else 95))
+    val baseActiveInk = oklabAmbient?.activeInk ?: if (effectivePlayerDark) Color.White else Color(coverPalette.neutral.tone(10))
+    val baseSecondaryInk = oklabAmbient?.secondaryInk ?: if (effectivePlayerDark) Color.White.copy(alpha = .85f) else Color(coverPalette.neutral.tone(32)).copy(alpha = .88f)
     val surfaceStyle = PlayerSurfaceStyle(
         isDark = effectivePlayerDark,
         activeInk = activeExpressive?.activeInk ?: activeOneUi?.text ?: baseActiveInk,
@@ -340,10 +342,10 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
             },
         )
     }
-    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val layout = LocalAuraLayout.current
     val hostActiveCoverTheme = resolveActiveCoverTheme(
         appearance.coverTheme,
-        isLandscapePlayerLayout(configuration.screenWidthDp.dp, configuration.screenHeightDp.dp),
+        isLandscapePlayerLayout(layout.width.dp, layout.height.dp),
         appearance.landscapeAutoCoverflow,
     )
     val stageGyroParallaxActive = open && foreground && !compactOpen && !shareActive && (
@@ -417,11 +419,10 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
                 } finally { settlingSwipe = false; gesturing = false; playerSwipeGesturing = false }
             }
         }
-        val playerBaseColor = when {
-            isMaterialTheme && appearance.materialBackground == MaterialPlayerBackground.MATERIAL && activeExpressive != null -> activeExpressive.surface
-            isOneTheme && activeOneUi != null -> activeOneUi.background
-            else -> Color(coverPalette.a2.tone(14))
-        }
+        val playerBaseColor = resolvePlayerBaseColor(
+            appearance.theme, appearance.materialBackground, coverPalette, effectivePlayerDark,
+            activeExpressive, activeOneUi, oklabAmbient?.surface,
+        )
         val settledFullScreen = open && !playerSwipeGesturing && !backExiting && !settlingSwipe &&
             !expansion.isRunning && miniDrag.axis != MiniPlayerDragAxis.EXPAND && e >= .999f
         val restingCorner by animateDpAsState(if (settledFullScreen) 0.dp else screenCorner,
@@ -429,12 +430,23 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
             label = "playerRestingCorner")
         val radius = if (settledFullScreen) restingCorner else playerMorphCornerRadius(e, miniHeight / 2, screenCorner)
         val shape = if (radius <= 0.dp) RectangleShape else RoundedCornerShape(radius)
-        Box(Modifier.offset(metrics.outerInset * (1f - e), miniY * (1f - e))
-            .size(lerp(miniWidth, screenWidth, e), lerp(miniHeight, screenHeight, e))
+        val surfacePosition = Modifier.offset(metrics.outerInset * (1f - e), miniY * (1f - e))
+        val surfaceWidth = lerp(miniWidth, screenWidth, e)
+        val surfaceHeight = lerp(miniHeight, screenHeight, e)
+        val glassBackdrop = if (e < .24f && style == NavigationStyle.LIQUID_GLASS.preferenceValue &&
+            usesMochiGlass(followAppGlassMaterial = false)
+        ) {
+            NavigationBlurredBackdrop(
+                backdrop, rememberModuleNavigationMaterial(style).blur, surfaceWidth, surfaceHeight, surfacePosition,
+            )
+        } else backdrop
+        Box(surfacePosition.size(surfaceWidth, surfaceHeight)
             .then(when {
                 shareActive && e > .995f -> Modifier
                 settledFullScreen -> Modifier.background(playerBaseColor, shape)
-                else -> Modifier.miniPlayerMaterial(backdrop, style, shape, e, playerBaseColor)
+                else -> Modifier.miniPlayerMaterial(
+                    glassBackdrop, style, shape, e, playerBaseColor, navigationBackdrop = navigationBackdrop,
+                )
             })
             .clip(shape)
             .playerMiniDragGesture(enabled = !open && !settlingSwipe && !shareOpening && e < .34f,
@@ -623,13 +635,13 @@ internal fun PlayerHost(model: AuraViewModel, backdrop: Backdrop, miniVisible: B
             LocalAppUiStyle provides AppUiStyle.ONE,
             LocalAuraOneUiPalette provides oneSheetPalette,
         ) {
-            PlayerActionsSheet(model, actionsOpen, playerBackdrop,
+            PlayerActionsSheet(model, actionsOpen, playerBackdrop, lyricSizeInMoreSheet = appearance.lyricSizeInMoreSheet,
                 dismiss = { actionsOpen = false }, openPage = openPage, closePlayer = { onOpenChange(false) },
                 onBusy = { actionsBusy = it }, expressive = activeExpressive)
         }
     } else {
         CompositionLocalProvider(LocalDialogBackdrop provides playerBackdrop) {
-            PlayerActionsSheet(model, actionsOpen, playerBackdrop,
+            PlayerActionsSheet(model, actionsOpen, playerBackdrop, lyricSizeInMoreSheet = appearance.lyricSizeInMoreSheet,
                 dismiss = { actionsOpen = false }, openPage = openPage, closePlayer = { onOpenChange(false) },
                 onBusy = { actionsBusy = it }, expressive = activeExpressive)
         }
@@ -648,7 +660,7 @@ private fun FullPlayer(model: AuraViewModel, progress: Float, expansion: State<F
                        onSwipeRelease: (Float) -> Unit, onSwipeCancel: () -> Unit,
                        onClose: () -> Unit, onLyrics: () -> Unit, queueOpen: Boolean,
                        lyricsOpen: Boolean, queueBlend: Float, backdrop: Backdrop, menuTint: Color,
-                       coverPalette: com.materialkolor.palettes.CorePalette,
+                       coverPalette: CorePalettes,
                        onLyricMenuExpanded: (Boolean) -> Unit,
                        miuixBackdrop: top.yukonga.miuix.kmp.blur.Backdrop, onMore: () -> Unit,
                        spatialCoverRequested: Boolean,
@@ -999,7 +1011,7 @@ private fun rememberFullPlayerMetrics(
     secondaryInk: Color,
     expressive: PlayerExpressiveColors?,
     oneUi: PlayerOneUiColors?,
-    coverPalette: com.materialkolor.palettes.CorePalette,
+    coverPalette: CorePalettes,
     sharedClick: () -> Unit,
 ): FullPlayerMetrics {
     val fullscreen = appearance.theme == PlayerTheme.FULLSCREEN
@@ -1011,7 +1023,13 @@ private fun rememberFullPlayerMetrics(
     val compactWindow = isCompactPlayerWindow(w, h, isMultiWindow)
     val compactScale = if (compactWindow) (h.value / 640f).coerceIn(0.78f, 1.0f) else 1f
     val (portraitColX, portraitColW) = portraitControlColumnRange(w, w * (if (compactWindow) .055f else .058f * PlayerPaddingScale))
-    val landscapeGeom = remember(w, h, effectiveLeftInset, effectiveStatus, effectiveRightInset, effectiveBottomInset, appearance.showVolume) {
+    val tablet = LocalAuraLayout.current.tablet
+    val tabletMetadataHeight = with(density) { maxOf(48.dp, 56.sp.toDp() * .86f) }
+    val tabletProgressFooterHeight = with(density) { maxOf(24.dp, 16.sp.toDp() + 4.dp) }
+    val landscapeGeom = remember(
+        w, h, effectiveLeftInset, effectiveStatus, effectiveRightInset, effectiveBottomInset,
+        appearance.showVolume, tablet, tabletMetadataHeight, tabletProgressFooterHeight,
+    ) {
         if (landscape) {
             computeLandscapePlayerGeometry(
                 width = w,
@@ -1021,6 +1039,9 @@ private fun rememberFullPlayerMetrics(
                 rightInset = effectiveRightInset,
                 bottomInset = effectiveBottomInset,
                 showVolume = appearance.showVolume,
+                tablet = tablet,
+                tabletMetadataHeight = tabletMetadataHeight,
+                tabletProgressFooterHeight = tabletProgressFooterHeight,
             )
         } else null
     }
@@ -1303,7 +1324,7 @@ private fun FullPlayerGlassCardLayer(
         label = "playerCardTouchLight",
     )
     val cardMaterial = if (useFullscreenGlass) {
-        Modifier.drawBackdrop(
+        Modifier.drawAppGlassBackdrop(
             backdrop = backdrop,
             shape = { RoundedCornerShape(30.dp) },
             effects = {
@@ -1354,7 +1375,7 @@ private fun FullPlayerArtworkLayer(
     m: FullPlayerMetrics,
     song: btm.m.auraplayer.data.Song,
     appearance: NowPlayingConfig,
-    coverPalette: com.materialkolor.palettes.CorePalette,
+    coverPalette: CorePalettes,
     expressive: PlayerExpressiveColors?,
     oneUi: PlayerOneUiColors?,
     active: Boolean,
@@ -1442,7 +1463,7 @@ private fun FullPlayerArtworkLayer(
             val scrimTone = when {
                 expressive != null -> expressive.surface
                 oneUi != null -> oneUi.background
-                else -> Color(coverPalette.a2.tone(if (isLightPlayer) 94 else 14))
+                else -> Color(coverPalette.secondary.tone(if (isLightPlayer) 94 else 14))
             }
             if (landscapeGeom != null) {
                 val scrimLeft = immGeom.coverWidth * 0.46f
@@ -1546,7 +1567,7 @@ private fun FullPlayerCoverThemeStageLayer(
     model: AuraViewModel,
     song: btm.m.auraplayer.data.Song,
     appearance: NowPlayingConfig,
-    coverPalette: com.materialkolor.palettes.CorePalette,
+    coverPalette: CorePalettes,
     expressive: PlayerExpressiveColors?,
     oneUi: PlayerOneUiColors?,
     backdrop: Backdrop,
@@ -1643,7 +1664,7 @@ private fun FullPlayerChromeAndLyricsLayer(
     model: AuraViewModel,
     song: btm.m.auraplayer.data.Song,
     appearance: NowPlayingConfig,
-    coverPalette: com.materialkolor.palettes.CorePalette,
+    coverPalette: CorePalettes,
     expressive: PlayerExpressiveColors?,
     oneUi: PlayerOneUiColors?,
     backdrop: Backdrop,
@@ -1807,16 +1828,23 @@ private fun FullPlayerChromeAndLyricsLayer(
             }
             val leftCtrlAlpha = (m.p * m.controlsVisibility).coerceIn(0f, 1f)
             if (leftCtrlAlpha > 0.001f) {
-                val leftCtrlTop = landscapeGeom.lyricsCompactCoverY + landscapeGeom.lyricsCompactCoverSize + 8.dp
+                val tabletControls = landscapeGeom.tabletControls
+                val leftCtrlTop = tabletControls?.top
+                    ?: (landscapeGeom.lyricsCompactCoverY + landscapeGeom.lyricsCompactCoverSize + 8.dp)
                 val leftCtrlHeight = (landscapeGeom.usableBottom - leftCtrlTop).coerceAtLeast(100.dp)
                 val clScale = (leftCtrlHeight.value / 190f).coerceIn(0.60f, 0.88f)
-                val showLeftVolume = appearance.showVolume && leftCtrlHeight >= 158.dp
+                val showLeftVolume = appearance.showVolume && (tabletControls != null || leftCtrlHeight >= 158.dp)
                 Column(
                     Modifier
                         .offset(x = landscapeGeom.leftPaneX, y = leftCtrlTop)
                         .size(landscapeGeom.leftPaneWidth, leftCtrlHeight)
                         .graphicsLayer { this.alpha = leftCtrlAlpha }
                         .blur(((1f - leftCtrlAlpha) * 12f).dp, BlurredEdgeTreatment.Unbounded),
+                    verticalArrangement = if (tabletControls != null) {
+                        Arrangement.spacedBy(TabletPlayerControlGap, Alignment.Bottom)
+                    } else {
+                        Arrangement.Top
+                    },
                 ) {
                     PlayerProgressSection(
                         model = model,
@@ -1829,29 +1857,29 @@ private fun FullPlayerChromeAndLyricsLayer(
                         active = active,
                         queueOpen = queueOpen,
                         controlsVisibility = leftCtrlAlpha,
-                        sliderHeight = 20.dp * clScale.coerceAtLeast(0.84f),
-                        footerHeight = 20.dp * clScale.coerceAtLeast(0.84f),
+                        sliderHeight = if (tabletControls != null) TabletPlayerSliderHeight else 20.dp * clScale.coerceAtLeast(0.84f),
+                        footerHeight = tabletControls?.progressFooterHeight ?: (20.dp * clScale.coerceAtLeast(0.84f)),
                         horizontalInset = 0.dp,
                         onQualityMenuExpanded = onQualityMenuExpanded,
                         modifier = Modifier.graphicsLayer { this.alpha = 1f - queueBlend },
                     )
-                    Spacer(Modifier.weight(1f))
+                    if (tabletControls == null) Spacer(Modifier.weight(1f))
                     PlayerTransportSection(
                         model = model,
                         expressive = expressive,
                         oneUi = oneUi,
-                        scale = clScale.coerceIn(0.72f, 0.88f),
-                        rowHeight = (58.dp * clScale).coerceIn(46.dp, 64.dp),
+                        scale = if (tabletControls != null) .84f else clScale.coerceIn(0.72f, 0.88f),
+                        rowHeight = if (tabletControls != null) TabletPlayerTransportHeight else (58.dp * clScale).coerceIn(46.dp, 64.dp),
                     )
                     if (showLeftVolume) {
-                        Spacer(Modifier.weight(0.6f))
+                        if (tabletControls == null) Spacer(Modifier.weight(0.6f))
                         PlayerVolumeSection(
                             expressive = expressive,
                             oneUi = oneUi,
-                            height = (32.dp * clScale).coerceIn(26.dp, 36.dp),
+                            height = if (tabletControls != null) TabletPlayerVolumeHeight else (32.dp * clScale).coerceIn(26.dp, 36.dp),
                         )
                     }
-                    Spacer(Modifier.weight(0.6f))
+                    if (tabletControls == null) Spacer(Modifier.weight(0.6f))
                     PlayerBottomActionsSection(
                         model = model,
                         song = song,
@@ -1859,9 +1887,9 @@ private fun FullPlayerChromeAndLyricsLayer(
                         queueOpen = queueOpen,
                         expressive = expressive,
                         oneUi = oneUi,
-                        rowHeight = (42.dp * clScale).coerceIn(34.dp, 46.dp),
-                        bottomTouch = (40.dp * clScale).coerceIn(32.dp, 44.dp),
-                        bottomIcon = (26.dp * clScale).coerceIn(20.dp, 29.dp),
+                        rowHeight = if (tabletControls != null) TabletPlayerActionsHeight else (42.dp * clScale).coerceIn(34.dp, 46.dp),
+                        bottomTouch = if (tabletControls != null) 44.dp else (40.dp * clScale).coerceIn(32.dp, 44.dp),
+                        bottomIcon = if (tabletControls != null) 28.dp else (26.dp * clScale).coerceIn(20.dp, 29.dp),
                         onLyrics = onLyrics,
                         onQueue = onQueue,
                     )
@@ -2017,34 +2045,37 @@ private fun FullPlayerChromeAndLyricsLayer(
                     )
                 }
             } else {
-                AndroidView(
-                    factory = { PlayerLyricView(it) },
-                    update = {
-                        val lyricTilt = if (appearance.spatialLyrics) {
-                            scaleSpatialParallaxTilt(spatialTilt, appearance.spatialLyricsSensitivity)
-                        } else {
-                            Offset.Zero
-                        }
-                        it.lyricTheme(appearance.lyricTheme)
-                        it.tokyoLandmark(appearance.tokyoSceneLandmark)
-                        it.spatialLyrics(appearance.spatialLyrics)
-                        it.spatialTilt(lyricTilt.x, lyricTilt.y)
-                        it.inkColor(lyricInk.toArgb())
-                        it.submit(
-                            lines = model.lyrics,
-                            translation = model.showTranslation,
-                            pronunciation = model.showPronunciation,
-                            textScale = mainLyricScale,
-                            horizontalPaddingDp = lyricHorizontalPadDp,
-                            bgTextScale = bgLyricScale,
-                        )
-                        it.position(model.position, model.playing)
-                        it.onSeek = model::seekTo
-                        it.onLongPress = { index -> openSharePage(index, it.rowBoundsInWindow(index)?.toComposeRect(), it.viewportBoundsInWindow().toComposeRect()) }
-                        it.keepScreenOn = appearance.keepLyricsAwake && active && lyricsOpen
-                    },
-                    modifier = Modifier.fillMaxSize(),
-                )
+                val uiScale = model.settings.value.uiScale
+                key(uiScale) {
+                    AndroidView(
+                        factory = { PlayerLyricView(it, uiScale) },
+                        update = {
+                            val lyricTilt = if (appearance.spatialLyrics) {
+                                scaleSpatialParallaxTilt(spatialTilt, appearance.spatialLyricsSensitivity)
+                            } else {
+                                Offset.Zero
+                            }
+                            it.lyricTheme(appearance.lyricTheme)
+                            it.tokyoLandmark(appearance.tokyoSceneLandmark)
+                            it.spatialLyrics(appearance.spatialLyrics)
+                            it.spatialTilt(lyricTilt.x, lyricTilt.y)
+                            it.inkColor(lyricInk.toArgb())
+                            it.submit(
+                                lines = model.lyrics,
+                                translation = model.showTranslation,
+                                pronunciation = model.showPronunciation,
+                                textScale = mainLyricScale,
+                                horizontalPaddingDp = lyricHorizontalPadDp,
+                                bgTextScale = bgLyricScale,
+                            )
+                            it.position(model.position, model.playing)
+                            it.onSeek = model::seekTo
+                            it.onLongPress = { index -> openSharePage(index, it.rowBoundsInWindow(index)?.toComposeRect(), it.viewportBoundsInWindow().toComposeRect()) }
+                            it.keepScreenOn = appearance.keepLyricsAwake && active && lyricsOpen
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
     }
@@ -2074,6 +2105,13 @@ private fun FullPlayerMetadataAndActionsLayer(
     onLyricMenuExpanded: (Boolean) -> Unit,
 ) {
     val landscapeGeom = m.landscapeGeom
+    val tabletControls = landscapeGeom?.tabletControls
+    val tabletActionCenterX = if (landscapeGeom != null && tabletControls != null) {
+        landscapeGeom.leftPaneX + landscapeGeom.leftPaneWidth - 8.dp - m.buttonSize / 2
+    } else {
+        null
+    }
+    val tabletActionTop = landscapeGeom?.usableTop?.plus(2.dp) ?: 0.dp
     val immGeom = m.immGeom
     val metadataSize = if (m.squareCardFullscreen && !m.landscape) 1f - .12f * m.e * (1f - m.p) else 1f
     val measuredTextHeight = with(m.density) { if (textHeight > 0) textHeight.toDp() else (50.sp * metadataSize).toDp() }
@@ -2148,7 +2186,8 @@ private fun FullPlayerMetadataAndActionsLayer(
     }
     val fullTextX = if (landscapeGeom != null) {
         val normalMetaX = if (coverThemeDockLayout != null) dockMetaX else landscapeGeom.rightPaneX
-        val compactMetaX = landscapeGeom.lyricsCompactCoverX + landscapeGeom.lyricsCompactCoverSize + 12.dp
+        val compactMetaX = if (tabletControls != null) landscapeGeom.leftPaneX
+            else landscapeGeom.lyricsCompactCoverX + landscapeGeom.lyricsCompactCoverSize + 12.dp
         lerp(normalMetaX, compactMetaX, m.p)
     } else {
         val compactTextX = m.smallX + m.small + 12.dp * PlayerPaddingScale
@@ -2161,7 +2200,11 @@ private fun FullPlayerMetadataAndActionsLayer(
     }
     val fullTextY = if (landscapeGeom != null) {
         val normalMetaY = if (coverThemeDockLayout != null) dockMetaY else landscapeGeom.controlStackTop
-        val compactMetaY = landscapeGeom.lyricsCompactCoverY + (landscapeGeom.lyricsCompactCoverSize - measuredTextHeight * .86f) / 2
+        val compactMetaY = if (tabletControls != null) {
+            tabletControls.top - TabletPlayerControlGap - measuredTextHeight * .86f
+        } else {
+            landscapeGeom.lyricsCompactCoverY + (landscapeGeom.lyricsCompactCoverSize - measuredTextHeight * .86f) / 2
+        }
         lerp(normalMetaY, compactMetaY, m.p)
     } else {
         val compactTextY = m.smallY + (m.small - measuredTextHeight * .78f) / 2
@@ -2175,7 +2218,8 @@ private fun FullPlayerMetadataAndActionsLayer(
         } else {
             (landscapeGeom.rightPaneWidth - 52.dp - cubeReserve).coerceAtLeast(24.dp)
         }
-        val compactMetaW = (landscapeGeom.leftPaneWidth - landscapeGeom.lyricsCompactCoverSize - 12.dp - 48.dp).coerceAtLeast(24.dp)
+        val compactMetaW = if (tabletControls != null) landscapeGeom.leftPaneWidth else
+            (landscapeGeom.leftPaneWidth - landscapeGeom.lyricsCompactCoverSize - 12.dp - 48.dp).coerceAtLeast(24.dp)
         lerp(normalMetaW, compactMetaW, m.p)
     } else {
         val compactTextX = m.smallX + m.small + 12.dp * PlayerPaddingScale
@@ -2304,13 +2348,15 @@ private fun FullPlayerMetadataAndActionsLayer(
             } else {
                 landscapeGeom.rightPaneX + landscapeGeom.rightPaneWidth - m.buttonSize
             }
-            val compactMoreX = landscapeGeom.leftPaneX + landscapeGeom.leftPaneWidth - m.buttonSize
+            val compactMoreX = tabletActionCenterX?.minus(m.buttonSize / 2)
+                ?: (landscapeGeom.leftPaneX + landscapeGeom.leftPaneWidth - m.buttonSize)
             val normalMoreY = if (m.coverflowActive) {
                 m.coverThemeHeaderTop
             } else {
                 landscapeGeom.controlStackTop + (measuredTextHeight - m.buttonSize) / 2
             }
-            val compactMoreY = landscapeGeom.lyricsCompactCoverY + (landscapeGeom.lyricsCompactCoverSize - m.buttonSize) / 2
+            val compactMoreY = if (tabletControls != null) tabletActionTop
+                else landscapeGeom.lyricsCompactCoverY + (landscapeGeom.lyricsCompactCoverSize - m.buttonSize) / 2
             moreX = lerp(normalMoreX, compactMoreX, m.p)
             moreY = lerp(normalMoreY, compactMoreY, m.p)
         } else {
@@ -2399,23 +2445,34 @@ private fun FullPlayerMetadataAndActionsLayer(
                         scaleX = 1f - .08f * m.p
                         scaleY = scaleX
                     }
-                    .blur(m.shareChromeBlur + if (landscapeGeom != null) ((1f - moreVis) * 14f).dp else 0.dp),
+                    .blur(
+                        m.shareChromeBlur + if (landscapeGeom != null) ((1f - moreVis) * 14f).dp else 0.dp,
+                        BlurredEdgeTreatment.Unbounded,
+                    ),
             )
         }
     }
 
     if (m.alpha > 0f && m.p > 0f && queueBlend < .01f && m.controlsVisibility > .001f) {
-        val menuAnchorX = if (landscapeGeom != null) {
+        val lowerMenuAnchorX = if (landscapeGeom != null) {
             landscapeGeom.rightPaneX
         } else if (m.squareCardFullscreen) {
             m.margin
         } else {
             m.coverX
         }
-        val menuAnchorY = if (landscapeGeom != null) {
+        val lowerMenuAnchorY = if (landscapeGeom != null) {
             landscapeGeom.usableBottom - 46.dp
         } else {
             m.seekY - 50.dp
+        }
+        val tabletMenu = tabletActionCenterX != null
+        val lyricButtonSize = if (tabletMenu) CoverThemeHeaderVisualSize * (1f - .08f * m.p) else 44.dp
+        val menuAnchorX = tabletActionCenterX?.minus(lyricButtonSize / 2) ?: lowerMenuAnchorX
+        val menuAnchorY = if (tabletMenu) {
+            tabletActionTop + (m.buttonSize + lyricButtonSize) / 2 + 8.dp
+        } else {
+            lowerMenuAnchorY
         }
         val menuMaxTop = if (landscapeGeom != null) landscapeGeom.usableTop else m.effectiveStatus + 8.dp
         LyricOptionsMenu(
@@ -2426,10 +2483,14 @@ private fun FullPlayerMetadataAndActionsLayer(
             menuAnchorY,
             m.w,
             menuMaxTop,
-            Modifier
+            showLyricSize = !appearance.lyricSizeInMoreSheet,
+            modifier = Modifier
                 .graphicsLayer { this.alpha = m.alpha * m.p * m.controlsVisibility * m.shareChromeAlpha }
                 .blur(((1f - m.p + 1f - m.controlsVisibility) * 14f).dp + m.shareChromeBlur),
-            onLyricMenuExpanded,
+            onExpandedChange = onLyricMenuExpanded,
+            expandDownTo = landscapeGeom?.usableBottom?.takeIf { tabletMenu },
+            expandLeftTo = landscapeGeom?.leftPaneX ?: 0.dp,
+            buttonSize = lyricButtonSize,
         )
         val singAnchorX = if (landscapeGeom != null) {
             landscapeGeom.rightPaneX + landscapeGeom.rightPaneWidth - 44.dp
@@ -2440,9 +2501,9 @@ private fun FullPlayerMetadataAndActionsLayer(
             backdrop = miuixBackdrop,
             monetTint = menuTint,
             anchorX = singAnchorX,
-            anchorY = menuAnchorY,
+            anchorY = lowerMenuAnchorY,
             topInset = menuMaxTop,
-            paneLeftX = menuAnchorX,
+            paneLeftX = lowerMenuAnchorX,
             modifier = Modifier
                 .graphicsLayer { this.alpha = m.alpha * m.p * m.controlsVisibility * m.shareChromeAlpha }
                 .blur(((1f - m.p + 1f - m.controlsVisibility) * 14f).dp + m.shareChromeBlur),
@@ -2455,7 +2516,7 @@ internal fun PlayerProgressSection(
     model: AuraViewModel,
     song: btm.m.auraplayer.data.Song,
     appearance: NowPlayingConfig,
-    coverPalette: com.materialkolor.palettes.CorePalette,
+    coverPalette: CorePalettes,
     expressive: PlayerExpressiveColors?,
     oneUi: PlayerOneUiColors?,
     backdrop: Backdrop,
@@ -2840,12 +2901,12 @@ private fun PlayerMoreActionButton(
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(modifier.clip(RoundedCornerShape(50)), contentAlignment = Alignment.Center) {
+    Box(modifier, contentAlignment = Alignment.Center) {
         when {
             expressive != null -> MaterialExpressiveMoreButton(
                 label = tr("more", "更多"),
                 colors = expressive,
-                buttonSize = 46.dp * .85f * .92f,
+                buttonSize = CoverThemeHeaderVisualSize,
                 iconSize = 24.dp * PlayerIconScale * .92f,
                 enabled = enabled,
                 onClick = onMore,
@@ -2853,20 +2914,41 @@ private fun PlayerMoreActionButton(
             oneUi != null -> OneUiPlayerMoreButton(
                 label = tr("more", "更多"),
                 colors = oneUi,
-                buttonSize = 46.dp * .85f * .92f,
+                buttonSize = CoverThemeHeaderVisualSize,
                 iconSize = 24.dp * PlayerIconScale * .92f,
                 enabled = enabled,
                 onClick = onMore,
             )
-            else -> Box(Modifier.fillMaxSize().clickable(enabled = enabled, onClick = onMore), contentAlignment = Alignment.Center) {
-                val ink = LocalPlayerSurfaceStyle.current.activeInk
-                Box(Modifier.size(46.dp * .85f * .92f).playerMenuMaterial(miuixBackdrop, menuTint, 50.dp)) {
-                    Image(
-                        AuraMoreHorizontalIcon,
-                        tr("more", "更多"),
-                        Modifier.align(Alignment.Center).size(24.dp * PlayerIconScale * .92f),
-                        colorFilter = ColorFilter.tint(ink),
-                    )
+            else -> {
+                val interactionSource = remember { MutableInteractionSource() }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            enabled = enabled,
+                            interactionSource = interactionSource,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onMore,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val ink = LocalPlayerSurfaceStyle.current.activeInk
+                    Box(
+                        Modifier
+                            .size(CoverThemeHeaderVisualSize)
+                            .playerMenuMaterial(miuixBackdrop, menuTint, 50.dp)
+                            .clip(CircleShape)
+                            .indication(interactionSource, LocalIndication.current),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            AuraMoreHorizontalIcon,
+                            tr("more", "更多"),
+                            Modifier.size(24.dp * PlayerIconScale * .92f),
+                            colorFilter = ColorFilter.tint(ink),
+                        )
+                    }
                 }
             }
         }
@@ -2911,10 +2993,15 @@ private fun PlayerSpatialCubeButton(
         oneUi != null -> inkColor
         else -> inkColor
     }.copy(alpha = iconAlpha)
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
-        modifier
-            .clip(RoundedCornerShape(50))
-            .clickable(enabled = enabled, onClick = onClick),
+        modifier.clickable(
+            enabled = enabled,
+            interactionSource = interactionSource,
+            indication = null,
+            role = Role.Button,
+            onClick = onClick,
+        ),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -2924,9 +3011,10 @@ private fun PlayerSpatialCubeButton(
                     if (expressive != null || oneUi != null) {
                         Modifier.clip(CircleShape).background(bgTint)
                     } else {
-                        Modifier.playerMenuMaterial(miuixBackdrop, bgTint, 50.dp)
+                        Modifier.playerMenuMaterial(miuixBackdrop, bgTint, 50.dp).clip(CircleShape)
                     },
-                ),
+                )
+                .indication(interactionSource, LocalIndication.current),
             contentAlignment = Alignment.Center,
         ) {
             Image(
@@ -3292,7 +3380,7 @@ private fun QueueSwipeRow(
         else -> ink
     }
     val rowBgModifier = if ((dragging || current) && backdrop != null && advancedMaterial) {
-        Modifier.drawPlainBackdrop(
+        Modifier.drawAppGlassPlainBackdrop(
             backdrop = backdrop,
             shape = { rowShape },
             effects = {
@@ -3322,7 +3410,7 @@ private fun QueueSwipeRow(
                 scaleX = .72f + .28f * progress; scaleY = .72f + .28f * progress
                 alpha = progress; this.alpha = progress
             }.blur(((1f - progress) * 8f).dp).clip(CircleShape).background(ink.copy(alpha = .22f)), contentAlignment = Alignment.Center) {
-                Image(MiuixIcons.Regular.Delete, tr("delete", "删除"), Modifier.size(21.dp), colorFilter = ColorFilter.tint(ink))
+                Image(MiuixIcons.Symbol.Delete.toImageVector(), tr("delete", "删除"), Modifier.size(21.dp), colorFilter = ColorFilter.tint(ink))
             }
         }
         Row(Modifier.fillMaxWidth().graphicsLayer { translationX = offset.value }

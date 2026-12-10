@@ -22,6 +22,8 @@ import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
+private const val LX_INITIALIZE_TIMEOUT_MS = 10_000L
+
 internal class LxEngine(
     private val request: suspend (String) -> String,
     private val abort: (String) -> Unit,
@@ -33,7 +35,7 @@ internal class LxEngine(
     init {
         js.memoryLimit = 32L * 1024 * 1024
         js.maxStackSize = 256L * 1024
-        js.evaluationTimeoutMillis = 10_000
+        js.evaluationTimeoutMillis = LX_INITIALIZE_TIMEOUT_MS
         js.defineBinding("__ohmy_host_http", AsyncFunctionBinding { args -> request(args.single() as String) })
         js.defineBinding("__ohmy_host_abort", FunctionBinding { args ->
             abort(args.single() as String)
@@ -63,11 +65,24 @@ internal class LxEngine(
         return js.evaluate<String>("__ohmy_initialize()")
     }
 
-    suspend fun resolve(payload: String): String =
-        js.evaluate("await __ohmy_resolve(" + JSONObject.quote(payload) + ")")
+    suspend fun resolve(payload: String): String {
+        // QuickJS-KT 1.1.0 counts time suspended in host calls against this deadline.
+        js.evaluationTimeoutMillis = LX_RESOLVE_TIMEOUT_MS
+        return try {
+            js.evaluate("await __ohmy_resolve(" + JSONObject.quote(payload) + ")")
+        } finally {
+            js.evaluationTimeoutMillis = LX_INITIALIZE_TIMEOUT_MS
+        }
+    }
+
+    suspend fun finishOperation() {
+        js.evaluate<Any?>("__ohmy_finish_operation(); void 0")
+    }
+
+    fun interrupt() = js.interruptEvaluation()
 
     override fun close() {
-        timers.values.forEach { it.complete(Unit) }
+        timers.values.forEach { it.cancel() }
         js.close()
     }
 }
@@ -110,7 +125,8 @@ private class LxTools {
         val keyBytes = decode(args, "key")
         require(keyBytes.size * 8 == match.groupValues[1].toInt())
         val key = SecretKeySpec(keyBytes, "AES")
-        val cipher = Cipher.getInstance("AES/$mode/PKCS5Padding")
+        val padding = if (mode == "ECB" && keyBytes.size == 16) "NoPadding" else "PKCS5Padding"
+        val cipher = Cipher.getInstance("AES/$mode/$padding")
         if (mode == "CBC") cipher.init(Cipher.ENCRYPT_MODE, key, IvParameterSpec(decode(args, "iv")))
         else cipher.init(Cipher.ENCRYPT_MODE, key)
         return cipher.doFinal(decode(args, "input"))

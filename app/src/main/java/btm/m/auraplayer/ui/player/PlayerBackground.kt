@@ -27,9 +27,10 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
+import btm.m.auraplayer.ui.monetCorePalettes
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.materialkolor.hct.Hct
-import com.materialkolor.palettes.CorePalette
+import com.materialkolor.palettes.CorePalettes
 import com.materialkolor.quantize.QuantizerCelebi
 import com.materialkolor.scheme.SchemeExpressive
 import com.materialkolor.score.Score
@@ -253,9 +254,9 @@ internal fun rememberSmoothArtworkColorSeed(
 }
 
 @Composable
-internal fun rememberPlayerMonetPalette(artwork: String): CorePalette {
+internal fun rememberPlayerMonetPalette(artwork: String): CorePalettes {
     val seed = rememberPlayerArtworkSeed(artwork)
-    return remember(seed) { CorePalette.of(seed) }
+    return remember(seed) { monetCorePalettes(seed) }
 }
 
 @Immutable
@@ -472,7 +473,7 @@ private class AmbientAuroraShaderRenderer {
 
 @Composable
 internal fun PlayerAmbientBackground(
-    palette: CorePalette,
+    palette: CorePalettes,
     modifier: Modifier = Modifier,
     animate: Boolean = true,
     visible: Boolean = true,
@@ -480,10 +481,10 @@ internal fun PlayerAmbientBackground(
     oklabAmbient: btm.m.auraplayer.ui.OklabPlayerAmbientPalette? = null,
 ) {
     val colorSpec: FiniteAnimationSpec<Color> = if (visible) tween(1000) else snap()
-    val targetPrimary = oklabAmbient?.orbPrimary ?: Color(palette.a1.tone(if (isDark) 70 else 84))
-    val targetSecondary = oklabAmbient?.orbSecondary ?: Color(palette.a2.tone(if (isDark) 70 else 86))
-    val targetTertiary = oklabAmbient?.orbTertiary ?: Color(palette.a3.tone(if (isDark) 70 else 84))
-    val targetBase = oklabAmbient?.base ?: Color(palette.n1.tone(if (isDark) 8 else 96))
+    val targetPrimary = oklabAmbient?.orbPrimary ?: Color(palette.primary.tone(if (isDark) 70 else 84))
+    val targetSecondary = oklabAmbient?.orbSecondary ?: Color(palette.secondary.tone(if (isDark) 70 else 86))
+    val targetTertiary = oklabAmbient?.orbTertiary ?: Color(palette.tertiary.tone(if (isDark) 70 else 84))
+    val targetBase = oklabAmbient?.base ?: Color(palette.neutral.tone(if (isDark) 8 else 96))
     val primary by animateColorAsState(targetPrimary, colorSpec, label = "ambientMonetPrimary")
     val secondary by animateColorAsState(targetSecondary, colorSpec, label = "ambientMonetSecondary")
     val tertiary by animateColorAsState(targetTertiary, colorSpec, label = "ambientMonetTertiary")

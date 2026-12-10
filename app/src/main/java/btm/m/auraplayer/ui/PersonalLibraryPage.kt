@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.catalog.MusicPlatform
+import btm.m.auraplayer.data.Song
 import btm.m.auraplayer.library.LibraryBackup
 import btm.m.auraplayer.library.LibraryBookmark
 import btm.m.auraplayer.library.LibraryImportPreview
@@ -57,6 +58,24 @@ internal fun rememberPersonalSnapshot(model: AuraViewModel): Pair<PersonalLibrar
         }
     }
     return result
+}
+
+@Composable
+internal fun rememberPlayableLibraryTracks(model: AuraViewModel, tracks: List<LibraryTrack>): List<Pair<String, Song>> {
+    val localSongs = model.songs
+    val hasLocalTracks = tracks.any { it.ref.platform == MusicPlatform.LOCAL }
+    val lookup = remember(localSongs, hasLocalTracks) {
+        if (hasLocalTracks) localSongs.associateBy { it.uri.substringBefore('?').substringBefore('#') } else emptyMap()
+    }
+    val cloudEnabled = model.cloudEnabled
+    return remember(tracks, lookup, cloudEnabled) {
+        tracks.mapNotNull { track ->
+            if (!cloudEnabled && track.ref.platform != MusicPlatform.LOCAL) return@mapNotNull null
+            val song = if (track.ref.platform == MusicPlatform.LOCAL) lookup[track.ref.id]?.takeIf(track::sameLocalMedia)
+                else track.song()
+            song?.let { track.key to model.standaloneSong(it) }
+        }
+    }
 }
 
 @Composable
@@ -211,14 +230,7 @@ internal fun PersonalCollectionPage(
             it.title.contains(query, true) || it.artist.contains(query, true) || it.album.contains(query, true)
         }
     }
-    val localSongs = model.songs
-    val lookup = remember(localSongs) { localSongs.associateBy { it.uri.substringBefore('?').substringBefore('#') } }
-    val playable = remember(shown, lookup, model.cloudEnabled) { shown.mapNotNull { track ->
-        if (!model.cloudEnabled && track.ref.platform != MusicPlatform.LOCAL) return@mapNotNull null
-        val song = if (track.ref.platform == MusicPlatform.LOCAL) lookup[track.ref.id]?.takeIf(track::sameLocalMedia)
-            else track.song()
-        song?.let { track.key to model.standaloneSong(it) }
-    } }
+    val playable = rememberPlayableLibraryTracks(model, shown)
     val byKey = remember(playable) { playable.toMap() }
 
     fun apply(block: suspend () -> Unit) {

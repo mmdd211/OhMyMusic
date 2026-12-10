@@ -39,7 +39,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 val LocalToolbarBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 val LocalDialogBackdrop = staticCompositionLocalOf<Backdrop?> { null }
-internal val LocalToolbarCollapsed = compositionLocalOf { 0f }
+internal val LocalToolbarCollapsed = staticCompositionLocalOf { { 0f } }
 internal val LocalPageScroll = compositionLocalOf<ScrollBehavior?> { null }
 
 @Composable
@@ -120,19 +120,44 @@ fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-fun Preference(title: String, summary: String? = null, enabled: Boolean = true, onClick: () -> Unit) {
+fun Preference(
+    title: String,
+    summary: String? = null,
+    enabled: Boolean = true,
+    startAction: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     when (LocalAppUiStyle.current) {
         AppUiStyle.MATERIAL -> {
-            MaterialExpressivePreferenceRow(title = title, summary = summary, enabled = enabled, onClick = onClick)
+            MaterialExpressivePreferenceRow(
+                title = title,
+                summary = summary,
+                enabled = enabled,
+                startAction = startAction,
+                onClick = onClick,
+            )
             return
         }
         AppUiStyle.ONE -> {
-            OneUiPreferenceRow(title = title, summary = summary, enabled = enabled, onClick = onClick)
+            OneUiPreferenceRow(
+                title = title,
+                summary = summary,
+                enabled = enabled,
+                startAction = startAction,
+                onClick = onClick,
+            )
             return
         }
         AppUiStyle.HYPER -> Unit
     }
-    top.yukonga.miuix.kmp.preference.ArrowPreference(title = title, summary = summary, enabled = enabled, onClick = onClick, insideMargin = CompactPreferencePadding)
+    top.yukonga.miuix.kmp.preference.ArrowPreference(
+        title = title,
+        summary = summary,
+        enabled = enabled,
+        startAction = startAction,
+        onClick = onClick,
+        insideMargin = CompactPreferencePadding,
+    )
 }
 
 @Composable

@@ -92,6 +92,44 @@ class PlayerLayoutGeometryTest {
         assertTrue(geom.controlsScale >= 0.76f)
     }
 
+    @Test fun tabletLandscapeKeepsTheCoverAboveTheBottomControls() {
+        for (showVolume in listOf(false, true)) {
+            val geometry = computeLandscapePlayerGeometry(
+                width = 1080.dp,
+                height = 620.dp,
+                leftInset = 24.dp,
+                topInset = 20.dp,
+                rightInset = 12.dp,
+                bottomInset = 24.dp,
+                showVolume = showVolume,
+                tablet = true,
+            )
+            val controls = requireNotNull(geometry.tabletControls)
+            val coverCenter = geometry.lyricsCompactCoverX + geometry.lyricsCompactCoverSize / 2
+            assertEquals((geometry.leftPaneX + geometry.leftPaneWidth / 2).value, coverCenter.value, .001f)
+            assertTrue(geometry.lyricsCompactCoverY + geometry.lyricsCompactCoverSize < controls.top - 48.dp)
+            val volumeWithGap = if (showVolume) TabletPlayerVolumeHeight + TabletPlayerControlGap else 0.dp
+            val controlsHeight = TabletPlayerSliderHeight + controls.progressFooterHeight +
+                TabletPlayerTransportHeight + TabletPlayerActionsHeight + TabletPlayerControlGap * 2 + volumeWithGap
+            assertEquals(geometry.usableBottom.value, (controls.top + controlsHeight).value, .001f)
+        }
+    }
+
+    @Test fun shortTabletWindowUsesCompactLandscapeGeometry() {
+        val geometry = computeLandscapePlayerGeometry(
+            width = 900.dp,
+            height = 370.dp,
+            leftInset = 0.dp,
+            topInset = 20.dp,
+            rightInset = 0.dp,
+            bottomInset = 20.dp,
+            showVolume = true,
+            tablet = true,
+        )
+        assertNull(geometry.tabletControls)
+        assertEquals(geometry.leftPaneX, geometry.lyricsCompactCoverX)
+    }
+
     @Test fun portraitControlColumnMatchesOuterMarginEvenInCompactSmallWindow() {
         val margin = 20.dp
         val (x, width) = portraitControlColumnRange(width = 280.dp, outerMargin = margin)

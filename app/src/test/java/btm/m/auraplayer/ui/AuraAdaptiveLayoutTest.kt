@@ -19,6 +19,12 @@ class AuraAdaptiveLayoutTest {
         assertEquals(3, AuraLayoutInfo(960f, 600f).listColumns)
     }
 
+    @Test fun tabletHintsApplyOnlyWhenTheWindowIsWideEnough() {
+        assertTrue(AuraLayoutInfo(950f, 560f, smallestScreenWidthDp = 600).tablet)
+        assertTrue(AuraLayoutInfo(950f, 560f, deviceLooksLikeTablet = true).tablet)
+        assertFalse(AuraLayoutInfo(480f, 900f, smallestScreenWidthDp = 600, deviceLooksLikeTablet = true).tablet)
+    }
+
     @Test fun homeArtworkDoesNotGrowWithTabletWidth() {
         assertTrue(AuraLayoutInfo(360f, 800f).homeTileWidth.value in 112f..156f)
         assertEquals(156f, AuraLayoutInfo(1600f, 900f).homeTileWidth.value, .001f)

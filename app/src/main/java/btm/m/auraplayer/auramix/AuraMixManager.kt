@@ -55,7 +55,7 @@ class AuraMixManager(
     private suspend fun watch() {
         while (kotlin.coroutines.coroutineContext.isActive) {
             val config = settings.state.value
-            if (!config.enabled || config.mode == AuraMixMode.OFF || !main.isPlaying) {
+            if (!config.enabled || config.mode == AuraMixMode.OFF || !main.isPlaying || main.pauseAtEndOfMediaItems) {
                 if (transition != null) cancelTransition() else stopSecondary()
                 delay(90)
                 continue
@@ -118,7 +118,7 @@ class AuraMixManager(
     }
 
     private suspend fun begin(plan: TransitionPlan, next: MediaItem) {
-        if (transition != null || !main.isPlaying) return
+        if (transition != null || !main.isPlaying || main.pauseAtEndOfMediaItems) return
         val current = main.currentMediaItem ?: return
         runCatching {
             val base = main.volume.coerceIn(0f, 1f)
@@ -131,7 +131,9 @@ class AuraMixManager(
                 current.mediaMetadata.artworkUri?.toString().orEmpty(), current.mediaMetadata.title?.toString().orEmpty(), current.mediaMetadata.artist?.toString().orEmpty(),
                 next.mediaMetadata.artworkUri?.toString().orEmpty(), next.mediaMetadata.title?.toString().orEmpty(), next.mediaMetadata.artist?.toString().orEmpty(), 0f))
             val start = android.os.SystemClock.elapsedRealtime()
-            while (transition != null && main.currentMediaItem?.mediaId == current.mediaId && main.isPlaying) {
+            while (transition != null && main.currentMediaItem?.mediaId == current.mediaId &&
+                main.isPlaying && !main.pauseAtEndOfMediaItems
+            ) {
                 val start = plan.fadeStartMs ?: (main.duration - plan.overlapMs)
                 val end = plan.fadeEndMs ?: main.duration
                 val progress = ((main.currentPosition - start).toDouble() / (end - start).coerceAtLeast(1L)).coerceIn(0.0, 1.0)
@@ -140,6 +142,10 @@ class AuraMixManager(
                 settings.publishVisual(settings.visual.value?.copy(progress = progress.toFloat()))
                 if (progress >= 1.0) break
                 delay(12)
+            }
+            if (main.pauseAtEndOfMediaItems) {
+                cancelTransition()
+                return
             }
             // Advance the existing Media3 player once, atomically selecting the queue item and
             // its analyzed content start. There is no second renderer to synchronize and no
@@ -204,6 +210,7 @@ class AuraMixManager(
     private fun cancelTransition() {
         val active = transition
         transition = null
+        plannedKey = null
         plannedPlan = null
         if (!synchronizing && active != null) main.volume = active.baseVolume
         stopSecondary()

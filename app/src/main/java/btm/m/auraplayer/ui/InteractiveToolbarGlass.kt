@@ -14,7 +14,6 @@ import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.ui.navigation.DampedDragAnimation
 import btm.m.auraplayer.ui.navigation.InteractiveHighlight
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.*
 import com.kyant.backdrop.shadow.Shadow
 import kotlin.math.abs
@@ -44,11 +43,11 @@ internal fun InteractiveToolbarGlass(
             Offset(offset.x.coerceIn(0f, size.width), offset.y.coerceIn(0f, size.height))
         }
     }
-    val advancedMaterial = LocalAdvancedMaterialEnabled.current && top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported()
+    val advancedMaterial = LocalAdvancedMaterialEnabled.current && top.yukonga.miuix.kmp.material.isRuntimeShaderSupported()
     val surfaceModifier = if (backdrop == null || !advancedMaterial) {
         Modifier.background(tint.copy(alpha = if (!LocalAdvancedMaterialEnabled.current) 1f else tint.alpha), shape)
     } else {
-        Modifier.drawBackdrop(
+        Modifier.drawAppGlassBackdrop(
             backdrop = backdrop, shape = { shape },
             effects = {
                 vibrancy(); blur(blurRadius.toPx())

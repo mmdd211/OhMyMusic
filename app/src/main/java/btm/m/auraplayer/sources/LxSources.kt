@@ -2,9 +2,13 @@ package btm.m.auraplayer.sources
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import btm.m.auraplayer.catalog.TrackRef
+import btm.m.auraplayer.playback.PlaybackDiagnostics
 import btm.m.auraplayer.playback.PlaybackRoute
+import btm.m.auraplayer.playback.LxResolutionBudget
+import btm.m.auraplayer.playback.RouteAttempt
 import btm.m.auraplayer.playback.StreamQuality
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -37,9 +41,11 @@ internal data class SourceOptions(
 internal data class SelectedLxStream(val url: String, val quality: LxQuality, val source: LxSource)
 
 internal class LxSources(private val context: Context, private val online: () -> Boolean) {
+    val diagnostics = PlaybackDiagnostics(SystemClock::elapsedRealtime)
     private val network = SourceNetwork(online)
     private val sandbox = LxSandboxClient(context, network)
     private val store = LxSourceStore(context)
+    private val budgets = linkedMapOf<Long, LxResolutionBudget>()
     private val settings = context.getSharedPreferences("ohmymusic.source-options", Context.MODE_PRIVATE)
     private val sourceOptions = MutableStateFlow(
         SourceOptions(
@@ -59,6 +65,25 @@ internal class LxSources(private val context: Context, private val online: () ->
 
     internal fun report(uri: Uri, route: PlaybackRoute) {
         recentRoutes.update { ((it - uri) + (uri to route)).entries.toList().takeLast(128).associate { entry -> entry.toPair() } }
+    }
+
+    fun playbackBudget(session: Long?): LxResolutionBudget {
+        if (session == null) return LxResolutionBudget(SystemClock::elapsedRealtime)
+        return synchronized(budgets) {
+            budgets[session] ?: LxResolutionBudget(SystemClock::elapsedRealtime).also {
+                if (budgets.size >= 128) budgets.remove(budgets.keys.first())
+                budgets[session] = it
+            }
+        }
+    }
+
+    fun cancelPlayback(session: Long) = sandbox.cancelPlayback(session)
+    fun cancelAll() = sandbox.cancelAll()
+
+    private fun LxSource.runtimeKey() = LxRuntimeKey(id, sha256, permission, independentPlayback)
+
+    private fun refreshRuntime(id: String) {
+        sandbox.invalidate(id, sources.value.firstOrNull { it.id == id && it.enabled }?.runtimeKey())
     }
 
     @Synchronized fun updateOptions(transform: (SourceOptions) -> SourceOptions) {
@@ -114,7 +139,7 @@ internal class LxSources(private val context: Context, private val online: () ->
 
     suspend fun check(source: LxSource): LxResult = withContext(Dispatchers.IO) {
         requireOnline()
-        sandbox.evaluate(store.script(source), source.metadata, source.permission)
+        sandbox.evaluate({ store.script(source) }, source.metadata, source.permission, isCurrent = { online() })
     }
 
     suspend fun replacePermission(source: LxSource, publicHttp: Boolean, privateAddress: String?) =
@@ -124,11 +149,13 @@ internal class LxSources(private val context: Context, private val online: () ->
                 privateAddress?.trim()?.takeIf(String::isNotEmpty)?.let { privateOrigin(it) },
             )
             store.change(source.id) { it.copy(permission = permission) }
+            refreshRuntime(source.id)
         }
 
     suspend fun enable(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
         if (enabled) requireOnline()
         store.change(id) { it.copy(enabled = enabled) }
+        refreshRuntime(id)
     }
 
     suspend fun confirmIndependentPlayback(source: LxSource, confirmed: Boolean) = withContext(Dispatchers.IO) {
@@ -136,10 +163,14 @@ internal class LxSources(private val context: Context, private val online: () ->
             if (it.sha256 != source.sha256) throw IOException("The source changed during confirmation")
             it.copy(independentPlayback = confirmed)
         }
+        refreshRuntime(source.id)
     }
 
     suspend fun move(id: String, delta: Int) = withContext(Dispatchers.IO) { store.move(id, delta) }
-    suspend fun delete(id: String) = withContext(Dispatchers.IO) { store.delete(id) }
+    suspend fun delete(id: String) = withContext(Dispatchers.IO) {
+        store.delete(id)
+        refreshRuntime(id)
+    }
 
     fun eligible(trackRef: TrackRef, quality: StreamQuality): List<LxSource> {
         if (!online()) return emptyList()
@@ -151,13 +182,18 @@ internal class LxSources(private val context: Context, private val online: () ->
         track: LxTrack,
         quality: StreamQuality,
         source: LxSource,
+        attempt: RouteAttempt? = null,
     ): SelectedLxStream = withContext(Dispatchers.IO) {
         requireOnline()
         if (sources.value.none { it == source && it.enabled }) throw IOException("Source is disabled or was changed")
         val lxQuality = track.selectQuality(source.capabilities, quality, options.value.strictQuality)
             ?: throw IOException("Source does not support the requested quality")
         val result = try {
-            sandbox.evaluate(store.script(source), source.metadata, source.permission, track.request(lxQuality))
+            sandbox.evaluate(
+                { store.script(source) }, source.metadata, source.permission, track.request(lxQuality), attempt,
+                key = source.runtimeKey(),
+                isCurrent = { online() && sources.value.any { it == source && it.enabled } },
+            )
         } catch (cancelled: kotlinx.coroutines.TimeoutCancellationException) {
             // Preserve caller cancellation, but report a local sandbox deadline as an ordinary source failure.
             currentCoroutineContext().ensureActive()
@@ -182,8 +218,8 @@ internal class LxSources(private val context: Context, private val online: () ->
         replacing: LxSource?,
     ): LxSource {
         val parsed = LxScript.read(bytes, name)
-        val initialized = sandbox.evaluate(parsed.text, parsed.metadata, permission)
-        return store.install(parsed, initialized.capabilities, url, permission, replacing)
+        val initialized = sandbox.evaluate({ parsed.text }, parsed.metadata, permission, isCurrent = { online() })
+        return store.install(parsed, initialized.capabilities, url, permission, replacing).also { refreshRuntime(it.id) }
     }
 
     private fun privateOrigin(url: String): PrivateSourceOrigin {

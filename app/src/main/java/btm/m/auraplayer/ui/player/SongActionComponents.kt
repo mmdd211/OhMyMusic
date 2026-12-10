@@ -29,14 +29,21 @@ import btm.m.auraplayer.download.MusicDownloads
 import btm.m.auraplayer.playback.*
 import btm.m.auraplayer.ui.*
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
+import btm.m.auraplayer.ui.hyperGlassSurface
+import btm.m.auraplayer.ui.usesHyperGlass
+import btm.m.auraplayer.ui.drawLiquidGlassBackdrop
+import btm.m.auraplayer.ui.usesMochiGlass
+import btm.m.auraplayer.ui.softGlassSurface
+import btm.m.auraplayer.ui.usesSoftGlass
 import com.kyant.backdrop.effects.*
 import com.kyant.backdrop.highlight.Highlight
 import kotlinx.coroutines.CancellationException
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
-import top.yukonga.miuix.kmp.icon.extended.Download
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -48,6 +55,18 @@ internal fun sheetForeground(): Color = when (LocalAppUiStyle.current) {
 /** Same sampling and edge light as glass dialogs, with a neutral surface in either theme. */
 @Composable
 internal fun Modifier.neutralSheetMaterial(backdrop: Backdrop?): Modifier {
+    val shape = RoundedCornerShape(topStart = 40.dp, topEnd = 40.dp)
+    if (usesHyperGlass()) {
+        return hyperGlassSurface(
+            backdrop,
+            shape,
+            material = GlassBottomSheetDefaults.material(),
+            stroke = GlassBottomSheetDefaults.stroke(),
+            shadow = null,
+            fill = GlassBottomSheetDefaults.containerColor(),
+        )
+    }
+    if (usesSoftGlass()) return softGlassSurface(backdrop, shape, thick = true)
     if (LocalAppUiStyle.current == AppUiStyle.ONE) {
         val palette = rememberActiveOneUiPalette()
         val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
@@ -56,14 +75,15 @@ internal fun Modifier.neutralSheetMaterial(backdrop: Backdrop?): Modifier {
     val light = MiuixTheme.colorScheme.surface.luminance() > .5f
     val solidSurface = if (light) Color(0xFFF5F5F5) else Color(0xFF202022)
     val tint = solidSurface.copy(alpha = .80f)
-    val shape = RoundedCornerShape(topStart = 40.dp, topEnd = 40.dp)
+    val overlay = if (usesMochiGlass()) tint.copy(alpha = .30f) else tint
     return if (backdrop == null || !LocalAdvancedMaterialEnabled.current) {
         clip(shape).background(if (!LocalAdvancedMaterialEnabled.current) solidSurface else tint, shape)
-    } else drawBackdrop(
+    } else drawLiquidGlassBackdrop(
         backdrop = backdrop, shape = { shape },
         effects = { vibrancy(); blur(8.dp.toPx()); lens(14.dp.toPx(), 22.dp.toPx(), chromaticAberration = true) },
         highlight = { Highlight.Default.copy(alpha = .55f) },
-        onDrawSurface = { drawRect(tint) },
+        onDrawSurface = { drawRect(overlay) },
+        thick = true,
     )
 }
 
@@ -147,7 +167,7 @@ internal fun SheetActionRow(
                 DropdownArrowEndAction(arrowTint)
             } else if (!destructive) {
                 Image(
-                    imageVector = MiuixIcons.Basic.ArrowRight,
+                    imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
                     contentDescription = null,
                     modifier = Modifier.size(DropdownDefaults.ArrowSize),
                     colorFilter = ColorFilter.tint(arrowTint),
@@ -207,7 +227,7 @@ internal fun SheetActionRow(
                 DropdownArrowEndAction(arrowTint)
             } else if (!destructive) {
                 Image(
-                    imageVector = MiuixIcons.Basic.ArrowRight,
+                    imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
                     contentDescription = null,
                     modifier = Modifier.size(DropdownDefaults.ArrowSize),
                     colorFilter = ColorFilter.tint(arrowTint),
@@ -299,7 +319,7 @@ internal fun SongDownloadPreference(
     fun downloaded(quality: StreamQuality) = MusicDownloads.isDownloaded(context, song, quality)
     val current = options.firstOrNull { it.quality == model.quality } ?: options.lastOrNull()
     fun label(value: CloudQuality) = (if (downloaded(value.quality)) tr("downloaded", "已下载") + " · " else "") + cloudDownloadText(value, song)
-    SheetDropdown(MiuixIcons.Regular.Download, tr("download", "下载"),
+    SheetDropdown(MiuixIcons.Symbol.Download.toImageVector(), tr("download", "下载"),
         current?.let(::label) ?: if (loading) tr("loading", "加载中…") else tr("select_quality", "选择音质"), backdrop,
         DropdownEntry(buildList {
             addAll(qualityDropdownItems(options, current?.quality ?: model.quality, ::label) {

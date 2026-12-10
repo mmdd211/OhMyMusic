@@ -54,7 +54,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeColorSpec
@@ -192,7 +193,7 @@ class OfficialLoginActivity : ComponentActivity() {
                         ) {
                             IconButton(onClick = { finish() }) {
                                 Icon(
-                                    imageVector = MiuixIcons.Regular.ChevronBackward,
+                                    imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
                                     contentDescription = tr("back", "返回"),
                                     modifier = Modifier.size(24.dp),
                                 )

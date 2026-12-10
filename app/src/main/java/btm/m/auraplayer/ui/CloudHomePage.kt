@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,9 +35,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,18 +59,18 @@ import btm.m.auraplayer.data.Song
 import btm.m.auraplayer.data.cloudSection
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.effects.blur as backdropBlur
 import com.kyant.backdrop.effects.vibrancy
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.*
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Notes
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** NetEase home arranged as lightweight, horizontally scrolling sections. */
@@ -105,7 +106,7 @@ internal fun CloudHomePage(
     val charts = model.cloudHomeCharts
     val singles = key(user?.userId) {
         rememberCloudSingles(shuffleOnRefresh = false) { refresh, previous ->
-            model.loadCloudRecommendedSingles(refresh, previous)
+            model.loadCloudRecommendedSingles(refresh > 0, previous)
         }
     }
     LaunchedEffect(user?.userId) {
@@ -133,7 +134,13 @@ internal fun CloudHomePage(
             else -> false
         }
     }
-    LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    val immersivePull = rememberImmersiveHomePullState(enabled = immersiveBanner)
+    LazyColumn(
+        modifier = pageContentModifier(),
+        contentPadding = padding,
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        overscrollEffect = immersivePull?.overscrollEffect ?: rememberOverscrollEffect(),
+    ) {
         item("welcome") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 HomeProfileHeader(
@@ -146,6 +153,7 @@ internal fun CloudHomePage(
                     immersiveTopPadding = immersiveTopPadding,
                     pageMargin = pageMargin,
                     motionPlayMode = bannerConfig.motionPlayMode,
+                    pullState = immersivePull,
                     onClick = login,
                 )
                 if (user == null) {
@@ -169,9 +177,7 @@ internal fun CloudHomePage(
                             }
                         }
                         LazyRow(contentPadding = rowContentPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(spotlightCards, key = { it.key }) { card ->
-                                CloudSpotlightTile(card, bannerTheme = activeBannerTheme, isBlurBg = isBlurBg)
-                            }
+                            spotlightItems(spotlightCards, activeBannerTheme, isBlurBg)
                         }
                     }
                 }
@@ -236,8 +242,7 @@ internal fun CloudHomePage(
                             )
                         }
                         CloudHomeChartsRow(
-                            charts = charts,
-                            model = model,
+                            charts = charts.map { it.toChartCard(model) },
                             contentPadding = rowContentPadding,
                             bannerTheme = activeBannerTheme,
                             isBlurBg = isBlurBg,
@@ -273,7 +278,7 @@ internal fun CloudHomePage(
                                 Box(Modifier.weight(1f)) { CloudHomeHeader(tr("discover_albums", "发现专辑")) }
                                 IconButton(onClick = { if (!refreshing) model.refreshCloudDiscoverAlbums() }, modifier = Modifier.size(44.dp)) {
                                     Image(
-                                        MiuixIcons.Regular.Refresh,
+                                        MiuixIcons.Symbol.Refresh.toImageVector(),
                                         tr("refresh", "刷新"),
                                         Modifier.size(22.dp),
                                         colorFilter = ColorFilter.tint(refreshTint.copy(alpha = if (refreshing) .45f else 1f)),
@@ -302,7 +307,7 @@ private class CloudSinglesState {
 @Composable
 private fun rememberCloudSingles(
     shuffleOnRefresh: Boolean = true,
-    load: suspend (refresh: Boolean, previous: Set<String>) -> List<Song>,
+    load: suspend (refresh: Int, previous: Set<String>) -> List<Song>,
 ): CloudSinglesState {
     val state = remember { CloudSinglesState() }
     val currentLoad by rememberUpdatedState(load)
@@ -311,7 +316,7 @@ private fun rememberCloudSingles(
         state.loading = true
         try {
             val previous = state.tracks.mapTo(hashSetOf()) { it.key }
-            val candidates = currentLoad(refresh > 0, previous).distinctBy { it.key }
+            val candidates = currentLoad(refresh, previous).distinctBy { it.key }
             if (candidates.isNotEmpty()) {
                 state.tracks = when {
                     refresh == 0 -> candidates
@@ -341,7 +346,7 @@ private fun CloudSinglesSection(
             Row(Modifier.padding(horizontal = horizontalPadding), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) { CloudHomeHeader(tr("recommended_singles", "为你推荐的单曲")) }
                 IconButton(onClick = { if (!loading) state.refresh++ }, modifier = Modifier.size(44.dp)) {
-                    Image(MiuixIcons.Regular.Refresh, tr("refresh", "刷新"), Modifier.size(22.dp),
+                    Image(MiuixIcons.Symbol.Refresh.toImageVector(), tr("refresh", "刷新"), Modifier.size(22.dp),
                         colorFilter = ColorFilter.tint(refreshTint.copy(alpha = if (loading) .45f else 1f)))
                 }
             }
@@ -356,7 +361,8 @@ internal fun QqHomePage(
     model: AuraViewModel,
     padding: PaddingValues,
     login: () -> Unit,
-    immersiveTopPadding: Dp = 0.dp,
+    immersiveTopPadding: Dp,
+    onCharts: () -> Unit,
 ) {
     val user = model.qqAccount
     val settings = model.settings.value
@@ -368,20 +374,28 @@ internal fun QqHomePage(
     val itemHorizontalPadding = if (immersiveBanner) pageMargin else 0.dp
     val rowContentPadding = if (immersiveBanner) PaddingValues(horizontal = pageMargin) else PaddingValues(0.dp)
     val coloredQqBg = immersiveBanner && styleConfig.backgroundStyle != HomeBackgroundStyle.DEFAULT
+    val isBlurBg = styleConfig.backgroundStyle == HomeBackgroundStyle.COLOR_BLUR
     val activeBannerTheme = if (coloredQqBg) rememberHomeBannerTheme(bannerConfig.imagePath) else null
     val recommended = model.qqRecommended
+    val qqHomeLayout = settings.homeLayout(HomeSectionTarget.QQ)
+    val visibleSections = qqHomeLayout.order.filter { it !in qqHomeLayout.hidden }
+    val spotlightCards = qqSpotlightCards(model, login)
     LaunchedEffect(model.app.qqEndpoint, user?.userId) { if (recommended.isEmpty()) model.refreshQq() }
-    val singles = if (recommended.isNotEmpty()) key(user?.userId, recommended) {
-        rememberCloudSingles { refresh, _ ->
-            val playlists = (if (refresh) recommended.shuffled() else recommended).take(3)
-            coroutineScope {
-                playlists.map { playlist ->
-                    async { cloudSection { model.app.qq.playlistSongs(playlist.id).items }.orEmpty().take(15) }
-                }.awaitAll().flatten()
-            }
-        }
+    LaunchedEffect(model.app.qqEndpoint, user?.userId, visibleSections) {
+        if ("daily_radar" in visibleSections) model.refreshQqSpotlight()
+        if ("charts" in visibleSections) model.refreshQqCharts()
+        if ("discover_albums" in visibleSections) model.refreshQqDiscoverAlbums()
+    }
+    val singles = if ("singles" in visibleSections) key(model.app.qqEndpoint, user?.userId, recommended) {
+        rememberCloudSingles(shuffleOnRefresh = false, load = model::loadQqRecommendedSingles)
     } else null
-    LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    val immersivePull = rememberImmersiveHomePullState(enabled = immersiveBanner)
+    LazyColumn(
+        modifier = pageContentModifier(),
+        contentPadding = padding,
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        overscrollEffect = immersivePull?.overscrollEffect ?: rememberOverscrollEffect(),
+    ) {
         item("qq_welcome") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 HomeProfileHeader(
@@ -394,6 +408,7 @@ internal fun QqHomePage(
                     immersiveTopPadding = immersiveTopPadding,
                     pageMargin = pageMargin,
                     motionPlayMode = bannerConfig.motionPlayMode,
+                    pullState = immersivePull,
                     onClick = login,
                 )
                 if (user == null) {
@@ -403,38 +418,85 @@ internal fun QqHomePage(
                 }
             }
         }
-        if (singles != null) {
-            val qqHomeLayout = settings.homeLayout(HomeSectionTarget.QQ)
-            val qqRenderedSections = qqHomeLayout.order.filter { it !in qqHomeLayout.hidden }
-            qqRenderedSections.forEachIndexed { visibleIndex, sectionId ->
-                val showTitle = visibleIndex > 0
-                when (sectionId) {
-                    "singles" -> item("qq_singles") {
-                        CloudSinglesSection(
-                            model = model,
-                            state = singles,
-                            horizontalPadding = itemHorizontalPadding,
-                            accentOverride = activeBannerTheme?.takeIf { it.isCustom }?.accent,
-                            showTitle = showTitle,
+        visibleSections.forEachIndexed { visibleIndex, sectionId ->
+            val showTitle = visibleIndex > 0
+            when (sectionId) {
+                "daily_radar" -> item("qq_daily_radar") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (showTitle) {
+                            Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
+                                CloudHomeHeader(tr("today_for_you", "今日精选"))
+                            }
+                        }
+                        LazyRow(contentPadding = rowContentPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            spotlightItems(spotlightCards, activeBannerTheme, isBlurBg)
+                        }
+                    }
+                }
+                "singles" -> if (singles != null) item("qq_singles") {
+                    CloudSinglesSection(
+                        model = model,
+                        state = singles,
+                        horizontalPadding = itemHorizontalPadding,
+                        accentOverride = activeBannerTheme?.takeIf { it.isCustom }?.accent,
+                        showTitle = showTitle,
+                    )
+                }
+                "playlists" -> if (recommended.isNotEmpty()) item("qq_playlists") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (showTitle) {
+                            Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
+                                CloudHomeHeader(tr("recommended_playlists", "推荐歌单"))
+                            }
+                        }
+                        LazyRow(contentPadding = rowContentPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(recommended.take(12), key = { it.id }) { playlist ->
+                                CloudFeatureCard(playlist.name, playlist.artwork, Modifier.width(142.dp)) { model.openCloudPlaylist(playlist) }
+                            }
+                        }
+                    }
+                }
+                "charts" -> item("qq_charts") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
+                            CloudHomeHeader(
+                                tr("charts", "排行榜"), arrow = true,
+                                accentOverride = activeBannerTheme?.takeIf { it.isCustom }?.accent, onClick = onCharts,
+                            )
+                        }
+                        val charts = model.qqCharts.firstOrNull()?.charts.orEmpty().take(4)
+                        CloudHomeChartsRow(
+                            charts = charts.map { it.toChartCard(model) },
+                            contentPadding = rowContentPadding,
+                            bannerTheme = activeBannerTheme,
+                            isBlurBg = isBlurBg,
                         )
                     }
-                    "playlists" -> item("qq_playlists") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (showTitle) {
-                                Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
-                                    CloudHomeHeader(tr("recommended_playlists", "推荐歌单"))
-                                }
+                }
+                "discover_albums" -> item("qq_discover_albums") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.padding(horizontal = itemHorizontalPadding), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { CloudHomeHeader(tr("discover_albums", "发现专辑")) }
+                            IconButton(onClick = { model.refreshQqDiscoverAlbums(force = true) }, modifier = Modifier.size(44.dp)) {
+                                Image(MiuixIcons.Symbol.Refresh.toImageVector(), tr("refresh", "刷新"), Modifier.size(22.dp),
+                                    colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.primary))
                             }
-                            LazyRow(contentPadding = rowContentPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                items(recommended.take(12), key = { it.id }) { playlist ->
-                                    CloudFeatureCard(playlist.name, playlist.artwork, Modifier.width(142.dp)) { model.openCloudPlaylist(playlist) }
+                        }
+                        if (model.qqDiscoverAlbums.isNotEmpty()) {
+                            CloudAlbumRow(model.qqDiscoverAlbums, model, rowContentPadding)
+                        }
+                        if (model.qqDiscoverAlbumsLoading || model.qqDiscoverAlbumsFailed) {
+                            Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
+                                CloudPagingFooter(model.qqDiscoverAlbumsLoading, model.qqDiscoverAlbumsFailed) {
+                                    model.refreshQqDiscoverAlbums(force = true)
                                 }
                             }
                         }
                     }
                 }
             }
-        } else if (model.qqLoading || model.qqFailed) item("qq_loading") {
+        }
+        if (recommended.isEmpty() && (model.qqLoading || model.qqFailed)) item("qq_loading") {
             Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
                 CloudPagingFooter(model.qqLoading, model.qqFailed, model::refreshQq)
             }
@@ -477,7 +539,7 @@ private fun ListeningReportCapsuleButton(
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Image(
-            imageVector = MiuixIcons.Regular.Notes,
+            imageVector = MiuixIcons.Symbol.Notes.toImageVector(),
             contentDescription = null,
             modifier = Modifier.size(15.dp),
             colorFilter = ColorFilter.tint(pillFg),
@@ -493,7 +555,7 @@ private fun ListeningReportCapsuleButton(
 }
 
 @Composable
-private fun CloudHomeHeader(
+internal fun CloudHomeHeader(
     title: String,
     arrow: Boolean = false,
     accentOverride: Color? = null,
@@ -509,7 +571,7 @@ private fun CloudHomeHeader(
         ) {
             Text(title, Modifier.weight(1f), color = Color(palette.text), fontSize = 19.sp, fontWeight = FontWeight.Bold)
             trailing?.invoke()
-            if (arrow) Image(MiuixIcons.Regular.ChevronForward, null, Modifier.size(20.dp), colorFilter = ColorFilter.tint(accentOverride ?: Color(palette.accentDeep)))
+            if (arrow) Image(MiuixIcons.Symbol.ChevronForward.toImageVector(), null, Modifier.size(20.dp), colorFilter = ColorFilter.tint(accentOverride ?: Color(palette.accentDeep)))
         }
         return
     }
@@ -526,7 +588,7 @@ private fun CloudHomeHeader(
                 modifier = Modifier.size(30.dp).clip(CircleShape).background(scheme.secondaryContainer),
                 contentAlignment = Alignment.Center,
             ) {
-                Image(MiuixIcons.Regular.ChevronForward, null, Modifier.size(16.dp), colorFilter = ColorFilter.tint(accentOverride ?: scheme.onSecondaryContainer))
+                Image(MiuixIcons.Symbol.ChevronForward.toImageVector(), null, Modifier.size(16.dp), colorFilter = ColorFilter.tint(accentOverride ?: scheme.onSecondaryContainer))
             }
         }
         return
@@ -538,7 +600,7 @@ private fun CloudHomeHeader(
     ) {
         Text(title, Modifier.weight(1f), style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
         trailing?.invoke()
-        if (arrow) Image(MiuixIcons.Regular.ChevronForward, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(accentOverride ?: MiuixTheme.colorScheme.primary))
+        if (arrow) Image(MiuixIcons.Symbol.ChevronForward.toImageVector(), null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(accentOverride ?: MiuixTheme.colorScheme.primary))
     }
 }
 
@@ -547,16 +609,26 @@ internal fun CloudRecommendedPage(model: AuraViewModel, padding: PaddingValues) 
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Text(tr("recommended_playlists", "推荐歌单"), style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold) }
         items(model.cloudRecommendedPlaylists.filter { it.section == "recommended" }, key = { "recommended-${it.id}" }) { item ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                .background(MiuixTheme.colorScheme.surfaceContainer).clickable { model.openCloudHomeItem(item) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Artwork(item.artwork, Modifier.size(64.dp), cornerRadius = 12.dp)
-                Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                    Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                    if (item.subtitle.isNotBlank()) Text(item.subtitle, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 12.sp)
-                }
-                Image(MiuixIcons.Regular.ChevronForward, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.primary))
+            CloudHomeListItem(item.title, item.artwork, item.subtitle) {
+                model.openCloudHomeItem(item)
             }
         }
+    }
+}
+
+@Composable
+internal fun CloudHomeListItem(title: String, artwork: String, subtitle: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+            .background(MiuixTheme.colorScheme.surfaceContainer).clickable(onClick = onClick).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Artwork(artwork, Modifier.size(64.dp), cornerRadius = 12.dp)
+        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+            Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+            if (subtitle.isNotBlank()) Text(subtitle, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 12.sp)
+        }
+        Image(MiuixIcons.Symbol.ChevronForward.toImageVector(), null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.primary))
     }
 }
 
@@ -568,6 +640,55 @@ private data class CloudSpotlightCard(
     val onOpen: () -> Unit,
     val onPlay: () -> Unit,
 )
+
+private fun androidx.compose.foundation.lazy.LazyListScope.spotlightItems(
+    cards: List<CloudSpotlightCard>,
+    bannerTheme: HomeBannerTheme?,
+    isBlurBg: Boolean,
+) {
+    items(cards, key = { it.key }) { card -> CloudSpotlightTile(card, bannerTheme, isBlurBg) }
+}
+
+@Composable
+private fun qqSpotlightCards(model: AuraViewModel, login: () -> Unit): List<CloudSpotlightCard> {
+    val provider = tr("qq_music", "QQ音乐")
+    val loading = tr("loading", "加载中…")
+    val retry = tr("qq_spotlight_unavailable", "暂未获取到内容，点击重试")
+    val retryLoad: () -> Unit = { model.refreshQqSpotlight(force = true) }
+    val loggedIn = model.qqAccount != null || model.app.qqCookie.isNotBlank()
+
+    fun trackCard(key: String, title: String, songs: List<Song>, requiresLogin: Boolean = false): CloudSpotlightCard {
+        val artwork = songs.firstOrNull { it.artwork.isNotBlank() }?.artwork.orEmpty()
+        val unavailableAction = if (requiresLogin && !loggedIn) login else retryLoad
+        val subtitle = when {
+            requiresLogin && !loggedIn -> tr("qq_login_required", "请先登录 QQ音乐")
+            songs.isNotEmpty() -> provider
+            model.qqSpotlightLoading -> loading
+            else -> retry
+        }
+        return CloudSpotlightCard(key, subtitle, title, artwork,
+            onOpen = { if (songs.isEmpty()) unavailableAction() else model.openQqSpotlightSongs(key, title, songs, artwork) },
+            onPlay = { if (songs.isEmpty()) unavailableAction() else model.play(songs, 0) },
+        )
+    }
+
+    val collected = model.qqCollectedPlaylist
+    val collectedPlaylist = collected?.playlist
+    val millionTitle = tr("qq_million_collections", "百万收藏")
+    val collectedTitle = if (collected != null && collected.favorites < 1_000_000) {
+        tr("qq_popular_collections", "热门收藏")
+    } else millionTitle
+    return listOf(
+        trackCard("daily", tr("qq_daily_30", "每日推荐 30 首"), model.qqDailySongs, requiresLogin = true),
+        CloudSpotlightCard(
+            "collected", collectedPlaylist?.name ?: if (model.qqSpotlightLoading) loading else retry,
+            collectedTitle, collectedPlaylist?.artwork.orEmpty(),
+            onOpen = { if (collectedPlaylist == null) retryLoad() else model.openCloudPlaylist(collectedPlaylist) },
+            onPlay = { if (collectedPlaylist == null) retryLoad() else model.playQqHomePlaylist(collectedPlaylist) },
+        ),
+        trackCard("new_songs", tr("qq_new_releases", "新歌推荐"), model.qqNewSongs),
+    )
+}
 
 @Composable
 private fun rememberSpotlightCards(
@@ -739,11 +860,33 @@ private fun CloudSpotlightTile(
 }
 
 @Composable
-private fun CloudFeatureCard(title: String, artwork: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun CloudFeatureCard(
+    title: String,
+    artwork: String,
+    modifier: Modifier,
+    subtitle: String = "",
+    onClick: () -> Unit,
+) {
     Box(modifier.height(174.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick)) {
         Artwork(artwork, Modifier.fillMaxSize(), cornerRadius = 18.dp, adaptIrregular = false)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = .78f)))))
-        Text(title, Modifier.align(Alignment.BottomStart).padding(13.dp), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val gradient = if (subtitle.isBlank()) {
+            listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = .78f))
+        } else {
+            listOf(Color.Transparent, Color.Black.copy(alpha = .24f), Color.Black.copy(alpha = .9f))
+        }
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(gradient)))
+        Column(
+            Modifier.align(Alignment.BottomStart).padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                title, color = Color.White, fontSize = if (subtitle.isBlank()) 15.sp else 19.sp,
+                fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, color = Color.White.copy(alpha = .88f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 
@@ -771,7 +914,7 @@ private fun CloudHomeBannerStack(items: List<CloudHomeItem>, model: AuraViewMode
     val context = LocalContext.current
     val density = LocalDensity.current
     val overviewOpener = LocalBannerOverviewOpener.current
-    val screenWidthPx = with(density) { LocalConfiguration.current.screenWidthDp.dp.toPx() }
+    val screenWidthPx = LocalWindowInfo.current.containerSize.width.toFloat()
     val overviewThresholdPx = screenWidthPx * 0.35f
 
     val drag = remember(items) { Animatable(0f) }
@@ -1160,7 +1303,7 @@ internal fun CloudHomeBannerCard(item: CloudHomeItem, modifier: Modifier = Modif
         if (tag != null) {
             val tagShape = RoundedCornerShape(999.dp)
             val tagBgModifier = if (LocalAdvancedMaterialEnabled.current) {
-                Modifier.drawPlainBackdrop(
+                Modifier.drawAppGlassPlainBackdrop(
                     backdrop = tagBackdrop,
                     shape = { tagShape },
                     effects = {
@@ -1206,8 +1349,8 @@ private fun CloudPlaylistRow(playlists: List<CloudPlaylist>, model: AuraViewMode
 }
 
 @Composable
-private fun CloudAlbumRow(albums: List<CatalogAlbum>, model: AuraViewModel) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(15.dp)) {
+private fun CloudAlbumRow(albums: List<CatalogAlbum>, model: AuraViewModel, padding: PaddingValues = PaddingValues(0.dp)) {
+    LazyRow(contentPadding = padding, horizontalArrangement = Arrangement.spacedBy(15.dp)) {
         items(albums, key = { it.id }) { album ->
             Column(Modifier.width(124.dp).clickable { model.openCatalogAlbum(album) }) {
                 Artwork(album.artwork, Modifier.fillMaxWidth().aspectRatio(1f))
