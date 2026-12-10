@@ -445,4 +445,5 @@ Playback 597 · wy
 
 - Debug、Release 构建和 454 项 Android 单测通过。在 SQLite 中用 0、2、8 条历史验证预览取最近六条，完整历史保留全部记录。
 - 发行签名与手机原证书一致，ARM64 APK 通过 v2 签名及 16 KiB ZIP 对齐。SHA-256 为 `D444E5818C30EB40D73E5A6E4293202C458D9C035650592DF4329CAEFBF9F7F7`。
-- 小米 11 返回 `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user`，设备 APK 哈希仍与上一版一致。实机六首排布及历史跳转等待安装确认。
+- 小米 11 首次返回 `INSTALL_FAILED_USER_RESTRICTED: Install canceled by user`，复核时旧版仍在。用户确认重试后，同签名覆盖安装成功，设备 APK 哈希与本机一致，数据目录和首次安装时间保持一致。
+- 真机核对最近播放预览共六首，左三首、右三首。从左列向下读完再读右列，顺序与完整历史的前六首一致。点击标题打开完整历史，返回后停留在聚合首页。
