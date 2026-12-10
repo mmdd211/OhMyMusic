@@ -415,4 +415,5 @@ Playback 597 · wy
 
 - `.\gradlew.bat --offline --console=plain :app:assembleRelease` 完成 R8、Lint Vital 和打包。首次 Release 的 Lint 分析器在处理 `LxContract.kt` 时异常退出，最终使用默认参数重新分析和构建均成功。
 - `app/build/outputs/apk/release/app-release.apk` 的包名为 `btm.m.ohmymusic`，版本名为 `1.0.2`，versionCode 为 `1020039`，最低 API 33，仅包含 `arm64-v8a`。v2 证书与此前在小米 11 上核验过的发行包一致。APK ZIP 和四个原生库的 ELF LOAD 段均通过 16 KiB 对齐检查，包内已核对更新后的 LX 运行时。
-- 最终 APK 的 SHA-256 为 `C6FF458DFC8F9C16190AFFEFB00A1B6CAEDF4FB3AC83A9BB2D7D78117C6C97E2`。交付电脑本地安装包。小米 11 的覆盖安装、账号与曲库状态、官方和本地播放、歌词、手动换源、失败跳歌及三组实流对照等待真机。
+- 最终 APK 的 SHA-256 为 `C6FF458DFC8F9C16190AFFEFB00A1B6CAEDF4FB3AC83A9BB2D7D78117C6C97E2`。
+- 通过无线调试在小米 11 主系统（Android 用户 0）执行 `adb install -r --user 0 --no-incremental`，从 `1.0.1` 升级到 `1.0.2`（`1020039`）。安装成功，设备 APK 哈希与本机一致，应用 ID、首次安装时间和用户数据目录标识均保持一致。本次验收覆盖安装。账号与曲库状态、官方和本地播放、歌词、手动换源、失败跳歌及三组实流对照待验证。
