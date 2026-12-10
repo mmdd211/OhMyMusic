@@ -34,6 +34,12 @@ OhMyMusic 是基于 [AuraPlayer](https://github.com/ColdP/AuraPlayer) 的开源 
 上游 AuraPlayer 的 [1.0.1 发布说明](RELEASE_NOTES_1.0.1.md) 记录了继承的功能。
 上游更新详见 [AuraPlayer 1.0.2 发布说明](RELEASE_NOTES_1.0.2.md)。
 
+## 安装与更新
+
+在发布页展开 **Assets**，下载文件名以 `-arm64.apk` 结尾的安装包。从 1.0.1 或最初发布的 1.0.2 升级时，请用发布页上的新版 APK 覆盖安装一次。 [OhMyMusic 发布页](https://github.com/mmdd211/OhMyMusic/releases)
+
+安装接入 OhMyMusic 更新源的版本后，可在「设置 → 软件更新」检查并下载后续版本，按系统提示确认安装。
+
 ## 功能
 
 ### 本地媒体库与首页

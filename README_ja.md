@@ -33,6 +33,12 @@ OhMyMusic は [AuraPlayer](https://github.com/ColdP/AuraPlayer) をベースに�
 
 引き継いだ機能については、[上流 AuraPlayer 1.0.1 のリリースノート](RELEASE_NOTES_1.0.1.md)（簡体字中国語）を参照してください。
 
+## インストールと更新
+
+リリースページで **Assets** を開き、ファイル名が `-arm64.apk` で終わる APK をダウンロードしてください。1.0.1 または最初に公開された 1.0.2 をお使いの場合は、リリースページにある新しい APK で一度上書きインストールしてください。 [OhMyMusic のリリース](https://github.com/mmdd211/OhMyMusic/releases)
+
+OhMyMusic の更新情報に対応したバージョンをインストールすると、「設定 → ソフトウェア更新」から新しいバージョンの確認とダウンロードができます。インストールは Android の画面で確認してください。
+
 ## 機能
 
 ### ローカルライブラリとホーム

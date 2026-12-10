@@ -33,6 +33,12 @@ Published builds are listed under [Releases](https://github.com/mmdd211/OhMyMusi
 
 The [AuraPlayer 1.0.1 release notes](RELEASE_NOTES_1.0.1.md) document the upstream features in Simplified Chinese.
 
+## Installation and updates
+
+Expand **Assets** on the release page and download the file ending in `-arm64.apk`. If you have 1.0.1 or the original 1.0.2 build, install the current APK from the release page over your existing installation once. [OhMyMusic Releases](https://github.com/mmdd211/OhMyMusic/releases)
+
+Once you have a build that uses the OhMyMusic update feed, go to **Settings → Software Update** to check for and download later versions. Follow the Android prompt to install the update.
+
 ## Features
 
 ### Local Library and Home
