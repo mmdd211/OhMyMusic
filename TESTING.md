@@ -460,3 +460,9 @@ Playback 597 · wy
 - 合入前以 `d36f5c4` 核对 1.0.2 集成源码。Git 合并预演无冲突，结果树与候选分支一致。
 - 使用 PowerShell 7 重跑 `.\gradlew.bat --offline --console=plain --continue :app:testDebugUnitTest --rerun :app:assembleDebug`，456 项单测和 ARM64 Debug 构建任务通过。另执行 `node --test .github/scripts/issue-triage.test.cjs`，17 项通过。
 - 同代码的发行签名 APK SHA-256 仍为 `F81D423D47013FFC92F356408C9DA77B01AC4C9350692758177A6A97BC6D51BA`，复核 v2 签名及 16 KiB ZIP 对齐通过。小米 11 的覆盖安装和首页交互见前节真机记录。
+
+## GitHub Releases 应用内更新
+
+- 使用 PowerShell 7 执行 `.\gradlew.bat --offline --console=plain --continue :app:testDebugUnitTest :app:assembleDebug`。459 项 Android 单测及 ARM64 Debug 构建通过。用例覆盖数字版本比较、预发布、同版本、草稿和无效附件。
+- 将 OhMyMusic 公开 Releases 响应交给编译后的应用解析器，实测识别 `1.0.2` 和 `OhMyMusic-1.0.2-arm64.apk`，读出发布说明及附件摘要。以 1.0.1 为当前版本时可检测到更新，以 1.0.2 为当前版本时识别为同版本。
+- 本轮 ADB 无设备。待验收启动提醒、手动检查、关闭云端、下载进度、APK 校验及系统安装确认。

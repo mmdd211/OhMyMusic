@@ -203,3 +203,8 @@
 
 - 将已在小米 11 验收的 `feature/aggregate-home-discovery` 整体合入 `main`，由 1.0.1 升至 1.0.2。包括 AuraPlayer 同步、洛雪兼容与跨平台换源，以及聚合首页和发现列表。
 - 合入前重跑 456 项 Android 单测，执行 17 项 Issue 脚本测试和 ARM64 Debug 构建。复核签名和已安装包记录，详见 [主线集成验收](TESTING.md#102-主线集成-2026-12-10)。
+
+## 应用内更新接入 GitHub Releases
+
+- `feature/github-release-updater` 将启动更新提醒和「软件更新」页接入 OhMyMusic 仓库，支持当前使用的预发布和 ARM64 签名附件。
+- 本机构建与公开接口回归通过。应用内下载、安装权限及覆盖更新等待安卓设备验收。已安装的旧包需要通过系统先安装包含此改动的版本。 [验收记录](TESTING.md#github-releases-应用内更新)

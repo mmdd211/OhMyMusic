@@ -253,30 +253,24 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     var songActions by remember { mutableStateOf<SongActionRequest?>(null) }
     var songActionsOpen by remember { mutableStateOf(false) }
     var pendingUpdate by remember { mutableStateOf<UpdateInfo?>(AppUpdateManager.startupUpdatePending) }
-    LaunchedEffect(Unit) {
-        if (!AppUpdateManager.updateChecksAvailable) return@LaunchedEffect
+    LaunchedEffect(settings.cloudDisabled) {
+        if (settings.cloudDisabled) {
+            pendingUpdate = null
+            withContext(Dispatchers.IO) { runCatching { AppUpdateManager.cancelActiveDownloads(context) } }
+            return@LaunchedEffect
+        }
         if (AppUpdateManager.startupUpdateChecked) {
             pendingUpdate = AppUpdateManager.startupUpdatePending
             return@LaunchedEffect
         }
-        var resolved: UpdateInfo? = null
-        val updateChannel = AppUpdateManager.getUpdateChannel(context)
-        for (attempt in 0 until 3) {
-            if (attempt > 0) delay(3_000L)
-            val result = withContext(Dispatchers.IO) {
-                runCatching { AppUpdateManager.fetchUpdateInfo(updateChannel) }
-            }
-            if (result.isSuccess) {
-                resolved = result.getOrNull()
-                break
-            }
+        val result = withContext(Dispatchers.IO) {
+            runCatching { AppUpdateManager.fetchUpdateInfo() }
         }
-        val info = resolved ?: return@LaunchedEffect
+        if (result.isFailure) return@LaunchedEffect
         AppUpdateManager.startupUpdateChecked = true
-        if (info.versionCode > BuildConfig.VERSION_CODE.toLong()) {
-            AppUpdateManager.startupUpdatePending = info
-            pendingUpdate = info
-        }
+        val update = result.getOrNull()?.takeIf { it.isNewerThan(BuildConfig.VERSION_NAME) }
+        AppUpdateManager.startupUpdatePending = update
+        pendingUpdate = update
     }
     LaunchedEffect(model.current) { if (model.current == null) playerOpen = false }
     val playerDark = MiuixTheme.colorScheme.surface.luminance() < .5f
@@ -999,7 +993,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                 }
                 PresetChangeGuard(model.app.effects)
                 UpdateAvailableDialog(
-                    show = pendingUpdate != null,
+                    show = !settings.cloudDisabled && pendingUpdate != null,
                     currentVersion = BuildConfig.VERSION_NAME,
                     latestVersion = pendingUpdate?.versionName.orEmpty(),
                     onDismiss = {
@@ -1816,8 +1810,8 @@ private fun DetailPage(
             "rear_screen" -> RearScreenSettingsPage(contentPadding)
             "about" -> AboutPage(contentPadding, open, onEnterOobe)
             "performance_monitor" -> PerformanceMonitorPage(model, contentPadding)
-            "software_update" -> SoftwareUpdatePage(contentPadding, open)
-            "update_log" -> UpdateLogPage(contentPadding)
+            "software_update" -> SoftwareUpdatePage(contentPadding, model.cloudEnabled, open)
+            "update_log" -> UpdateLogPage(contentPadding, model.cloudEnabled)
             "localPlaylists" -> LocalPlaylistsPage(model, contentPadding)
             "albums" -> AlbumsArtistsPage(model, contentPadding, 0)
             "artists" -> AlbumsArtistsPage(model, contentPadding, 1)
