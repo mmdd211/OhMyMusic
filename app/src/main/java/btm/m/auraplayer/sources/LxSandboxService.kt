@@ -39,6 +39,7 @@ internal object LxIpc {
     const val PAYLOAD = "payload"
     const val ID = "id"
     const val OPERATION = "operation"
+    const val TIMED_OUT = "timedOut"
 }
 
 internal fun Messenger.sendFrame(type: Int, id: String = "", payload: String = "", operation: String = "") {
@@ -127,8 +128,10 @@ class LxSandboxService : Service() {
             retire = true
             throw cancelled
         } catch (failure: Exception) {
-            retire = initialized == null || failure is QuickJsInterruptedException
+            val interrupted = failure is QuickJsInterruptedException
+            retire = initialized == null || interrupted
             result = JSONObject().put("error", sourceMessage(failure))
+            if (interrupted) result.put(LxIpc.TIMED_OUT, true)
         } finally {
             if (!retire && engine != null) {
                 try {
@@ -158,7 +161,7 @@ class LxSandboxService : Service() {
         if (call.responses.size >= 4 || call.responses.putIfAbsent(id, response) != null) throw IOException("Too many source requests")
         try {
             call.peer.sendFrame(LxIpc.REQUEST, id, raw, call.id)
-            return withTimeout(11_000) { response.await() }
+            return withTimeout(LX_RESOLVE_TIMEOUT_MS + 1_000) { response.await() }
         } finally {
             call.responses.remove(id, response)
             if (!response.isCompleted || response.isCancelled) {

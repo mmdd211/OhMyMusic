@@ -403,3 +403,10 @@ Playback 597 · wy
 - 合并 `feature/lx-mobile-compat` 后执行 `.\gradlew.bat --offline --console=plain --continue :app:testDebugUnitTest :app:assembleDebug`。ARM64 Debug 构建成功，443 项 Android 单测全部通过，失败、错误和跳过均为 0。Issue 自动处理的 17 项 Node 测试通过。
 - QQ 歌手快照兼容测试验证旧数据仍可读，艺术家 MID 和别名可同时保存和读回。原有 QQ 目录分页、独立曲库、歌单、本地与云端播放管线及 LX 测试均随完整套件执行。其中播放管线使用本机单测和夹具验证。
 - 合并构建在本机验证，依设备使用方要求本轮先完成离线调试。待后续同签名覆盖安装和主系统实流对照。
+
+### LX HTTP 和运行时本机对照
+
+- 本机执行洛雪移动端 v1.9.4 的原始 `fetchData`，仅用受控 fetch 和定时器替代 React Native 宿主。断言默认超时是 13 秒，显式 18 秒生效，默认 `Accept` 为 `application/json`，回调可获取重定向后的地址，且 HTTP 403 的 `ok` 为 `false`。 [洛雪移动端请求实现](https://github.com/lyswhut/lx-music-mobile/blob/c7ea485b7c4009fb708c043b4003269ddbe1b54f/src/core/init/userApi/request.js#L9-L105)
+- OhMyMusic 补齐这些 HTTP 请求和回调语义。11.25 秒的回包夹具首次复现 QuickJS-KT 1.1.0 的 `QuickJsInterruptedException`，查实其原生计时使用单调时钟且涵盖异步等待。初始化及清理仍用 10 秒原生上限，`musicUrl` 与外层取链都使用 20 秒，同次回退仍共享 40 秒。 [QuickJS-KT 计时实现](https://github.com/dokar3/quickjs-kt/blob/7f9b064228a290012309b66bfca10698189ebce6/quickjs/native/common/quickjs_interrupt.c#L17-L75)
+- JNI QuickJS JVM 回归中，慢回包在 11.259 秒完成，忙循环取消用例在 0.257 秒完成，挂起 HTTP 取消用例在 0.126 秒完成。回调覆盖 HTTP 200 和 403。受控重定向及逐源公网 HTTP 的用例继续验证跨来源凭证移除和默认拒绝规则。完整 Android 单测 447 项全部通过，ARM64 Debug 构建成功。
+- 历史设备对照已经核对 QQ《七里香》的 MID 为 `004Z8Ihr0JIu5s`。使用方确认癞皮狗走脚本取链，OhMyMusic 的星海音乐源在 `flac` 请求中仍曾收到 `CLIENT_RESTRICTED`。服务商的具体判定条件、两端脚本 SHA-256、新版 Android 实播均待验证。网易云直取、QQ 直取及跨平台的本轮有效真机对照各为 0，暂无成功率或耗时可比较。

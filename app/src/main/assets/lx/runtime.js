@@ -200,6 +200,8 @@
                 statusMessage: response.statusMessage,
                 headers: response.headers,
                 body,
+                url: response.url,
+                ok: response.ok,
             };
             callback(null, resp, body);
         }, error => {

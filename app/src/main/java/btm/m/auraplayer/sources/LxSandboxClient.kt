@@ -59,7 +59,7 @@ internal class LxSandboxClient(
         attempt: RouteAttempt? = null,
         key: LxRuntimeKey? = null,
         isCurrent: () -> Boolean = { true },
-    ): LxResult = withTimeout(20_000) {
+    ): LxResult = withTimeout(LX_RESOLVE_TIMEOUT_MS) {
         val session = acquire(key ?: LxRuntimeKey(UUID.randomUUID().toString(), "", permission), attempt?.session)
         try {
             session.evaluate(script, metadata, request, attempt, isCurrent)
@@ -209,6 +209,7 @@ internal class LxSandboxClient(
                 checkCurrent(call)
                 initialized = result.optBoolean("initialized")
                 if (result.optBoolean("retire")) close()
+                if (result.optBoolean(LxIpc.TIMED_OUT)) throw InterruptedIOException("Source execution timed out")
                 result.optString("error").takeIf(String::isNotBlank)?.let { error ->
                     if (error.contains("Source did not return an HTTP or HTTPS playback URL")) {
                         throw SourcePolicyException(RouteReason.INVALID_URL, "Source did not return an HTTP or HTTPS playback URL")

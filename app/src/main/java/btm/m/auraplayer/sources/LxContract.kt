@@ -20,6 +20,7 @@ internal const val MAX_SOURCE_BYTES = 1_048_576
 internal const val MAX_RESULT_BYTES = 393_216
 internal const val MAX_LINK_LENGTH = 2_048
 internal const val LX_API_VERSION = "2.0.0"
+internal const val LX_RESOLVE_TIMEOUT_MS = 20_000L
 
 internal enum class LxQuality(val code: String, val aura: StreamQuality) {
     STANDARD("128k", StreamQuality.STANDARD),

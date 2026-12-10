@@ -7,6 +7,7 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,6 +16,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SourceNetworkTest {
+    @Test fun scriptHttpDefaultsToThirteenSecondsAndHonorsBoundedOverrides() {
+        assertEquals(13_000L, lxHttpTimeoutMillis(JSONObject()))
+        assertEquals(18_000L, lxHttpTimeoutMillis(JSONObject().put("timeout", 18_000)))
+        assertEquals(20_000L, lxHttpTimeoutMillis(JSONObject().put("timeout", Long.MAX_VALUE)))
+        assertEquals(1L, lxHttpTimeoutMillis(JSONObject().put("timeout", 0)))
+    }
+
+    @Test fun scriptAcceptDefaultsToJsonAndCanBeOverriddenWithoutAddingCredentials() {
+        val network = SourceNetwork({ true })
+        val approved = SourceNetworkPermission(publicHttp = true)
+        val address = "http://catalog.example.org/track"
+        val defaults = network.scriptRequest(address, JSONObject(), approved)
+        assertEquals("application/json", defaults.header("Accept"))
+        val options = JSONObject().put("headers", JSONObject()
+            .put("accept", "application/octet-stream")
+            .put("Authorization", "fixture")
+            .put("Cookie", "fixture=1"))
+        val override = network.scriptRequest(address, options, approved)
+        assertEquals("application/octet-stream", override.header("Accept"))
+        assertNull(override.header("Authorization"))
+        assertNull(override.header("Cookie"))
+    }
+
     @Test fun cleartextApprovalIsPerSourceForBothInitialAndReturnedAddresses() {
         val network = SourceNetwork({ true })
         val address = "http://media.example.org/track"

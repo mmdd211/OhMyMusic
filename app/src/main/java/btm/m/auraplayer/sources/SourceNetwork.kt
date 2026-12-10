@@ -28,6 +28,11 @@ import java.net.Proxy
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
+private const val LX_HTTP_DEFAULT_TIMEOUT_MS = 13_000L
+
+internal fun lxHttpTimeoutMillis(options: JSONObject): Long =
+    options.optLong("timeout", LX_HTTP_DEFAULT_TIMEOUT_MS).coerceIn(1, LX_RESOLVE_TIMEOUT_MS)
+
 internal data class PrivateSourceOrigin(val host: String, val port: Int, val addresses: Set<String>)
 
 internal data class SourceNetworkPermission(
@@ -60,10 +65,26 @@ internal class SourceNetwork(
         options: JSONObject,
         permission: SourceNetworkPermission,
     ): JSONObject {
+        val request = scriptRequest(rawUrl, options, permission)
+        val timeout = lxHttpTimeoutMillis(options)
+        val scriptClient = client(permission).newBuilder()
+            .readTimeout(timeout, TimeUnit.MILLISECONDS)
+            .writeTimeout(timeout, TimeUnit.MILLISECONDS)
+            .build()
+        return scriptClient.newCall(request).withResponse(timeout) {
+            it.toLxHttpResponse(options.optBoolean("binary"))
+        }
+    }
+
+    internal fun scriptRequest(
+        rawUrl: String,
+        options: JSONObject,
+        permission: SourceNetworkPermission,
+    ): Request {
         val url = checkedUrl(rawUrl, permission)
         val method = options.optString("method", "GET").uppercase(Locale.ROOT)
         if (method !in supportedMethods) throw IOException("Unsupported request method")
-        val req = Request.Builder().url(url)
+        val req = Request.Builder().url(url).header("Accept", "application/json")
         val headers = options.optJSONObject("headers")
         headers?.keys()?.forEach { name ->
             if (name.lowercase(Locale.ROOT) !in transportHeaders &&
@@ -76,20 +97,7 @@ internal class SourceNetwork(
             "POST", "PUT", "PATCH" -> body ?: ByteArray(0).toRequestBody()
             else -> body
         })
-        val timeout = options.optLong("timeout", 8_000).coerceIn(1, 10_000)
-        return client(permission).newCall(req.build()).withResponse(timeout) { response ->
-            val bodyBytes = response.body?.byteStream()?.use { it.readLimited(131_072) } ?: ByteArray(0)
-            val binary = options.optBoolean("binary")
-            val content = if (binary) {
-                java.util.Base64.getEncoder().encodeToString(bodyBytes)
-            } else {
-                bodyBytes.toString(response.body?.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8)
-            }
-            val headerData = JSONObject()
-            response.headers.names().forEach { name -> headerData.put(name.lowercase(Locale.ROOT), response.header(name)) }
-            JSONObject().put("statusCode", response.code).put("statusMessage", response.message)
-                .put("headers", headerData).put("content", content).put("binary", binary)
-        }
+        return req.build()
     }
 
     fun checkedUrl(raw: String, permission: SourceNetworkPermission): HttpUrl {
@@ -220,6 +228,20 @@ internal class SourceNetwork(
         val transportHeaders = setOf("host", "connection", "content-length", "transfer-encoding", "upgrade", "proxy-authorization")
         val supportedMethods = setOf("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
     }
+}
+
+internal fun Response.toLxHttpResponse(binary: Boolean): JSONObject {
+    val bodyBytes = body?.byteStream()?.use { it.readLimited(131_072) } ?: ByteArray(0)
+    val content = if (binary) {
+        java.util.Base64.getEncoder().encodeToString(bodyBytes)
+    } else {
+        bodyBytes.toString(body?.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8)
+    }
+    val headerData = JSONObject()
+    headers.names().forEach { name -> headerData.put(name.lowercase(Locale.ROOT), header(name)) }
+    return JSONObject().put("statusCode", code).put("statusMessage", message)
+        .put("headers", headerData).put("content", content).put("binary", binary)
+        .put("url", request.url.toString()).put("ok", isSuccessful)
 }
 
 internal fun InputStream.readLimited(limit: Int): ByteArray {

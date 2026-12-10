@@ -6,9 +6,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.math.BigInteger
@@ -50,6 +55,40 @@ class LxEngineTest {
                 """{"source":"wy","action":"musicUrl","info":{"type":"128k","musicInfo":{"songmid":123}}}""",
             ))
             assertEquals("POST", called.single().getJSONObject("options").getString("method"))
+        }
+    }
+
+    @Test fun httpCallbackReceivesTheFinalUrlAndOkForBothSuccessAndErrorStatus() = runBlocking {
+        var status = 403
+        LxEngine(request = {
+            val response = Response.Builder()
+                .request(Request.Builder().url("https://example.org/after-redirect").build())
+                .protocol(Protocol.HTTP_1_1)
+                .code(status)
+                .message(if (status == 200) "OK" else "Forbidden")
+                .body("""{"fixture":true}""".toResponseBody())
+                .build()
+            response.use { JSONObject().put("response", it.toLxHttpResponse(false)).toString() }
+        }, abort = {}).use { engine ->
+            engine.initialize(bootstrap(), """
+                lx.on(lx.EVENT_NAMES.request, ({expectedStatus}) => new Promise((resolve, reject) => {
+                    lx.request('https://example.org/before-redirect', (error, response, body) => {
+                        if (error || response.statusCode !== expectedStatus ||
+                            response.ok !== (expectedStatus === 200) ||
+                            response.url !== 'https://example.org/after-redirect' || !body.fixture ||
+                            response.body !== body) {
+                            reject(error || new Error('Unexpected HTTP response'));
+                            return;
+                        }
+                        resolve('https://example.org/' + response.statusCode + '.wav');
+                    });
+                }));
+                lx.send(lx.EVENT_NAMES.inited, {sources:{wy:{type:'music',actions:['musicUrl'],qualitys:['128k']}}});
+            """.trimIndent(), metadata)
+            assertEquals("https://example.org/403.wav", engine.resolve("""{"expectedStatus":403}"""))
+            engine.finishOperation()
+            status = 200
+            assertEquals("https://example.org/200.wav", engine.resolve("""{"expectedStatus":200}"""))
         }
     }
 
@@ -234,10 +273,10 @@ class LxEngineTest {
         }
     }
 
-    @Test fun callbackCanCompleteAfterThePreviousEightSecondDeadline() = runBlocking {
+    @Test fun callbackCanCompleteAfterThePreviousElevenSecondRelayDeadline() = runBlocking {
         val url = "https://example.org/slow.mp3"
         LxEngine(request = {
-            delay(8_250)
+            delay(11_250)
             """{"response":{"statusCode":200,"headers":{},"content":"$url"}}"""
         }, abort = {}).use { engine ->
             engine.initialize(bootstrap(), """
@@ -250,7 +289,19 @@ class LxEngineTest {
                 }));
                 send(EVENT_NAMES.inited, {sources:{wy:{type:'music',actions:['musicUrl'],qualitys:['128k']}}});
             """.trimIndent(), metadata)
-            assertEquals(url, withTimeout(20_000) { engine.resolve("{}") })
+            assertEquals(url, withTimeout(LX_RESOLVE_TIMEOUT_MS) { engine.resolve("{}") })
+        }
+    }
+
+    @Test fun takeLinkCancellationInterruptsBusyJavascript() = runBlocking {
+        LxEngine({ error("Unexpected HTTP") }, {}).use { engine ->
+            engine.initialize(bootstrap(), """
+                lx.on(lx.EVENT_NAMES.request, async () => { while (true) {} });
+                lx.send(lx.EVENT_NAMES.inited, {sources:{wy:{type:'music',actions:['musicUrl'],qualitys:['128k']}}});
+            """.trimIndent(), metadata)
+            val started = System.nanoTime()
+            assertNull(withTimeoutOrNull(250) { engine.resolve("{}") })
+            assertTrue((System.nanoTime() - started) / 1_000_000 < 5_000)
         }
     }
 

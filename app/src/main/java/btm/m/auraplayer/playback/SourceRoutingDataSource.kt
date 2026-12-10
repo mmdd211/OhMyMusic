@@ -27,6 +27,7 @@ import btm.m.auraplayer.library.publicArtwork
 import btm.m.auraplayer.sources.LxSource
 import btm.m.auraplayer.sources.LxSources
 import btm.m.auraplayer.sources.AccountPlayback
+import btm.m.auraplayer.sources.LX_RESOLVE_TIMEOUT_MS
 import btm.m.auraplayer.sources.LxQuality
 import btm.m.auraplayer.sources.LxTrack
 import btm.m.auraplayer.sources.PlaybackSourceOrder
@@ -47,7 +48,6 @@ private const val NATIVE_AUDIO_ROUTE = "native"
 private const val MAX_CUSTOM_ATTEMPTS = 8
 private const val MAX_PLAYBACK_ROUTE_ATTEMPTS = 16
 private const val CUSTOM_TIMEOUT_MS = 40_000L
-private const val CUSTOM_ATTEMPT_TIMEOUT_MS = 20_000L
 
 internal class LxResolutionBudget(private val clock: () -> Long) {
     private val deadline = clock() + CUSTOM_TIMEOUT_MS
@@ -508,7 +508,7 @@ internal class SourceRoutingDataSource(
             diagnostic?.record(RouteStage.REQUEST_QUALITY, requestedQuality,
                 reason = if (source.independentPlayback) RouteReason.INDEPENDENT_SOURCE else RouteReason.OFFICIAL_PLAYBACK)
             val stream = try {
-                val remaining = minOf(CUSTOM_ATTEMPT_TIMEOUT_MS, budget.remainingMs())
+                val remaining = minOf(LX_RESOLVE_TIMEOUT_MS, budget.remainingMs())
                 withTimeoutOrNull(remaining) { sources.resolve(hydrated, grantedQuality, source, diagnostic) }
             } catch (failure: IOException) {
                 val causes = generateSequence<Throwable>(failure) { it.cause }.take(8).toList()
@@ -518,11 +518,12 @@ internal class SourceRoutingDataSource(
                 val stage = when {
                     restricted -> RouteStage.AUTHORIZATION_DENIED
                     blocked != null -> RouteStage.RETURNED_URL_REJECTED
-                    causes.any { it is kotlinx.coroutines.TimeoutCancellationException } -> RouteStage.TIMEOUT
+                    causes.any { it is InterruptedIOException || it is kotlinx.coroutines.TimeoutCancellationException } -> RouteStage.TIMEOUT
                     else -> RouteStage.JS_EXCEPTION
                 }
                 diagnostic?.record(stage, requestedQuality, reason = reason)
-                lxIssue = SourceRouteIssue(SourceRouteIssueKind.SCRIPT, source.metadata.name, reason)
+                val kind = if (stage == RouteStage.TIMEOUT) SourceRouteIssueKind.TIMEOUT else SourceRouteIssueKind.SCRIPT
+                lxIssue = SourceRouteIssue(kind, source.metadata.name, reason)
                 continue
             }
             if (stream == null) {
