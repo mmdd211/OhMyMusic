@@ -15,10 +15,16 @@ import okio.Path.Companion.toOkioPath
 class AuraApplication : Application(), SingletonImageLoader.Factory {
     internal val publicCatalog by lazy {
         val cache = CloudMetadataCache(cacheDir.resolve("public-metadata"))
+        val cloudEnabled = { ::settings.isInitialized && !settings.value.cloudDisabled }
+        val network = btm.m.auraplayer.sources.SourceNetwork(cloudEnabled)
+        val recordingProviders = btm.m.auraplayer.catalog.guestRecordingPlatforms.map { platform ->
+            btm.m.auraplayer.catalog.GuestRecordingCatalog(platform, network::catalogJson)
+        }
         btm.m.auraplayer.catalog.PublicCatalog(
             NeteaseApi({ "" }, { "" }, metadataCache = cache),
             QqMusicApi({ "" }, { "" }, { "" }, metadataCache = cache),
-        ) { ::settings.isInitialized && !settings.value.cloudDisabled }
+            recordingProviders, cloudEnabled,
+        )
     }
 
     internal val lxSources by lazy {

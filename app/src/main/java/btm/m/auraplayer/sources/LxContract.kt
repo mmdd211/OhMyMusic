@@ -141,7 +141,7 @@ internal data class LxTrack(
     val kugouSongId: Long? = null,
     val kugouQualityHashes: Map<LxQuality, String> = emptyMap(),
     val miguSongMid: String = "",
-    val mobileQualitySizes: Map<String, Long?>? = null,
+    val qualitySizes: Map<String, Long?>? = null,
 ) {
     private val mobilePlatform get() = recording.ref.platform in setOf(MusicPlatform.NETEASE, MusicPlatform.QQ)
 
@@ -153,7 +153,7 @@ internal data class LxTrack(
     }
 
     val needsMobileDetails: Boolean get() = mobilePlatform &&
-        (!hasRequiredMetadata || mobileQualitySizes == null || picture.isBlank() ||
+        (!hasRequiredMetadata || qualitySizes == null || picture.isBlank() ||
             recording.durationMs <= 0 || recording.album.isBlank())
 
     fun withDetails(song: Song?): LxTrack {
@@ -171,14 +171,17 @@ internal data class LxTrack(
             qqSongId = song.qqTrackId?.takeIf { it > 0 } ?: qqSongId,
             qqMediaMid = mediaId(song.qqMediaMid).ifBlank { mediaId(qqMediaMid) },
             qqAlbumMid = mediaId(song.qqAlbumMid).ifBlank { mediaId(qqAlbumMid) },
-            mobileQualitySizes = song.lxQualitySizes ?: mobileQualitySizes,
+            qualitySizes = song.lxQualitySizes ?: qualitySizes,
         )
     }
 
     fun selectQuality(capabilities: LxCapabilities, requested: StreamQuality, strict: Boolean): LxQuality? {
-        val available = if (mobilePlatform) {
-            LxQuality.entries.filterTo(mutableSetOf()) { mobileQualitySizes?.containsKey(it.code) == true }
-        } else kugouQualityHashes.keys.takeIf { it.isNotEmpty() }
+        val inventory = qualitySizes?.let { sizes -> LxQuality.entries.filterTo(mutableSetOf()) { it.code in sizes } }
+        val available = when {
+            mobilePlatform -> inventory.orEmpty()
+            inventory != null -> inventory
+            else -> kugouQualityHashes.keys.takeIf { it.isNotEmpty() }
+        }
         return capabilities.select(recording.ref.platform, requested, strict, available)
     }
 
@@ -189,11 +192,11 @@ internal data class LxTrack(
             MusicPlatform.KUGOU -> kugouSongId ?: trackId
             else -> trackId
         }
-        val requestQualities = if (mobilePlatform) {
-            LxQuality.entries.filter { mobileQualitySizes?.containsKey(it.code) == true }
+        val requestQualities = if (mobilePlatform || qualitySizes != null) {
+            LxQuality.entries.filter { qualitySizes?.containsKey(it.code) == true }
         } else qualities
         fun qualityInfo(type: LxQuality) = JSONObject()
-            .put("size", mobileQualitySizes?.get(type.code)?.let(::formatLxSize) ?: JSONObject.NULL).apply {
+            .put("size", qualitySizes?.get(type.code)?.let(::formatLxSize) ?: JSONObject.NULL).apply {
             kugouQualityHashes[type]?.let { put("hash", it) }
         }
         val types = JSONArray(requestQualities.map { qualityInfo(it).put("type", it.code) })

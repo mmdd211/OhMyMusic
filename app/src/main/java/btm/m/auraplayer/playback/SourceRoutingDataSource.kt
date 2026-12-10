@@ -75,14 +75,15 @@ internal fun Uri.playbackSessionId(): Long? = getQueryParameter(PLAYBACK_SESSION
 internal fun lxRouteId(ref: TrackRef, sourceId: String): String = "lx:$sourceId:${ref.platform.lxId}:${ref.id}"
 
 internal fun CatalogMatch.lxTrack(): LxTrack {
-    val kugou = savedTrack?.takeIf { it.ref.platform == MusicPlatform.KUGOU }
+    val kugou = trackInfo?.takeIf { it.ref.platform == MusicPlatform.KUGOU }
     val hashes = kugou?.let { mapOf(LxQuality.STANDARD to it.ref.id) + it.kugouQualityHashes }.orEmpty()
     return LxTrack(
-        recording, picture, albumId, song?.qqTrackId ?: savedTrack?.qqSongId,
-        (song?.qqMediaMid ?: savedTrack?.qqMediaMid).orEmpty(), (song?.qqAlbumMid ?: savedTrack?.qqAlbumMid).orEmpty(),
+        recording, picture, albumId, song?.qqTrackId ?: trackInfo?.qqSongId,
+        (song?.qqMediaMid ?: trackInfo?.qqMediaMid).orEmpty(), (song?.qqAlbumMid ?: trackInfo?.qqAlbumMid).orEmpty(),
         kugouHash = kugou?.ref?.id.orEmpty(), qualities = hashes.keys,
         kugouSongId = kugou?.nativeSongId?.toLongOrNull(), kugouQualityHashes = hashes,
-        miguSongMid = savedTrack?.takeIf { it.ref.platform == MusicPlatform.MIGU }?.nativeSongId.orEmpty(),
+        miguSongMid = trackInfo?.takeIf { it.ref.platform == MusicPlatform.MIGU }?.nativeSongId.orEmpty(),
+        qualitySizes = qualitySizes,
     ).withDetails(song)
 }
 
@@ -279,7 +280,11 @@ internal class SourceRoutingDataSource(
             }
         }
         val onlineLookup by lazy {
-            if (recording == null) CatalogLookup() else runBlocking { catalog.findOnline(recording.recording, remainingCustomTime()) }
+            if (recording == null) CatalogLookup() else runBlocking {
+                val platforms = catalog.nativePlatforms + scriptPlatforms.values.flatten() +
+                    listOfNotNull(confirmedTrack(manualAlternate)?.platform)
+                catalog.findOnline(recording.recording, remainingCustomTime(), platforms)
+            }
         }
         val savedAlternates by lazy { savedLookup.matches }
         val confirmed by lazy { sources.confirmedAlternate(ref) }
@@ -339,6 +344,7 @@ internal class SourceRoutingDataSource(
                     }
                     val stage = when (outcome) {
                         CatalogSearchOutcome.MATCHED, CatalogSearchOutcome.FILTERED -> RouteStage.CATALOG_FILTERED
+                        CatalogSearchOutcome.UNAVAILABLE -> RouteStage.CATALOG_UNAVAILABLE
                         CatalogSearchOutcome.FAILED -> RouteStage.CATALOG_FAILED
                         CatalogSearchOutcome.TIMEOUT -> RouteStage.TIMEOUT
                         else -> if (saved.any { it.recording.ref.platform == platform })
@@ -676,6 +682,6 @@ private fun Uri.toLxTrack(ref: TrackRef): LxTrack? {
         qqSongId = getQueryParameter("lxQqSongId")?.toLongOrNull(),
         qqMediaMid = getQueryParameter("lxMediaMid").orEmpty(),
         qqAlbumMid = getQueryParameter("lxAlbumMid").orEmpty(),
-        mobileQualitySizes = decodeLxQualitySizes(getQueryParameter("lxFileSizes")),
+        qualitySizes = decodeLxQualitySizes(getQueryParameter("lxFileSizes")),
     )
 }

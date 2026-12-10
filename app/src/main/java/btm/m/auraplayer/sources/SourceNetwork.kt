@@ -1,5 +1,7 @@
 package btm.m.auraplayer.sources
 
+import btm.m.auraplayer.catalog.CatalogUnavailableException
+
 import btm.m.auraplayer.playback.RouteReason
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
@@ -57,6 +59,22 @@ internal class SourceNetwork(
             if (!it.isSuccessful) throw IOException("Source download returned HTTP ${it.code}")
             it.body?.byteStream()?.use { stream -> stream.readLimited(MAX_SOURCE_BYTES) }
                 ?: throw IOException("Empty source download")
+        }
+    }
+
+    suspend fun catalogJson(url: HttpUrl): JSONObject {
+        val permission = SourceNetworkPermission()
+        val address = checkedUrl(url.toString(), permission)
+        val request = Request.Builder().url(address)
+            .header("Accept", "application/json")
+            .header("User-Agent", "OhMyMusic (recording catalog)")
+            .build()
+        return client(permission).newCall(request).withResponse(4_000) { response ->
+            if (response.code in setOf(401, 403, 451)) throw CatalogUnavailableException()
+            if (!response.isSuccessful) throw IOException("Catalog returned HTTP ${response.code}")
+            val body = response.body ?: throw IOException("Empty catalog response")
+            val bytes = body.byteStream().use { it.readLimited(524_288) }
+            JSONObject(bytes.toString(body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8))
         }
     }
 

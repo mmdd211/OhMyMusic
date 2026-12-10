@@ -14,12 +14,23 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
-internal interface CatalogProvider {
+internal interface RecordingCatalogProvider {
     val platform: MusicPlatform
-    suspend fun songs(query: String, offset: Int, pageSize: Int): CloudPage<Song>
+    suspend fun searchRecordings(query: String, limit: Int, original: Recording): List<CatalogMatch>
 }
 
-internal enum class CatalogSearchOutcome { MATCHED, EMPTY, FILTERED, FAILED, TIMEOUT }
+internal interface CatalogProvider : RecordingCatalogProvider {
+    suspend fun songs(query: String, offset: Int, pageSize: Int): CloudPage<Song>
+
+    override suspend fun searchRecordings(query: String, limit: Int, original: Recording): List<CatalogMatch> =
+        songs(query, 0, limit).items.mapNotNull { song ->
+            song.recording()?.let { CatalogMatch(song, it, RecordingMatch.NONE) }
+        }
+}
+
+internal enum class CatalogSearchOutcome { MATCHED, EMPTY, FILTERED, UNAVAILABLE, FAILED, TIMEOUT }
+
+internal class CatalogUnavailableException : Exception("Recording catalog is unavailable")
 
 internal data class CatalogLookup(
     val matches: List<CatalogMatch> = emptyList(),
@@ -32,8 +43,9 @@ internal data class CatalogMatch(
     val confidence: RecordingMatch,
     val picture: String = song?.artwork.orEmpty(),
     val albumId: String = song?.albumId?.takeIf { it > 0L }?.toString().orEmpty(),
-    val savedTrack: LibraryTrack? = null,
+    val trackInfo: LibraryTrack? = null,
     val score: Int = 0,
+    val qualitySizes: Map<String, Long?>? = null,
 ) {
     val choice: String get() = recording.ref.alternateChoice()
 
@@ -80,6 +92,7 @@ internal fun confirmedTrack(choice: String?): TrackRef? {
 internal class PublicCatalog(
     val netease: NeteaseApi,
     val qq: QqMusicApi,
+    private val recordingProviders: List<RecordingCatalogProvider> = emptyList(),
     private val online: () -> Boolean,
 ) {
     internal fun requireOnline() = check(online()) { "Cloud features are disabled" }
@@ -99,6 +112,10 @@ internal class PublicCatalog(
                 qq.search(query, offset, pageSize)
         },
     )
+    val nativePlatforms: Set<MusicPlatform> = providers.mapTo(mutableSetOf()) { it.platform }
+    private val allRecordingProviders = providers + recordingProviders
+    val onlinePlatforms: Set<MusicPlatform> = allRecordingProviders.mapTo(mutableSetOf()) { it.platform }
+
     suspend fun trackDetails(ref: TrackRef): Song? {
         if (!online()) return null
         val song = when (ref.platform) {
@@ -110,30 +127,39 @@ internal class PublicCatalog(
     }
 
     private val lock = Mutex()
-    private val matches = LinkedHashMap<Recording, Pair<Long, CatalogLookup>>()
+    private val matches = LinkedHashMap<Pair<Recording, Set<MusicPlatform>>, Pair<Long, CatalogLookup>>()
 
-    suspend fun findOtherPlatforms(recording: Recording, budgetMs: Long): CatalogLookup {
+    suspend fun findOtherPlatforms(
+        recording: Recording,
+        budgetMs: Long,
+        platforms: Set<MusicPlatform> = onlinePlatforms,
+    ): CatalogLookup {
         if (!online() || recording.title.isBlank() || recording.artist.isBlank()) return CatalogLookup()
+        val targets = platforms.intersect(onlinePlatforms) - recording.ref.platform
+        if (targets.isEmpty()) return CatalogLookup()
+        val key = recording to targets
         val now = android.os.SystemClock.elapsedRealtime()
         lock.withLock {
-            matches[recording]?.takeIf { now - it.first <= 120_000 }?.let { return it.second }
+            matches[key]?.takeIf { now - it.first <= 120_000 }?.let { return it.second }
         }
         val results = coroutineScope {
-            providers.filter { it.platform != recording.ref.platform }.map { provider ->
+            allRecordingProviders.filter { it.platform in targets }.map { provider ->
                 async { provider.lookupRecording(recording, budgetMs) }
             }.awaitAll()
         }
         if (!online()) return CatalogLookup()
         val result = CatalogLookup(results.flatMap { it.matches }, results.flatMap { it.outcomes.entries }.associate { it.toPair() })
-        if (result.matches.isNotEmpty() && result.outcomes.values.none { it in setOf(CatalogSearchOutcome.FAILED, CatalogSearchOutcome.TIMEOUT) }) lock.withLock {
+        if (result.matches.isNotEmpty() && result.outcomes.values.none {
+            it in setOf(CatalogSearchOutcome.UNAVAILABLE, CatalogSearchOutcome.FAILED, CatalogSearchOutcome.TIMEOUT)
+        }) lock.withLock {
             if (matches.size >= 128) matches.keys.firstOrNull()?.let(matches::remove)
-            matches[recording] = now to result
+            matches[key] = now to result
         }
         return result
     }
 }
 
-internal suspend fun CatalogProvider.lookupRecording(original: Recording, budgetMs: Long): CatalogLookup {
+internal suspend fun RecordingCatalogProvider.lookupRecording(original: Recording, budgetMs: Long): CatalogLookup {
     val candidates = linkedMapOf<TrackRef, CatalogMatch>()
     val queries = original.alternateQueries()
     val perRound = ((budgetMs - 100) / queries.size.coerceAtLeast(1)).coerceAtLeast(1)
@@ -141,25 +167,27 @@ internal suspend fun CatalogProvider.lookupRecording(original: Recording, budget
     var failed = false
     var timedOut = false
     for (query in queries) {
-        val page = try {
-            withTimeoutOrNull(perRound) { songs(query, 0, 24) }
+        val rows = try {
+            withTimeoutOrNull(perRound) { searchRecordings(query, 24, original) }
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (_: CatalogUnavailableException) {
+            return CatalogLookup(outcomes = mapOf(platform to CatalogSearchOutcome.UNAVAILABLE))
         } catch (_: Exception) {
             failed = true
             continue
         }
-        if (page == null) {
+        if (rows == null) {
             timedOut = true
             continue
         }
-        sawSongs = sawSongs || page.items.isNotEmpty()
-        for (song in page.items) {
-            val recording = song.recording()?.takeIf { it.ref.platform == platform } ?: continue
+        sawSongs = sawSongs || rows.isNotEmpty()
+        for (row in rows) {
+            val recording = row.recording.takeIf { it.ref.platform == platform } ?: continue
             val score = scoreRecording(original, recording)
             if (score.confidence == RecordingMatch.NONE) continue
             if (score.points > (candidates[recording.ref]?.score ?: -1)) {
-                candidates[recording.ref] = CatalogMatch(song, recording, score.confidence, score = score.points)
+                candidates[recording.ref] = row.copy(confidence = score.confidence, score = score.points)
             }
         }
         if (candidates.values.toList().automaticAlternates(null).isNotEmpty()) break

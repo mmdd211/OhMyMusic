@@ -20,7 +20,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal class PlaybackCatalog(private val publicCatalog: PublicCatalog, private val library: PersonalLibrary) {
-    val onlinePlatforms: Set<MusicPlatform> = publicCatalog.providers.mapTo(mutableSetOf()) { it.platform }
+    val onlinePlatforms: Set<MusicPlatform> = publicCatalog.onlinePlatforms
+    val nativePlatforms: Set<MusicPlatform> = publicCatalog.nativePlatforms
     private val details = CatalogTrackDetails(SystemClock::elapsedRealtime, publicCatalog::trackDetails)
 
     suspend fun trackDetails(ref: TrackRef, budgetMs: Long): Song? = details.get(ref, budgetMs)
@@ -44,9 +45,16 @@ internal class PlaybackCatalog(private val publicCatalog: PublicCatalog, private
         )
     }
 
-    suspend fun findOnline(original: Recording, budgetMs: Long = 8_000): CatalogLookup =
-        withTimeoutOrNull(budgetMs.coerceAtMost(8_000)) { publicCatalog.findOtherPlatforms(original, budgetMs.coerceAtMost(8_000)) }
-            ?: CatalogLookup(outcomes = (onlinePlatforms - original.ref.platform).associateWith { CatalogSearchOutcome.TIMEOUT })
+    suspend fun findOnline(
+        original: Recording,
+        budgetMs: Long = 8_000,
+        platforms: Set<MusicPlatform> = onlinePlatforms,
+    ): CatalogLookup {
+        val budget = budgetMs.coerceAtMost(8_000)
+        return withTimeoutOrNull(budget) { publicCatalog.findOtherPlatforms(original, budget, platforms) }
+            ?: CatalogLookup(outcomes = (platforms.intersect(onlinePlatforms) - original.ref.platform)
+                .associateWith { CatalogSearchOutcome.TIMEOUT })
+    }
 
     suspend fun findSaved(
         original: Recording,
@@ -64,23 +72,27 @@ internal class PlaybackCatalog(private val publicCatalog: PublicCatalog, private
     }
 }
 
-internal fun List<LibraryTrack>.matchSavedRecordings(original: Recording): List<CatalogMatch> = mapNotNull { track ->
-    val (platform, id) = track.ref
-    if (platform == original.ref.platform) return@mapNotNull null
+internal fun LibraryTrack.catalogCandidate(): CatalogMatch? {
+    val (platform, id) = ref
     val hasPlatformId = when (platform) {
-        MusicPlatform.NETEASE, MusicPlatform.QQ -> track.song() != null
+        MusicPlatform.NETEASE, MusicPlatform.QQ -> song() != null
         MusicPlatform.KUWO -> (id.toLongOrNull() ?: 0L) > 0L
-        MusicPlatform.KUGOU -> validKugouHash(id) != null && (track.nativeSongId.toLongOrNull() ?: 0L) > 0L
+        MusicPlatform.KUGOU -> validKugouHash(id) != null && (nativeSongId.toLongOrNull() ?: 0L) > 0L
         MusicPlatform.MIGU -> safeTrackRef(platform, id) != null
         MusicPlatform.LOCAL -> false
     }
-    if (!hasPlatformId) return@mapNotNull null
-    val recording = Recording(track.ref, track.title, track.artist, track.album, track.duration,
-        track.isrc, track.recordingVersion)
-    val result = scoreRecording(original, recording)
+    if (!hasPlatformId) return null
+    val recording = Recording(ref, title, artist, album, duration, isrc, recordingVersion)
+    return CatalogMatch(null, recording, RecordingMatch.NONE, artwork,
+        albumId.takeIf { it > 0L }?.toString().orEmpty(), trackInfo = this)
+}
+
+internal fun List<LibraryTrack>.matchSavedRecordings(original: Recording): List<CatalogMatch> = mapNotNull { track ->
+    if (track.ref.platform == original.ref.platform) return@mapNotNull null
+    val candidate = track.catalogCandidate() ?: return@mapNotNull null
+    val result = scoreRecording(original, candidate.recording)
     if (result.confidence == RecordingMatch.NONE) return@mapNotNull null
-    CatalogMatch(null, recording, result.confidence, track.artwork, track.albumId.takeIf { it > 0L }?.toString().orEmpty(),
-        track, result.points)
+    candidate.copy(confidence = result.confidence, score = result.points)
 }.sortedWith(compareBy<CatalogMatch> { it.confidence.ordinal }.thenByDescending { it.score }.thenBy { it.recording.ref.platform.ordinal })
 
 internal class CatalogTrackDetails(

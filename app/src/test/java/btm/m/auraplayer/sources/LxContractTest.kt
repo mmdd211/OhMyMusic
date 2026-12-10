@@ -65,7 +65,7 @@ class LxContractTest {
         val track = LxTrack(
             Recording(TrackRef(MusicPlatform.QQ, "00abc"), "Generated", "Test", "Demo", 145_000),
             qqSongId = 19, qqMediaMid = "00def", qqAlbumMid = "00album",
-            mobileQualitySizes = qqLxQualitySizes(JSONObject("""{"size_128mp3":1024,"size_flac":1048576}""")),
+            qualitySizes = qqLxQualitySizes(JSONObject("""{"size_128mp3":1024,"size_flac":1048576}""")),
         )
         val info = track.request(LxQuality.FLAC).getJSONObject("info").getJSONObject("musicInfo")
         assertEquals("00abc", info.getString("songmid"))
@@ -90,7 +90,7 @@ class LxContractTest {
         )
         val track = LxTrack(
             Recording(TrackRef(MusicPlatform.NETEASE, "5000000001"), "Generated", "Test / Other", "Demo", 0),
-            albumId = "52", mobileQualitySizes = sizes, picture = "https://p1.music.126.net/example.jpg",
+            albumId = "52", qualitySizes = sizes, picture = "https://p1.music.126.net/example.jpg",
         )
         val info = track.request(LxQuality.HIGH).getJSONObject("info").getJSONObject("musicInfo")
         assertTrue(info.get("songmid") is Number)
@@ -107,13 +107,13 @@ class LxContractTest {
     @Test fun requestedQualityHonorsTrackInventoryAndTheHigherCeiling() {
         val track = LxTrack(
             Recording(TrackRef(MusicPlatform.NETEASE, "23"), "Track", "Artist", "Album", 120_000),
-            mobileQualitySizes = mapOf("128k" to 1024L, "320k" to 2048L),
+            qualitySizes = mapOf("128k" to 1024L, "320k" to 2048L),
         )
         val source = LxCapabilities(mapOf(MusicPlatform.NETEASE to setOf(LxQuality.STANDARD, LxQuality.HIGH, LxQuality.FLAC)))
         assertEquals(LxQuality.HIGH, track.selectQuality(source, StreamQuality.LOSSLESS, strict = false))
         assertEquals(LxQuality.STANDARD, track.selectQuality(source, StreamQuality.HIGHER, strict = false))
         assertNull(track.selectQuality(source, StreamQuality.HIGHER, strict = true))
-        assertNull(track.copy(mobileQualitySizes = null).selectQuality(source, StreamQuality.STANDARD, strict = false))
+        assertNull(track.copy(qualitySizes = null).selectQuality(source, StreamQuality.STANDARD, strict = false))
     }
 
     @Test fun privateGrantAllowsOnlyExactOriginAndAddress() {

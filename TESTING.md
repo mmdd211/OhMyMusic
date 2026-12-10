@@ -417,3 +417,12 @@ Playback 597 · wy
 - `app/build/outputs/apk/release/app-release.apk` 的包名为 `btm.m.ohmymusic`，版本名为 `1.0.2`，versionCode 为 `1020039`，最低 API 33，仅包含 `arm64-v8a`。v2 证书与此前在小米 11 上核验过的发行包一致。APK ZIP 和四个原生库的 ELF LOAD 段均通过 16 KiB 对齐检查，包内已核对更新后的 LX 运行时。
 - 最终 APK 的 SHA-256 为 `C6FF458DFC8F9C16190AFFEFB00A1B6CAEDF4FB3AC83A9BB2D7D78117C6C97E2`。
 - 通过无线调试在小米 11 主系统（Android 用户 0）执行 `adb install -r --user 0 --no-incremental`，从 `1.0.1` 升级到 `1.0.2`（`1020039`）。安装成功，设备 APK 哈希与本机一致，应用 ID、首次安装时间和用户数据目录标识均保持一致。本次验收覆盖安装。账号与曲库状态、官方和本地播放、歌词、手动换源、失败跳歌及三组实流对照待验证。
+
+## 酷我、酷狗、咪咕同曲目录 2026-12-10
+
+- 对照洛雪移动端 v1.9.4 的目录字段及同曲流程。主机以普通游客 HTTPS 请求验证三个目录都能返回元数据。酷狗网页搜索返回周杰伦《七里香》同名专辑的 299 秒录音，包含真实 Audioid 和无损哈希。酷我游客搜索返回同名其他版本，检查前 100 条未发现此前在癞皮狗中核对的酷我原版 ID `94237`。咪咕按歌名搜索的第一页未核实到周杰伦的同名原版。 [洛雪同曲流程](https://github.com/lyswhut/lx-music-mobile/blob/c7ea485b7c4009fb708c043b4003269ddbe1b54f/src/utils/musicSdk/index.js#L62-L173)
+- 咪咕匿名搜索使用网页目录返回的分组条目。详情探针验证 `resourceinfo.do` 返回曲目时长、内容 ID、版权 ID 和歌曲 ID。仅在内容及版权标识均匹配时补齐时长。缺少可核实时长的候选只能进入人工确认。目录请求均使用游客访问，无平台账号凭证或客户端签名。
+- 执行 `--continue :app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`。451 项 Android 单测和 17 项 Issue 脚本测试通过。新增回归覆盖酷我版本冲突、酷狗 Audioid 与档位哈希、咪咕相邻版本分组和详情标识验证。
+- 小米 11 主系统通过无线同签名覆盖安装。签名 v2、包名、ARM64 和 ZIP 16 KiB 对齐均通过，版本为 `1.0.2`（`1020039`）。设备与电脑 APK SHA-256 一致，均为 `54BB69BBDDCF09212BB50EF4E549BACE6B13F39FDB39B252EE1D2770DE44C75F`，原用户数据目录保留。
+- 使用主系统现有 QQ 原版《七里香》和星海 v3.2.23，无新增单曲节点。播放会话 31 记录同一脚本的 `tx REQUEST_QUALITY flac → HTTP_RESPONSE 200 → JS_EXCEPTION`，随后 `kg CATALOG_MATCHED → REQUEST_QUALITY flac → HTTP_RESPONSE 200 → RETURNED_URL_REJECTED / HTTPS_REQUIRED`。网易云、酷我、咪咕均记录 `CATALOG_FILTERED`，QQ 官方备用线路记录 `MEDIA_CONNECTION_FAILED`。目标曲目在实播观察窗口未进入 PLAYING，复核时进度为 0。
+- 队列自动前进后的《止战之殇》属于独立会话 13。咪咕候选经星海取链后进入 PLAYING，Media3 实测为 MP3 44.1 kHz、128 kb/s，请求档位为 `flac`。该会话验证可自动续试后续平台，未计入《七里香》的播放结果。
