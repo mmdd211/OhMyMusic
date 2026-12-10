@@ -454,3 +454,9 @@ Playback 597 · wy
 - ARM64 安装包通过原发行证书、v2 签名及 16 KiB ZIP 对齐核验。SHA-256 为 `F81D423D47013FFC92F356408C9DA77B01AC4C9350692758177A6A97BC6D51BA`。
 - 小米 11 解锁后完成同签名覆盖安装，设备 APK 哈希与本机一致，数据目录标识和首次安装时间保持一致。
 - 真机确认最近播放首页仍是左三首、右三首，横滑后可见后续曲目，箭头打开完整历史。精选、推荐、排行榜和新发行的箭头均打开对应列表，各列表首项均进入原有目录详情。验收后返回聚合首页。
+
+## 1.0.2 主线集成 2026-12-10
+
+- 合入前以 `d36f5c4` 核对 1.0.2 集成源码。Git 合并预演无冲突，结果树与候选分支一致。
+- 使用 PowerShell 7 重跑 `.\gradlew.bat --offline --console=plain --continue :app:testDebugUnitTest --rerun :app:assembleDebug`，456 项单测和 ARM64 Debug 构建任务通过。另执行 `node --test .github/scripts/issue-triage.test.cjs`，17 项通过。
+- 同代码的发行签名 APK SHA-256 仍为 `F81D423D47013FFC92F356408C9DA77B01AC4C9350692758177A6A97BC6D51BA`，复核 v2 签名及 16 KiB ZIP 对齐通过。小米 11 的覆盖安装和首页交互见前节真机记录。
