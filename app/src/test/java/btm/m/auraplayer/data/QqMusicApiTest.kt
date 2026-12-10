@@ -80,10 +80,11 @@ class QqMusicApiTest {
     }
 
     @Test
-    fun artistCreditsKeepTheirMidWhileReadingOlderSnapshots() {
+    fun artistCreditsKeepTheirMidAndAliasesWhileReadingOlderSnapshots() {
         val previous = decodeSongArtists("""[{"id":4558,"name":"周杰伦","artwork":""}]""").single()
         assertEquals("", previous.remoteId)
-        val artist = previous.copy(remoteId = "0025NhlN2yWrP4")
+        assertTrue(previous.aliases.isEmpty())
+        val artist = previous.copy(remoteId = "0025NhlN2yWrP4", aliases = listOf("Jay Chou"))
         assertEquals(artist, decodeSongArtists(encodeSongArtists(listOf(artist))).single())
     }
 

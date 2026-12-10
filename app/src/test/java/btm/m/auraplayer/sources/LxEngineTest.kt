@@ -1,11 +1,20 @@
 package btm.m.auraplayer.sources
 
 import btm.m.auraplayer.catalog.MusicPlatform
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.io.File
+import java.math.BigInteger
+import java.security.KeyPairGenerator
+import java.security.interfaces.RSAPublicKey
+import java.util.Base64
 
 class LxEngineTest {
     private fun bootstrap(): String = sequenceOf(
@@ -26,7 +35,7 @@ class LxEngineTest {
                 if (lx.env !== 'mobile' || lx.version !== '2.0.0') throw new Error('bad environment');
                 on(EVENT_NAMES.request, ({source, action, info}) => new Promise((resolve, reject) => {
                     if (source !== 'wy' || action !== 'musicUrl' || info.type !== '128k' ||
-                        info.musicInfo.meta.songId !== 123) throw new Error('bad music info');
+                        info.musicInfo.songmid !== 123) throw new Error('bad music info');
                     request('https://example.com/catalog', {method: 'POST', body: {id: 123}},
                         (error, response, body) => {
                             if (error || response.statusCode !== 200) reject(error || new Error('bad response'));
@@ -38,7 +47,7 @@ class LxEngineTest {
             val capabilities = LxCapabilities.fromJson(JSONObject(runtime.initialize(bootstrap(), script, metadata)).getJSONObject("sources"))
             assertEquals(setOf(LxQuality.STANDARD), capabilities.qualities[MusicPlatform.NETEASE])
             assertEquals("https://example.com/sine.wav", runtime.resolve(
-                """{"source":"wy","action":"musicUrl","info":{"type":"128k","musicInfo":{"meta":{"songId":123}}}}""",
+                """{"source":"wy","action":"musicUrl","info":{"type":"128k","musicInfo":{"songmid":123}}}""",
             ))
             assertEquals("POST", called.single().getJSONObject("options").getString("method"))
         }
@@ -116,10 +125,13 @@ class LxEngineTest {
                     const inflated = await utils.zlib.inflate(await utils.zlib.deflate(original));
                     if (utils.buffer.bufToString(inflated) !== '洛雪') throw new Error('buffer mismatch');
                     if (utils.crypto.md5('abc') !== '900150983cd24fb0d6963f7d28e17f72') throw new Error('md5 mismatch');
+                    if (utils.crypto.md5('洛雪🎵') !== 'b65dc51d2f71b054e0ea5a75b8038f0e') throw new Error('UTF-8 md5 mismatch');
                     if (utils.crypto.randomBytes(16).length !== 16) throw new Error('random length mismatch');
                     const key = utils.buffer.from('00000000000000000000000000000000', 'hex');
                     const encrypted = utils.crypto.aesEncrypt('test', 'aes-128-cbc', key, key);
-                    if (encrypted.length !== 16) throw new Error('unexpected AES output');
+                    if (utils.buffer.bufToString(encrypted, 'hex') !== 'a9313268ef30a1d8ffb00161ce2a5977') {
+                        throw new Error('unexpected AES-CBC output');
+                    }
                     let hit = false;
                     clearTimeout(setTimeout(() => { hit = true; }, 1));
                     await new Promise(resolve => setTimeout(resolve, 5));
@@ -134,4 +146,112 @@ class LxEngineTest {
             assertEquals("https://example.com/sine.wav", runtime.resolve("{}"))
         }
     }
+
+    @Test fun successiveOperationsRetainScriptStateAndResetTheRequestQuota() = runBlocking {
+        val reply = """{"response":{"statusCode":200,"statusMessage":"OK","headers":{},"content":"{\"ok\":true}"}}"""
+        LxEngine({ reply }, {}).use { engine ->
+            engine.initialize(bootstrap(), """
+                let requests = 0;
+                lx.on(lx.EVENT_NAMES.request, async () => {
+                    requests++;
+                    for (let i = 0; i < 13; i++) {
+                        await new Promise((resolve, reject) => {
+                            lx.request("https://example.org/test", (error, response, body) => {
+                                if (error || !body.ok) reject(error || Error("bad reply"));
+                                else resolve();
+                            });
+                        });
+                    }
+                    return "https://example.org/track" + requests;
+                });
+                lx.send(lx.EVENT_NAMES.inited, { sources: { wy: { type: "music", actions: ["musicUrl"], qualitys: ["128k"] } } });
+            """.trimIndent(), JSONObject())
+            repeat(2) { index ->
+                assertEquals("https://example.org/track${index + 1}", engine.resolve("{}"))
+                engine.finishOperation()
+            }
+        }
+    }
+
+    @Test fun mobileAesEcbMatchesTheNistVectorWithoutAddingPadding() = runBlocking {
+        LxEngine({ error("Unexpected HTTP") }, {}).use { engine ->
+            engine.initialize(bootstrap(), """
+                lx.on(lx.EVENT_NAMES.request, async () => {
+                    const { aesEncrypt } = lx.utils.crypto;
+                    const { from, bufToString } = lx.utils.buffer;
+                    const key = from("2b7e151628aed2a6abf7158809cf4f3c", "hex");
+                    const input = from("6bc1bee22e409f96e93d7e117393172a", "hex");
+                    const encrypted = aesEncrypt(input, "aes-128-ecb", key);
+                    let rejected = false;
+                    try { aesEncrypt(input.slice(1), "aes-128-ecb", key); } catch { rejected = true; }
+                    if (!rejected) throw Error("unaligned input accepted");
+                    return "https://example.org/" + bufToString(encrypted, "hex");
+                });
+                lx.send(lx.EVENT_NAMES.inited, { sources: { wy: { type: "music", actions: ["musicUrl"], qualitys: ["128k"] } } });
+            """.trimIndent(), JSONObject())
+            assertEquals("https://example.org/3ad77bb40d7a3660a89ecaf32466ef97", engine.resolve("{}"))
+        }
+    }
+
+    @Test fun hungHttpIsCancelledWithoutReturningAPlaybackUrl() = runBlocking {
+        LxEngine({ awaitCancellation() }, {}).use { engine ->
+            engine.initialize(bootstrap(), """
+                lx.on(lx.EVENT_NAMES.request, () => new Promise(resolve => lx.request("https://example.org/wait", resolve)));
+                lx.send(lx.EVENT_NAMES.inited, { sources: { wy: { type: "music", actions: ["musicUrl"], qualitys: ["128k"] } } });
+            """.trimIndent(), JSONObject())
+            assertNull(withTimeoutOrNull(100) { engine.resolve("{}") })
+        }
+    }
+
+    @Test fun binaryCallbackPreservesBytesAndRsaUsesRawLeftPaddedInput() = runBlocking {
+        val key = KeyPairGenerator.getInstance("RSA").apply { initialize(1024) }
+            .generateKeyPair().public as RSAPublicKey
+        val expected = BigInteger("1080ff", 16).modPow(key.publicExponent, key.modulus)
+            .toString(16).padStart(256, '0')
+        val request = JSONObject().put("publicKey", Base64.getEncoder().encodeToString(key.encoded))
+        val response = """{"response":{"statusCode":200,"headers":{},"content":"EID/","binary":true}}"""
+        LxEngine({ response }, {}).use { engine ->
+            engine.initialize(bootstrap(), """
+                const { on, request, send, utils, EVENT_NAMES } = lx;
+                on(EVENT_NAMES.request, ({publicKey}) => new Promise((resolve, reject) => {
+                    request('https://example.org/audio', {binary: true}, (error, response, body) => {
+                        if (error || response.statusCode !== 200 || response.body !== body ||
+                            utils.buffer.bufToString(body, 'hex') !== '1080ff') {
+                            reject(error || new Error('Unexpected binary callback'));
+                            return;
+                        }
+                        try {
+                            const encrypted = utils.crypto.rsaEncrypt(body, publicKey);
+                            resolve('https://example.org/' + utils.buffer.bufToString(encrypted, 'hex'));
+                        } catch (failure) {
+                            reject(failure);
+                        }
+                    });
+                }));
+                send(EVENT_NAMES.inited, {sources:{wy:{type:'music',actions:['musicUrl'],qualitys:['128k']}}});
+            """.trimIndent(), metadata)
+            assertEquals("https://example.org/$expected", engine.resolve(request.toString()))
+        }
+    }
+
+    @Test fun callbackCanCompleteAfterThePreviousEightSecondDeadline() = runBlocking {
+        val url = "https://example.org/slow.mp3"
+        LxEngine(request = {
+            delay(8_250)
+            """{"response":{"statusCode":200,"headers":{},"content":"$url"}}"""
+        }, abort = {}).use { engine ->
+            engine.initialize(bootstrap(), """
+                const { on, request, send, EVENT_NAMES } = lx;
+                on(EVENT_NAMES.request, () => new Promise((resolve, reject) => {
+                    request('https://example.org/slow', (error, response, body) => {
+                        if (error) reject(error);
+                        else resolve(body);
+                    });
+                }));
+                send(EVENT_NAMES.inited, {sources:{wy:{type:'music',actions:['musicUrl'],qualitys:['128k']}}});
+            """.trimIndent(), metadata)
+            assertEquals(url, withTimeout(20_000) { engine.resolve("{}") })
+        }
+    }
+
 }

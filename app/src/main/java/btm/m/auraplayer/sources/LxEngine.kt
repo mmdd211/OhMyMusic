@@ -66,8 +66,14 @@ internal class LxEngine(
     suspend fun resolve(payload: String): String =
         js.evaluate("await __ohmy_resolve(" + JSONObject.quote(payload) + ")")
 
+    suspend fun finishOperation() {
+        js.evaluate<Any?>("__ohmy_finish_operation(); void 0")
+    }
+
+    fun interrupt() = js.interruptEvaluation()
+
     override fun close() {
-        timers.values.forEach { it.complete(Unit) }
+        timers.values.forEach { it.cancel() }
         js.close()
     }
 }
@@ -110,7 +116,8 @@ private class LxTools {
         val keyBytes = decode(args, "key")
         require(keyBytes.size * 8 == match.groupValues[1].toInt())
         val key = SecretKeySpec(keyBytes, "AES")
-        val cipher = Cipher.getInstance("AES/$mode/PKCS5Padding")
+        val padding = if (mode == "ECB" && keyBytes.size == 16) "NoPadding" else "PKCS5Padding"
+        val cipher = Cipher.getInstance("AES/$mode/$padding")
         if (mode == "CBC") cipher.init(Cipher.ENCRYPT_MODE, key, IvParameterSpec(decode(args, "iv")))
         else cipher.init(Cipher.ENCRYPT_MODE, key)
         return cipher.doFinal(decode(args, "input"))

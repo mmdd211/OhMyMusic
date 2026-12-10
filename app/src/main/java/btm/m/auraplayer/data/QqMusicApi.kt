@@ -640,6 +640,12 @@ class QqMusicApi(
         CloudPage(parseAlbums(rows), next, hasMore, total.takeIf { it > 0 })
     }
 
+    internal suspend fun publicSongDetail(mid: String): Song? = withContext(Dispatchers.IO) {
+        if (usingCustomEndpoint || !mid.matches(Regex("[A-Za-z0-9]{1,64}"))) return@withContext null
+        val raw = official.primaryTrack(mid) ?: return@withContext null
+        parseSongs(JSONArray().put(raw)).singleOrNull { it.uri == "aura://qqmusic/$mid" }
+    }
+
     internal fun confirmsPublicPlayback(songmid: String): Boolean =
         !usingCustomEndpoint && official.confirmsPublicPlayback(songmid)
 
@@ -773,7 +779,7 @@ class QqMusicApi(
         val artwork = singer.optString("singerPic").https().ifBlank {
             if (mid.isBlank()) "" else "https://y.gtimg.cn/music/photo_new/T001R500x500M000$mid.jpg"
         }
-        return SongArtist(id, name, artwork, mid)
+        return SongArtist(id, name, artwork, mid, aliases = singer.artistAliases())
     }
 
     private fun parseQqDateMs(raw: String): Long {
@@ -792,7 +798,7 @@ class QqMusicApi(
         val mid = o.optString("songmid", o.optString("mid"))
         if (mid.isBlank()) return@mapNotNull null
         val trackId = o.optLong("songid", o.optLong("id")).takeIf { it > 0 }
-        val id = qqCatalogId(o.optLong("songid", o.optLong("id")), mid)
+        val id = qqCatalogId(trackId ?: 0L, mid)
         val singers = jsonObjects(o.optJSONArray("singer")).mapNotNull(::parseArtist)
         val artist = singers.joinToString(" / ") { it.name }
         val albumInfo = o.optJSONObject("album")
@@ -815,7 +821,8 @@ class QqMusicApi(
                 it.optString("mid").ifBlank { it.optString("singer_mid") }
                     .ifBlank { it.optLong("id").takeIf { id -> id > 0L }?.toString().orEmpty() }
             }.orEmpty(), isrc = validIsrc(o.optString("isrc", o.optString("ISRC"))),
-            recordingVersion = o.optString("versionName").take(100))
+            recordingVersion = o.optString("versionName").take(100),
+            lxQualitySizes = qqLxQualitySizes(o.optJSONObject("file")))
     }
 
     private fun String.https() = if (startsWith("http://")) "https://" + removePrefix("http://") else this

@@ -284,6 +284,20 @@ class PlaybackService : MediaSessionService() {
             override fun onAudioSessionIdChanged(eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, audioSessionId: Int) {
                 app.effects.audioSessionId = audioSessionId
             }
+
+            override fun onAudioInputFormatChanged(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                format: androidx.media3.common.Format,
+                decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?,
+            ) {
+                if (eventTime.windowIndex !in 0 until eventTime.timeline.windowCount) return
+                val window = eventTime.timeline.getWindow(eventTime.windowIndex, androidx.media3.common.Timeline.Window())
+                val uri = window.mediaItem.localConfiguration?.uri ?: return
+                app.lxSources.activeRoutes.value[uri]?.origin?.diagnosticAttempt?.record(
+                    RouteStage.AUDIO_FORMAT,
+                    audio = PlaybackAudioFormat.from(format.sampleMimeType, format.sampleRate, format.bitrate),
+                )
+            }
         })
         player.repeatMode = state.getInt("repeatMode", androidx.media3.common.Player.REPEAT_MODE_ALL)
             .coerceIn(androidx.media3.common.Player.REPEAT_MODE_OFF, androidx.media3.common.Player.REPEAT_MODE_ALL)
@@ -299,6 +313,7 @@ class PlaybackService : MediaSessionService() {
             it.syncInitial(player)
         }
         val failureSkips = PlaybackFailureSkips()
+        var liveSession = player.currentMediaItem?.localConfiguration?.uri?.playbackSessionId()
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 val item = player.currentMediaItem ?: return
@@ -308,6 +323,13 @@ class PlaybackService : MediaSessionService() {
                 if (failure != null && uri != failure.original) return
                 val route = uri?.let { app.lxSources.activeRoutes.value[it] }
                 val origin = route?.origin
+                origin?.diagnosticAttempt?.let { attempt ->
+                    when (error.errorCode) {
+                        in 2000..2999 -> attempt.recordMediaFailure(error)
+                        in 3000..4999 -> attempt.record(RouteStage.DECODING_FAILED)
+                        else -> attempt.record(RouteStage.PLAYER_FAILED)
+                    }
+                }
                 val failedRoute = failure?.route ?: origin?.customRouteId
                 if (uri != null && origin?.customRouteId != null) {
                     app.lxSources.report(uri, route.copy(origin = null, issue = SourceRouteIssue(
@@ -352,6 +374,13 @@ class PlaybackService : MediaSessionService() {
                 }
             }
 
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    val uri = player.currentMediaItem?.localConfiguration?.uri ?: return
+                    app.lxSources.activeRoutes.value[uri]?.origin?.diagnosticAttempt?.record(RouteStage.PLAYING)
+                }
+            }
+
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (!playWhenReady) failureSkips.reset()
             }
@@ -371,6 +400,11 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) {
+                val activeSession = player.currentMediaItem?.localConfiguration?.uri?.playbackSessionId()
+                if (liveSession != activeSession) {
+                    liveSession?.let(app.lxSources::cancelPlayback)
+                    liveSession = activeSession
+                }
                 if (events.contains(androidx.media3.common.Player.EVENT_MEDIA_ITEM_TRANSITION)) {
                     app.effects.notifyTrackChanged(trackKey(player.currentMediaItem))
                     notifyAuraSingTrack(app, player)
@@ -889,8 +923,12 @@ class PlaybackService : MediaSessionService() {
                 runCatching {
                     val item = JSONObject(raw)
                     val uri = item.optString("uri").takeIf(String::isNotBlank) ?: return@runCatching
+                    val restoredUri = Uri.parse(uri).let { parsed ->
+                        if (parsed.playbackTrackRef() == null) parsed
+                        else parsed.buildUpon().appendQueryParameter(PLAYBACK_SESSION_PARAM, nextPlaybackSession()).build()
+                    }
                     add(MediaItem.Builder().setMediaId(item.optString("id"))
-                        .setUri(uri)
+                        .setUri(restoredUri)
                         .setMediaMetadata(androidx.media3.common.MediaMetadata.Builder()
                             .setTitle(item.optString("title"))
                             .setArtist(item.optString("artist"))
@@ -935,7 +973,7 @@ class PlaybackService : MediaSessionService() {
             val savedUri = if (rawUri?.scheme == "aura") {
                 rawUri.buildUpon().clearQuery().apply {
                     for (name in rawUri.queryParameterNames) {
-                        if (name !in setOf("manual", "sourceRevision", FAILED_AUDIO_ROUTE_PARAM)) {
+                        if (name !in setOf("manual", "sourceRevision", FAILED_AUDIO_ROUTE_PARAM, PLAYBACK_SESSION_PARAM)) {
                             rawUri.getQueryParameters(name).forEach { appendQueryParameter(name, it) }
                         }
                     }

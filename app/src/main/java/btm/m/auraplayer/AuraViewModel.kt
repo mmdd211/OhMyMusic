@@ -28,7 +28,11 @@ import btm.m.auraplayer.library.collectOfficialPlaylist
 import btm.m.auraplayer.library.libraryKey
 import btm.m.auraplayer.library.safeTrackRef
 import btm.m.auraplayer.playback.PlaybackService
+import btm.m.auraplayer.data.encodeLxQualitySizes
+import btm.m.auraplayer.library.publicArtwork
+import btm.m.auraplayer.playback.PLAYBACK_SESSION_PARAM
 import btm.m.auraplayer.playback.SEARCH_PLAYBACK_PARAM
+import btm.m.auraplayer.playback.nextPlaybackSession
 import btm.m.auraplayer.playback.playbackTrackRef
 import btm.m.auraplayer.lyrics.LlmTranslationConfig
 import btm.m.auraplayer.lyrics.LlmTranslator
@@ -807,7 +811,10 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
         settings.update(transform)
         val after = settings.value
         if (before.heartbeatEnabled && !after.heartbeatEnabled) leaveHeartbeat()
-        if (!before.cloudDisabled && after.cloudDisabled) shutdownCloud()
+        if (!before.cloudDisabled && after.cloudDisabled) {
+            app.lxSources.cancelAll()
+            shutdownCloud()
+        }
         else if (before.cloudDisabled && !after.cloudDisabled) { restoreAccount(); refreshQq() }
         val providerChanged = searchCloud && before.cloudSearchSource != after.cloudSearchSource
         if (before.search != after.search || before.cloudDisabled != after.cloudDisabled || providerChanged) {
@@ -1058,15 +1065,22 @@ class AuraViewModel(application: Application) : AndroidViewModel(application) {
             val base = android.net.Uri.parse(song.uri)
             base.buildUpon().clearQuery().apply {
                 for (name in base.queryParameterNames) {
-                    if (name != "quality" && name != "manual" && name != SEARCH_PLAYBACK_PARAM) {
+                    if (name !in setOf("quality", "manual", SEARCH_PLAYBACK_PARAM, PLAYBACK_SESSION_PARAM)) {
                         base.getQueryParameters(name).forEach { value -> appendQueryParameter(name, value) }
                     }
                 }
+                appendQueryParameter(PLAYBACK_SESSION_PARAM, nextPlaybackSession())
                 appendQueryParameter("quality", targetQuality.level)
                 appendQueryParameter("lxTitle", song.title.take(256))
                 appendQueryParameter("lxArtist", song.artist.take(256))
+                if (song.artists.any { it.aliases.isNotEmpty() }) {
+                    val credits = encodeSongArtists(song.artists.map { it.copy(artwork = "") })
+                    if (credits.length <= 450) appendQueryParameter("lxCredits", credits)
+                }
                 appendQueryParameter("lxAlbum", song.album.take(256))
                 appendQueryParameter("lxDuration", song.duration.toString())
+                publicArtwork(song.artwork).takeIf(String::isNotEmpty)?.let { appendQueryParameter("lxPicture", it) }
+                song.lxQualitySizes?.let { appendQueryParameter("lxFileSizes", encodeLxQualitySizes(it)) }
                 if (song.albumId > 0) appendQueryParameter("lxAlbumId", song.albumId.toString())
                 if (song.qqPublicPlayback) appendQueryParameter("lxQqPublic", "1")
                 song.qqTrackId?.let { appendQueryParameter("lxQqSongId", it.toString()) }
