@@ -410,3 +410,9 @@ Playback 597 · wy
 - OhMyMusic 补齐这些 HTTP 请求和回调语义。11.25 秒的回包夹具首次复现 QuickJS-KT 1.1.0 的 `QuickJsInterruptedException`，查实其原生计时使用单调时钟且涵盖异步等待。初始化及清理仍用 10 秒原生上限，`musicUrl` 与外层取链都使用 20 秒，同次回退仍共享 40 秒。 [QuickJS-KT 计时实现](https://github.com/dokar3/quickjs-kt/blob/7f9b064228a290012309b66bfca10698189ebce6/quickjs/native/common/quickjs_interrupt.c#L17-L75)
 - JNI QuickJS JVM 回归中，慢回包在 11.259 秒完成，忙循环取消用例在 0.257 秒完成，挂起 HTTP 取消用例在 0.126 秒完成。回调覆盖 HTTP 200 和 403。受控重定向及逐源公网 HTTP 的用例继续验证跨来源凭证移除和默认拒绝规则。完整 Android 单测 447 项全部通过，ARM64 Debug 构建成功。
 - 历史设备对照已经核对 QQ《七里香》的 MID 为 `004Z8Ihr0JIu5s`。使用方确认癞皮狗走脚本取链，OhMyMusic 的星海音乐源在 `flac` 请求中仍曾收到 `CLIENT_RESTRICTED`。服务商的具体判定条件、两端脚本 SHA-256、新版 Android 实播均待验证。网易云直取、QQ 直取及跨平台的本轮有效真机对照各为 0，暂无成功率或耗时可比较。
+
+### 1.0.2 签名包校验
+
+- `.\gradlew.bat --offline --console=plain :app:assembleRelease` 完成 R8、Lint Vital 和打包。首次 Release 的 Lint 分析器在处理 `LxContract.kt` 时异常退出，最终使用默认参数重新分析和构建均成功。
+- `app/build/outputs/apk/release/app-release.apk` 的包名为 `btm.m.ohmymusic`，版本名为 `1.0.2`，versionCode 为 `1020039`，最低 API 33，仅包含 `arm64-v8a`。v2 证书与此前在小米 11 上核验过的发行包一致。APK ZIP 和四个原生库的 ELF LOAD 段均通过 16 KiB 对齐检查，包内已核对更新后的 LX 运行时。
+- 最终 APK 的 SHA-256 为 `C6FF458DFC8F9C16190AFFEFB00A1B6CAEDF4FB3AC83A9BB2D7D78117C6C97E2`。交付电脑本地安装包。小米 11 的覆盖安装、账号与曲库状态、官方和本地播放、歌词、手动换源、失败跳歌及三组实流对照等待真机。
