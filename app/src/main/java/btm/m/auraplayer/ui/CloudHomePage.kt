@@ -555,7 +555,7 @@ private fun ListeningReportCapsuleButton(
 }
 
 @Composable
-private fun CloudHomeHeader(
+internal fun CloudHomeHeader(
     title: String,
     arrow: Boolean = false,
     accentOverride: Color? = null,
@@ -850,11 +850,33 @@ private fun CloudSpotlightTile(
 }
 
 @Composable
-private fun CloudFeatureCard(title: String, artwork: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun CloudFeatureCard(
+    title: String,
+    artwork: String,
+    modifier: Modifier,
+    subtitle: String = "",
+    onClick: () -> Unit,
+) {
     Box(modifier.height(174.dp).clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick)) {
         Artwork(artwork, Modifier.fillMaxSize(), cornerRadius = 18.dp, adaptIrregular = false)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = .78f)))))
-        Text(title, Modifier.align(Alignment.BottomStart).padding(13.dp), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val gradient = if (subtitle.isBlank()) {
+            listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = .78f))
+        } else {
+            listOf(Color.Transparent, Color.Black.copy(alpha = .24f), Color.Black.copy(alpha = .9f))
+        }
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(gradient)))
+        Column(
+            Modifier.align(Alignment.BottomStart).padding(13.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                title, color = Color.White, fontSize = if (subtitle.isBlank()) 15.sp else 19.sp,
+                fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, color = Color.White.copy(alpha = .88f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 

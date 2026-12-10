@@ -26,14 +26,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.catalog.CatalogDetail
-import btm.m.auraplayer.catalog.CatalogDiscovery
 import btm.m.auraplayer.catalog.CatalogEntry
 import btm.m.auraplayer.catalog.CatalogKind
 import btm.m.auraplayer.catalog.CatalogSearchPage
 import btm.m.auraplayer.catalog.MusicPlatform
 import btm.m.auraplayer.catalog.catalogResult
 import btm.m.auraplayer.catalog.detail
-import btm.m.auraplayer.catalog.discover
 import btm.m.auraplayer.catalog.search
 import btm.m.auraplayer.catalog.trackRef
 import btm.m.auraplayer.data.AGGREGATE_HOME
@@ -41,7 +39,6 @@ import btm.m.auraplayer.data.SearchCategory
 import btm.m.auraplayer.data.Song
 import btm.m.auraplayer.data.homeContentSources
 import btm.m.auraplayer.library.LibraryBookmark
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -92,63 +89,6 @@ internal fun MusicModeMenu(model: AuraViewModel) {
     GlassIconDropdownMenu(DropdownEntry(modes), backdrop, trigger = { click, _ ->
         GlassToolbarIconButton(MiuixIcons.Symbol.Layers.toImageVector(), tr("music_mode", "音乐模式"), onClick = click)
     })
-}
-
-@Composable
-internal fun AggregateHomePage(model: AuraViewModel, padding: PaddingValues, open: (String) -> Unit) {
-    val catalog = model.app.publicCatalog
-    val platforms = remember(catalog) { catalog.providers.map { it.platform } }
-    val discovery = remember { mutableStateMapOf<MusicPlatform, Result<CatalogDiscovery>>() }
-    var refresh by remember { mutableIntStateOf(0) }
-    LaunchedEffect(refresh, model.cloudEnabled) {
-        discovery.clear()
-        if (!model.cloudEnabled) return@LaunchedEffect
-        coroutineScope {
-            platforms.forEach { platform ->
-                launch { discovery[platform] = catalogResult { catalog.discover(platform, refresh > 0) } }
-            }
-        }
-    }
-    LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item {
-            Group(tr("aggregate_music", "聚合音乐")) {
-                Preference(tr("aggregate_search", "多平台搜索"), tr("aggregate_search_summary", "按平台或同时搜索已接入的目录")) { open(AGGREGATE_SEARCH_ROUTE) }
-                Preference(tr("personal_library", "独立音乐库")) { open(PERSONAL_LIBRARY_ROUTE) }
-                Preference(tr("recently_played", "最近播放")) { open("$PERSONAL_COLLECTION_ROUTE:recent") }
-            }
-        }
-        platforms.forEach { platform ->
-            val result = discovery[platform]
-            val data = result?.getOrNull()
-            val label = platformName(platform)
-            if (data != null) {
-                if (data.charts.isNotEmpty()) item(key = "charts:${platform.lxId}") {
-                    Group(tr("aggregate_charts", "%s 排行榜").format(label)) {
-                        data.charts.forEach { entry -> CatalogRow(entry, open) }
-                    }
-                }
-                if (data.newAlbums.isNotEmpty()) item(key = "releases:${platform.lxId}") {
-                    Group(tr("aggregate_releases", "%s 新发行").format(label)) {
-                        data.newAlbums.forEach { entry -> CatalogRow(entry, open) }
-                    }
-                }
-                if (data.playlists.isNotEmpty()) item(key = "recommended:${platform.lxId}") {
-                    Group(tr("aggregate_recommendations", "%s 公开推荐歌单").format(label)) {
-                        data.playlists.forEach { entry -> CatalogRow(entry, open) }
-                    }
-                }
-            }
-            if (result == null || result.isFailure || data?.failed == true) item(key = "status:${platform.lxId}") {
-                CloudPagingFooter(result == null, result?.isFailure == true || data?.failed == true, label) { refresh++ }
-            } else if (data != null && data.playlists.isEmpty() && data.newAlbums.isEmpty() && data.charts.isEmpty()) item(key = "status:${platform.lxId}") {
-                Preference(tr("aggregate_discovery_empty", "%s 暂无公开发现内容").format(label)) { refresh++ }
-            }
-        }
-        item {
-            Text(tr("aggregate_unavailable", "QQ音乐的排行榜和新发行暂未接入。酷狗、酷我及咪咕目录暂不可用。"),
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        }
-    }
 }
 
 private data class SearchResults(

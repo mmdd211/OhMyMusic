@@ -426,3 +426,9 @@ Playback 597 · wy
 - 小米 11 主系统通过无线同签名覆盖安装。签名 v2、包名、ARM64 和 ZIP 16 KiB 对齐均通过，版本为 `1.0.2`（`1020039`）。设备与电脑 APK SHA-256 一致，均为 `54BB69BBDDCF09212BB50EF4E549BACE6B13F39FDB39B252EE1D2770DE44C75F`，原用户数据目录保留。
 - 使用主系统现有 QQ 原版《七里香》和星海 v3.2.23，无新增单曲节点。播放会话 31 记录同一脚本的 `tx REQUEST_QUALITY flac → HTTP_RESPONSE 200 → JS_EXCEPTION`，随后 `kg CATALOG_MATCHED → REQUEST_QUALITY flac → HTTP_RESPONSE 200 → RETURNED_URL_REJECTED / HTTPS_REQUIRED`。网易云、酷我、咪咕均记录 `CATALOG_FILTERED`，QQ 官方备用线路记录 `MEDIA_CONNECTION_FAILED`。目标曲目在实播观察窗口未进入 PLAYING，复核时进度为 0。
 - 队列自动前进后的《止战之殇》属于独立会话 13。咪咕候选经星海取链后进入 PLAYING，Media3 实测为 MP3 44.1 kHz、128 kb/s，请求档位为 `flac`。该会话验证可自动续试后续平台，未计入《七里香》的播放结果。
+
+## 聚合音乐首页 2026-12-10
+
+- 在 PowerShell 7 执行 `.\gradlew.bat --offline --console=plain --continue :app:testDebugUnitTest :app:assembleDebug`。454 项 Android 单测通过，失败、错误和跳过均为 0。新增 3 项单测覆盖精选优先选有封面的歌单、跨平台交错与去重、无封面回退和重试保留内容。扩展目录单测确认关闭云端时发现和搜索均在联网前终止。
+- 三份语言资源已解析并核对新增界面文案。Debug APK 为 `btm.m.ohmymusic` 1.0.2、`arm64-v8a`，通过 v2 验签与 16 KiB ZIP 对齐检查。SHA-256 为 `FC5EB0B161C1C818A28EC7EF76DB63B54461F2A4349BEC486F6C6047045A285C`。
+- ADB 未列出安卓设备。真机待验收首屏和横滑、长标题和点击区域、Hyper / Material / One 深浅主题、游客实网单平台重试、关闭云端切回本地，以及歌单、榜单、专辑、搜索、独立音乐库和最近播放跳转。

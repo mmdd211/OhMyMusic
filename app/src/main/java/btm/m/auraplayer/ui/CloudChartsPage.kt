@@ -101,7 +101,7 @@ internal fun chartItemTitle(item: NeteaseChartItem): String =
     tr(item.spec.titleKey, item.spec.defaultTitle)
 
 @Composable
-private fun chartFrequencyText(raw: String): String = when (raw.trim()) {
+internal fun chartFrequencyText(raw: String): String = when (raw.trim()) {
     "实时热门" -> tr("chart_freq_realtime_hot", "实时热门")
     "实时更新" -> tr("chart_freq_realtime", "实时更新")
     else -> raw.trim()

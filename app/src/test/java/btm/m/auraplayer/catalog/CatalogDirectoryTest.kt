@@ -54,7 +54,9 @@ class CatalogDirectoryTest {
             val directory = PublicCatalog(NeteaseApi({ server.url("/").toString() }, { "" }),
                 QqMusicApi({ "" }, { "" }, { "" })) { false }
             val search = catalogResult { directory.search(MusicPlatform.NETEASE, "test", SearchCategory.SONG, 0) }
+            val discovery = catalogResult { directory.discover(MusicPlatform.NETEASE, refresh = true) }
             assertTrue(search.isFailure)
+            assertTrue(discovery.isFailure)
             assertNull(server.takeRequest(100, TimeUnit.MILLISECONDS))
         }
     }
