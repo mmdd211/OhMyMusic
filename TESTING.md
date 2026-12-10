@@ -466,3 +466,9 @@ Playback 597 · wy
 - 使用 PowerShell 7 执行 `.\gradlew.bat --offline --console=plain --continue :app:testDebugUnitTest :app:assembleDebug`。459 项 Android 单测及 ARM64 Debug 构建通过。用例覆盖数字版本比较、预发布、同版本、草稿和无效附件。
 - 将 OhMyMusic 公开 Releases 响应交给编译后的应用解析器，实测识别 `1.0.2` 和 `OhMyMusic-1.0.2-arm64.apk`，读出发布说明及附件摘要。以 1.0.1 为当前版本时可检测到更新，以 1.0.2 为当前版本时识别为同版本。
 - 本轮 ADB 无设备。待验收启动提醒、手动检查、关闭云端、下载进度、APK 校验及系统安装确认。
+
+### 1.0.2 更新功能安装包
+
+- 以 `7342f5d` 构建，显示版本为 1.0.2，内部版本号由 `1020039` 递增为 `1020040`。459 项 Android 单测、Debug 与 Release 构建通过。
+- 核对 `OhMyMusic-1.0.2-arm64.apk` 只包含 ARM64，最低 Android 13，包含 OhMyMusic 的 GitHub Releases 更新地址。原发行证书、v2 签名和 16 KiB ZIP 对齐通过。
+- 从公开下载地址重新下载并核对，SHA-256 为 `ABBF661A90650B79E6151B8D4849998386DD1D25F76D2B3A3660C1DBA6FEEA46`，与本机签名包一致。清理旧附件后复核该发布只有一个上传附件，即同名 APK。 [GitHub 发布页](https://github.com/mmdd211/OhMyMusic/releases/tag/1.0.2)
