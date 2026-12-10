@@ -131,6 +131,11 @@ internal class PersonalLibrary(private val context: Context) {
 
     suspend fun removeBookmark(key: String) = change { delete("bookmarks", "id=?", arrayOf(key)) }
 
+    suspend fun recentTracks(limit: Int): List<LibraryTrack> = withContext(Dispatchers.IO) {
+        require(limit > 0)
+        helper.readableDatabase.readHistory(limit).map(LibraryPlay::track)
+    }
+
     suspend fun snapshot(): PersonalLibrarySnapshot = withContext(Dispatchers.IO) {
         val db = helper.readableDatabase
         db.transaction {
@@ -141,8 +146,7 @@ internal class PersonalLibrary(private val context: Context) {
             }
             val rows = rawQuery("SELECT m.playlist,t.data FROM members m JOIN tracks t ON t.id=m.track ORDER BY m.rank,m.track",
                 emptyArray()).mapRows { it.getString(0) to libraryTrack(it.getString(1)) }.groupBy({ it.first }, { it.second })
-            val history = rawQuery("SELECT t.data,h.lastPlayed,h.count FROM history h JOIN tracks t ON t.id=h.track ORDER BY h.lastPlayed DESC",
-                emptyArray()).mapRows { LibraryPlay(libraryTrack(it.getString(0)), it.getLong(1), it.getInt(2)) }
+            val history = readHistory()
             val bookmarks = rawQuery("SELECT payload FROM bookmarks ORDER BY name", emptyArray()).mapRows {
                 val json = JSONObject(it.getString(0))
                 LibraryBookmark(json.getString("type"), json.getString("platform"), json.getString("id"), json.getString("name"))
@@ -150,6 +154,12 @@ internal class PersonalLibrary(private val context: Context) {
             PersonalLibrarySnapshot(stars, lists.map { it.copy(tracks = rows[it.id].orEmpty()) }, history, bookmarks)
         }
     }
+
+    private fun SQLiteDatabase.readHistory(limit: Int = -1): List<LibraryPlay> =
+        rawQuery(
+            "SELECT t.data,h.lastPlayed,h.count FROM history h JOIN tracks t ON t.id=h.track ORDER BY h.lastPlayed DESC LIMIT ?",
+            arrayOf(limit.toString()),
+        ).mapRows { LibraryPlay(libraryTrack(it.getString(0)), it.getLong(1), it.getInt(2)) }
 
     suspend fun merge(snapshot: PersonalLibrarySnapshot) = change {
         snapshot.favorites.forEach { track ->

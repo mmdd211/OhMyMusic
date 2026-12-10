@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package btm.m.auraplayer.ui
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +9,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -26,12 +26,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
@@ -44,11 +46,10 @@ import btm.m.auraplayer.catalog.CatalogEntry
 import btm.m.auraplayer.catalog.MusicPlatform
 import btm.m.auraplayer.catalog.catalogResult
 import btm.m.auraplayer.catalog.discover
+import btm.m.auraplayer.data.Song
+import btm.m.auraplayer.library.LibraryTrack
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal data class AggregateDiscoveryLoad(
@@ -161,20 +162,8 @@ internal fun AggregateHomePage(model: AuraViewModel, padding: PaddingValues, ope
         }
 
         item("recent") {
-            Row(
-                Modifier.padding(horizontalPadding)
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Button) { open("$PERSONAL_COLLECTION_ROUTE:recent") }
-                    .padding(horizontal = 2.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(tr("recently_played", "最近播放"), Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
-                Image(
-                    MiuixIcons.Symbol.ChevronForward.toImageVector(), null, Modifier.size(20.dp),
-                    colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onSurfaceVariantSummary),
-                )
+            AggregateRecentTracks(model, horizontalPadding) {
+                open("$PERSONAL_COLLECTION_ROUTE:recent")
             }
         }
 
@@ -207,6 +196,78 @@ internal fun AggregateHomePage(model: AuraViewModel, padding: PaddingValues, ope
                 Modifier.padding(horizontalPadding),
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
+        }
+    }
+}
+
+@Composable
+private fun AggregateRecentTracks(model: AuraViewModel, padding: PaddingValues, openHistory: () -> Unit) {
+    val library = model.personalLibrary
+    val revision by library.revision.collectAsState()
+    val tracks by produceState(emptyList<LibraryTrack>(), library, revision) {
+        catalogResult { library.recentTracks(limit = 6) }.onSuccess { value = it }
+    }
+    val playable = rememberPlayableLibraryTracks(model, tracks)
+    val songsByKey = remember(playable) { playable.toMap() }
+    val rowCount = (tracks.size + 1) / 2
+
+    Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        CloudHomeHeader(tr("recently_played", "最近播放"), arrow = true, onClick = openHistory)
+        repeat(rowCount) { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Read down the first column before continuing at the top of the second.
+                for (index in listOf(row, row + rowCount)) {
+                    val track = tracks.getOrNull(index)
+                    if (track == null) {
+                        Spacer(Modifier.weight(1f))
+                    } else {
+                        val song = songsByKey[track.key]
+                        val selected = song != null && model.current?.key == song.key
+                        AggregateRecentTrack(track, song, selected, Modifier.weight(1f)) {
+                            val start = playable.indexOfFirst { it.first == track.key }
+                            if (start >= 0) model.play(playable.map { it.second }, start)
+                            else openHistory()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AggregateRecentTrack(
+    track: LibraryTrack,
+    song: Song?,
+    selected: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val artwork = song?.artwork.orEmpty().ifBlank { track.artwork }
+    val artist = song?.artist.orEmpty().ifBlank { track.artist }
+    Row(
+        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(9.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Artwork(
+            artwork, Modifier.size(36.dp), cornerRadius = 8.dp,
+            adaptIrregular = false, useLocalThumbnail = track.ref.platform == MusicPlatform.LOCAL,
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                song?.title ?: track.title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.Medium,
+                color = if (selected) colors.primary else colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (artist.isNotBlank()) {
+                Text(
+                    artist, style = MiuixTheme.textStyles.footnote1, color = colors.onSurfaceVariantSummary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
