@@ -485,6 +485,11 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
     }, animationSpec = if (!revealingBase && (rootBackGesture || (topEntry != null && pages.size == 1))) snap() else tween(252, easing = FastOutSlowInEasing))
     val homeContent = if (settings.cloudDisabled) "local" else model.homeMode
     val homeLibrary = if (homeContent == "local") rememberHomeLibrary(model) else null
+    val aggregateDiscovery = rememberAggregateDiscovery(
+        model,
+        active = (homeContent == AGGREGATE_HOME && activeTab == BottomNavigationTab.HOME.ordinal) ||
+            pages.any { aggregateDiscoverySectionFor(it) != null },
+    )
     val settingsHighlight = remember { SettingsHighlightController() }
     CompositionLocalProvider(LocalSeamlessNavigation provides seamless, LocalDialogBackdrop provides backdrop,
         LocalSettingsHighlight provides settingsHighlight,
@@ -746,7 +751,7 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                             val immersiveTop = if (immersiveHomeBanner) padding.calculateTopPadding() else 0.dp
                             when (tab) {
                                 0 -> when (homeContent) {
-                                    AGGREGATE_HOME -> AggregateHomePage(model, homeContentPadding, open)
+                                    AGGREGATE_HOME -> AggregateHomePage(model, aggregateDiscovery, homeContentPadding, open)
                                     "netease" -> CloudHomePage(
                                         model = model,
                                         padding = homeContentPadding,
@@ -833,7 +838,10 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                             Box(Modifier.fillMaxSize().blur((coveredBlur + transitionBlur).dp).then(
                                 if (isTop && entry == null && momentumOwner == (index to stackPage)) Modifier.momentumBackTransform(backState) else Modifier)) {
                                 SeamlessPageFrame(entry) {
-                                    DetailPage(stackPage, model, if (isTop) dismissPage else ({}), open, isActive = isTop && closingIndex != index, onEnterOobe = onEnterOobe)
+                                    DetailPage(
+                                        stackPage, model, aggregateDiscovery, if (isTop) dismissPage else ({}), open,
+                                        isActive = isTop && closingIndex != index, onEnterOobe = onEnterOobe,
+                                    )
                                 }
                             }
                         }
@@ -1134,7 +1142,15 @@ private fun auraContentPadding(padding: PaddingValues, bottom: Int) = PaddingVal
     padding.calculateTopPadding() + 4.dp, LocalAuraLayout.current.pageMargin, padding.calculateBottomPadding() + bottom.dp)
 
 @Composable
-private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, open: (String) -> Unit, isActive: Boolean, onEnterOobe: () -> Unit = {}) {
+private fun DetailPage(
+    route: String,
+    model: AuraViewModel,
+    aggregateDiscovery: AggregateDiscoveryState,
+    back: () -> Unit,
+    open: (String) -> Unit,
+    isActive: Boolean,
+    onEnterOobe: () -> Unit = {},
+) {
     var presetTab by rememberSaveable { mutableIntStateOf(0) }
     var floatingLyricsMaterialTab by rememberSaveable {
         mutableIntStateOf(model.app.floatingLyrics.state.value.backgroundMaterial.ordinal)
@@ -1150,6 +1166,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
     val tagEditorExitGuard = LocalTagEditorExitGuard.current
     val destination = route.takeIf { it.startsWith("collection:") }?.substringAfter(':')?.toLongOrNull()?.let(model::collectionDestination)
     val albumInfoDestination = route.takeIf { it.substringBefore(':') in setOf("albumInfo", "artistInfo", "artistSongs", "artistAlbums", "artistSingles") }?.substringAfter(':')?.toLongOrNull()?.let(model::collectionDestination)
+    val discoverySection = aggregateDiscoverySectionFor(route)
     val page = when {
         route.startsWith("tagEditor:") -> "tagEditor"
         route.startsWith("llm_translation_edit:") -> "llm_translation_edit"
@@ -1159,6 +1176,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         route.startsWith("home_order:") -> "home_order"
         route.startsWith("$PERSONAL_COLLECTION_ROUTE:") -> PERSONAL_COLLECTION_ROUTE
         route.startsWith("$CATALOG_DETAIL_ROUTE:") -> CATALOG_DETAIL_ROUTE
+        discoverySection != null -> AGGREGATE_DISCOVERY_ROUTE
         route.substringBefore(':') in setOf("albumInfo", "artistInfo", "artistSongs", "artistAlbums", "artistSingles") -> route.substringBefore(':')
         else -> route
     }
@@ -1214,6 +1232,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
         "lx_sources" -> tr("lx_sources", "自定义音源")
         PERSONAL_LIBRARY_ROUTE, PERSONAL_COLLECTION_ROUTE -> tr("personal_library", "独立音乐库")
         AGGREGATE_SEARCH_ROUTE -> tr("aggregate_search", "多平台搜索")
+        AGGREGATE_DISCOVERY_ROUTE -> discoverySection?.title() ?: tr("aggregate_directory", "音乐目录")
         CATALOG_DETAIL_ROUTE -> catalogEntryForRoute(route)?.title?.ifBlank { null } ?: tr("aggregate_directory", "音乐目录")
         "local_settings" -> tr("local", "本地")
         "search_settings" -> tr("category_search_title", "搜索")
@@ -1737,6 +1756,7 @@ private fun DetailPage(route: String, model: AuraViewModel, back: () -> Unit, op
             PERSONAL_LIBRARY_ROUTE -> PersonalLibraryPage(model, contentPadding, open)
             PERSONAL_COLLECTION_ROUTE -> PersonalCollectionPage(model, route.substringAfter(':'), contentPadding, back, open)
             AGGREGATE_SEARCH_ROUTE -> AggregateSearchPage(model, contentPadding, open)
+            AGGREGATE_DISCOVERY_ROUTE -> AggregateDiscoveryPage(discoverySection, aggregateDiscovery, contentPadding, open)
             CATALOG_DETAIL_ROUTE -> PublicCatalogPage(model, catalogEntryForRoute(route), contentPadding, open)
             "local_settings" -> LocalSettingsPage(model, contentPadding)
             "search_settings" -> SearchSettingsPage(model, contentPadding)

@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -25,10 +24,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -41,38 +38,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.AuraViewModel
-import btm.m.auraplayer.catalog.CatalogDiscovery
 import btm.m.auraplayer.catalog.CatalogEntry
 import btm.m.auraplayer.catalog.MusicPlatform
 import btm.m.auraplayer.catalog.catalogResult
-import btm.m.auraplayer.catalog.discover
 import btm.m.auraplayer.data.Song
 import btm.m.auraplayer.library.LibraryTrack
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-internal data class AggregateDiscoveryLoad(
-    val attempt: Int = 0,
-    val loading: Boolean = true,
-    val discovery: CatalogDiscovery? = null,
-) {
-    val failed: Boolean get() = !loading && discovery?.failed != false
-
-    fun complete(next: CatalogDiscovery?): AggregateDiscoveryLoad {
-        val previous = discovery
-        val resolved = when {
-            next == null -> previous?.copy(failed = true)
-            next.failed && previous != null -> next.copy(
-                playlists = next.playlists.ifEmpty { previous.playlists },
-                charts = next.charts.ifEmpty { previous.charts },
-                newAlbums = next.newAlbums.ifEmpty { previous.newAlbums },
-            )
-            else -> next
-        }
-        return copy(loading = false, discovery = resolved)
-    }
-}
 
 internal data class AggregatePlaylistSections(
     val featured: List<CatalogEntry>,
@@ -95,26 +68,17 @@ internal fun aggregatePlaylistSections(byPlatform: List<List<CatalogEntry>>): Ag
 }
 
 @Composable
-internal fun AggregateHomePage(model: AuraViewModel, padding: PaddingValues, open: (String) -> Unit) {
-    val catalog = model.app.publicCatalog
-    val cloudEnabled = model.cloudEnabled
-    val platforms = remember(catalog, cloudEnabled) {
-        if (cloudEnabled) catalog.providers.map { it.platform } else emptyList()
-    }
-    val loads = remember(catalog, platforms) { mutableStateMapOf<MusicPlatform, AggregateDiscoveryLoad>() }
-    val platformLoads = platforms.associateWith { loads[it] ?: AggregateDiscoveryLoad() }
-    platformLoads.forEach { (platform, load) ->
-        LaunchedEffect(catalog, platform, load.attempt) {
-            val result = catalogResult { catalog.discover(platform, refresh = load.attempt > 0) }
-            loads[platform] = load.complete(result.getOrNull())
-        }
-    }
-
-    val directories = platformLoads.values.mapNotNull { it.discovery }
+internal fun AggregateHomePage(
+    model: AuraViewModel,
+    discovery: AggregateDiscoveryState,
+    padding: PaddingValues,
+    open: (String) -> Unit,
+) {
+    val directories = discovery.directories
     val playlists = aggregatePlaylistSections(directories.map { it.playlists })
     val featuredByPlatform = playlists.featured.associateBy { it.platform }
-    val featuredSlots = platforms.filter { platform ->
-        platform in featuredByPlatform || platformLoads.getValue(platform).loading
+    val featuredSlots = discovery.platforms.filter { platform ->
+        platform in featuredByPlatform || discovery.load(platform).loading
     }
     val charts = directories.flatMap { it.charts }.distinctBy(CatalogEntry::key)
     val albums = directories.flatMap { it.newAlbums }.distinctBy(CatalogEntry::key)
@@ -130,7 +94,7 @@ internal fun AggregateHomePage(model: AuraViewModel, padding: PaddingValues, ope
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         if (featuredSlots.isNotEmpty()) item("featured") {
-            AggregateHomeSection(tr("aggregate_featured_playlists", "精选歌单"), horizontalPadding) {
+            AggregateHomeSection(AggregateDiscoverySection.FEATURED, horizontalPadding, open) {
                 BoxWithConstraints {
                     val fraction = if (featuredSlots.size > 1) .82f else 1f
                     val cardWidth = ((maxWidth - startPadding - endPadding) * fraction).coerceIn(1.dp, 400.dp)
@@ -167,28 +131,18 @@ internal fun AggregateHomePage(model: AuraViewModel, padding: PaddingValues, ope
             }
         }
 
-        discoveryRow("recommended", tr("recommended_playlists", "推荐歌单"), playlists.recommendations, horizontalPadding) {
+        discoveryRow(AggregateDiscoverySection.RECOMMENDED, playlists.recommendations, horizontalPadding, open) {
             AggregateCoverTile(it) { openEntry(it) }
         }
-        discoveryRow("charts", tr("charts", "排行榜"), charts, horizontalPadding) {
+        discoveryRow(AggregateDiscoverySection.CHARTS, charts, horizontalPadding, open) {
             AggregateChartTile(it) { openEntry(it) }
         }
-        discoveryRow("new-albums", tr("aggregate_new_releases", "新发行"), albums, horizontalPadding) {
+        discoveryRow(AggregateDiscoverySection.NEW_ALBUMS, albums, horizontalPadding, open) {
             AggregateCoverTile(it, artist = it.subtitle) { openEntry(it) }
         }
 
-        platformLoads.forEach { (platform, load) ->
-            if (load.failed) item(key = "retry:${platform.lxId}") {
-                Box(Modifier.fillMaxWidth().padding(horizontalPadding), contentAlignment = Alignment.CenterStart) {
-                    GlassDialogButton({
-                        loads[platform] = load.copy(attempt = load.attempt + 1, loading = true)
-                    }) {
-                        Text(tr("aggregate_discovery_retry", "%s 加载失败，点击重试").format(platformName(platform)))
-                    }
-                }
-            }
-        }
-        if (cloudEnabled && platformLoads.values.none { it.loading || it.failed } &&
+        aggregateDiscoveryStatus(discovery, padding = horizontalPadding)
+        if (model.cloudEnabled && discovery.platforms.none { discovery.load(it).loading || discovery.load(it).failed } &&
             playlists.featured.isEmpty() && charts.isEmpty() && albums.isEmpty()
         ) item("empty") {
             Text(
@@ -205,28 +159,33 @@ private fun AggregateRecentTracks(model: AuraViewModel, padding: PaddingValues, 
     val library = model.personalLibrary
     val revision by library.revision.collectAsState()
     val tracks by produceState(emptyList<LibraryTrack>(), library, revision) {
-        catalogResult { library.recentTracks(limit = 6) }.onSuccess { value = it }
+        catalogResult { library.recentTracks(limit = 18) }.onSuccess { value = it }
     }
     val playable = rememberPlayableLibraryTracks(model, tracks)
     val songsByKey = remember(playable) { playable.toMap() }
-    val rowCount = (tracks.size + 1) / 2
-
-    Column(Modifier.padding(padding), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        CloudHomeHeader(tr("recently_played", "最近播放"), arrow = true, onClick = openHistory)
-        repeat(rowCount) { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Read down the first column before continuing at the top of the second.
-                for (index in listOf(row, row + rowCount)) {
-                    val track = tracks.getOrNull(index)
-                    if (track == null) {
-                        Spacer(Modifier.weight(1f))
-                    } else {
-                        val song = songsByKey[track.key]
-                        val selected = song != null && model.current?.key == song.key
-                        AggregateRecentTrack(track, song, selected, Modifier.weight(1f)) {
-                            val start = playable.indexOfFirst { it.first == track.key }
-                            if (start >= 0) model.play(playable.map { it.second }, start)
-                            else openHistory()
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.padding(padding)) {
+            CloudHomeHeader(tr("recently_played", "最近播放"), arrow = true, onClick = openHistory)
+        }
+        if (tracks.isNotEmpty()) {
+            val columns = tracks.chunked(minOf(3, (tracks.size + 1) / 2))
+            val direction = LocalLayoutDirection.current
+            val columnSpacing = 12.dp
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val contentWidth = maxWidth - padding.calculateStartPadding(direction) - padding.calculateEndPadding(direction)
+                val columnWidth = ((contentWidth - columnSpacing) / 2).coerceAtLeast(1.dp)
+                LazyRow(contentPadding = padding, horizontalArrangement = Arrangement.spacedBy(columnSpacing)) {
+                    items(columns) { column ->
+                        Column(Modifier.width(columnWidth), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            column.forEach { track ->
+                                val song = songsByKey[track.key]
+                                val selected = song != null && model.current?.key == song.key
+                                AggregateRecentTrack(track, song, selected, Modifier.fillMaxWidth()) {
+                                    val start = playable.indexOfFirst { it.first == track.key }
+                                    if (start >= 0) model.play(playable.map { it.second }, start)
+                                    else openHistory()
+                                }
+                            }
                         }
                     }
                 }
@@ -273,15 +232,15 @@ private fun AggregateRecentTrack(
 }
 
 private fun LazyListScope.discoveryRow(
-    key: String,
-    title: String,
+    section: AggregateDiscoverySection,
     entries: List<CatalogEntry>,
     padding: PaddingValues,
+    open: (String) -> Unit,
     tile: @Composable (CatalogEntry) -> Unit,
 ) {
     if (entries.isEmpty()) return
-    item(key) {
-        AggregateHomeSection(title, padding) {
+    item(section.id) {
+        AggregateHomeSection(section, padding, open) {
             LazyRow(contentPadding = padding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(entries, key = CatalogEntry::key) { tile(it) }
             }
@@ -290,9 +249,16 @@ private fun LazyListScope.discoveryRow(
 }
 
 @Composable
-private fun AggregateHomeSection(title: String, padding: PaddingValues, content: @Composable () -> Unit) {
+private fun AggregateHomeSection(
+    section: AggregateDiscoverySection,
+    padding: PaddingValues,
+    open: (String) -> Unit,
+    content: @Composable () -> Unit,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.padding(padding)) { CloudHomeHeader(title) }
+        Box(Modifier.padding(padding)) {
+            CloudHomeHeader(section.title(), arrow = true) { open(section.route) }
+        }
         content()
     }
 }

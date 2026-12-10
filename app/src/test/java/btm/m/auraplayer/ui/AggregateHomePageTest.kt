@@ -7,10 +7,39 @@ import btm.m.auraplayer.catalog.MusicPlatform.NETEASE
 import btm.m.auraplayer.catalog.MusicPlatform.QQ
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AggregateHomePageTest {
+    @Test
+    fun discoverySectionsResolveOnlyTheirOwnRoutes() {
+        val routes = AggregateDiscoverySection.entries.map { it.route }
+        assertEquals(routes.size, routes.distinct().size)
+        AggregateDiscoverySection.entries.forEach { section ->
+            assertEquals(section, aggregateDiscoverySectionFor(section.route))
+        }
+        assertNull(aggregateDiscoverySectionFor(AGGREGATE_DISCOVERY_ROUTE))
+        assertNull(aggregateDiscoverySectionFor("${AggregateDiscoverySection.CHARTS.route}:extra"))
+    }
+
+    @Test
+    fun discoveryRetryKeepsOtherPlatformResults() {
+        val state = AggregateDiscoveryState(listOf(NETEASE, QQ))
+        val qq = CatalogDiscovery(listOf(CatalogEntry(QQ, CatalogKind.PLAYLIST, "1", "QQ playlist")), emptyList(), emptyList(), failed = false)
+        state.complete(QQ, state.load(QQ), qq)
+        state.complete(NETEASE, state.load(NETEASE), null)
+
+        state.retry(NETEASE)
+        state.retry(QQ)
+
+        assertTrue(state.load(NETEASE).loading)
+        assertEquals(1, state.load(NETEASE).attempt)
+        assertFalse(state.load(QQ).loading)
+        assertEquals(0, state.load(QQ).attempt)
+        assertEquals(listOf(qq), state.directories)
+    }
+
     @Test
     fun featuredPrefersArtworkAndRemainingPlaylistsAlternateByPlatform() {
         val neteaseFeatured = CatalogEntry(NETEASE, CatalogKind.PLAYLIST, "1", "NetEase featured", artwork = "cover")
