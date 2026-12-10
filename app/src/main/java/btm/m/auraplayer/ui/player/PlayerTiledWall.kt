@@ -35,7 +35,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.RectangleShape
@@ -75,16 +74,16 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur as backdropBlur
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
-import com.materialkolor.palettes.CorePalette
+import com.materialkolor.palettes.CorePalettes
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.LocalRuntimeShaderCache
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
-import top.yukonga.miuix.kmp.blur.highlight.Highlight as MiuixHighlight
 import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop as rememberMiuixLayerBackdrop
+import top.yukonga.miuix.kmp.material.EdgeStrokes
+import top.yukonga.miuix.kmp.material.drawEdgeStroke
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -599,8 +598,8 @@ internal fun PlayerTiledStage(
         }
     }
     val captureBackdrop = advancedMaterial && dockChromeVisible && wallSettled
-    val scrimTone = oneUi?.background ?: expressive?.surface ?: Color(coverPalette.a2.tone(22))
-    val coverMixAccent = expressive?.primaryContainer ?: oneUi?.card ?: Color(coverPalette.a1.tone(32))
+    val scrimTone = oneUi?.background ?: expressive?.surface ?: Color(coverPalette.secondary.tone(22))
+    val coverMixAccent = expressive?.primaryContainer ?: oneUi?.card ?: Color(coverPalette.primary.tone(32))
     val coverMixTint = remember(scrimTone, coverMixAccent) { lerp(scrimTone, coverMixAccent, 0.42f) }
     val wallBackdropBase = remember(coverMixTint) { coverMixTint.copy(alpha = 0.92f) }
     val wallBackdrop = rememberMiuixLayerBackdrop {
@@ -609,10 +608,8 @@ internal fun PlayerTiledStage(
     }
     val focusShadowAmbient = remember { Color.Black.copy(alpha = 0.24f) }
     val focusShadowSpot = remember { Color.Black.copy(alpha = 0.34f) }
-    val shaderCache = LocalRuntimeShaderCache.current
-    val highlightPaint = remember { Paint() }
     val useMiuixHighlight = advancedMaterial && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    val miuixHeroHighlight = remember { MiuixHighlight.Default.copy(width = 0.55.dp, alpha = 0.88f) }
+    val miuixHeroHighlight = remember { EdgeStrokes.Default.copy(width = 0.55.dp) }
 
     Box(modifier = modifier.fillMaxSize()) {
         // 2D Interactive Edge-to-Edge Album Mosaic Wall (captured for MIUIX progressive blur behind controls)
@@ -878,7 +875,7 @@ internal fun PlayerTiledStage(
                                             drawRect(color = Color.Black, alpha = darkenAlpha)
                                         }
                                     } else if (drawPooledHighlight && useMiuixHighlight) {
-                                        drawMiuixHighlight(miuixHeroHighlight, tileShape, shaderCache, highlightPaint)
+                                        drawEdgeStroke(tileShape, miuixHeroHighlight, alpha = 0.88f)
                                     }
                                 }
                                 .then(
@@ -972,7 +969,7 @@ internal fun PlayerTiledStage(
                             if (useMiuixHighlight) {
                                 Modifier.drawWithContent {
                                     drawContent()
-                                    drawMiuixHighlight(miuixHeroHighlight, tileShape, shaderCache, highlightPaint)
+                                    drawEdgeStroke(tileShape, miuixHeroHighlight, alpha = 0.88f)
                                 }
                             } else {
                                 Modifier.border(width = 0.6.dp, color = Color.White.copy(alpha = 0.28f), shape = tileShape)

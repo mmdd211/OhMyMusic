@@ -37,7 +37,7 @@ import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.size.Precision
 import coil3.toBitmap
-import com.materialkolor.palettes.CorePalette
+import com.materialkolor.palettes.CorePalettes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -80,10 +80,25 @@ private fun flowingCoverScale(width: Float, height: Float, maxTxFraction: Float,
     return max(1.22f, max(reqX, reqY) + 0.06f).coerceAtMost(2.2f)
 }
 
+internal fun resolvePlayerBaseColor(
+    theme: PlayerTheme,
+    materialBackground: MaterialPlayerBackground,
+    palette: CorePalettes,
+    isDark: Boolean,
+    expressive: PlayerExpressiveColors?,
+    oneUi: PlayerOneUiColors?,
+    ambientSurface: Color?,
+): Color = when {
+    theme == PlayerTheme.MATERIAL && materialBackground == MaterialPlayerBackground.MATERIAL && expressive != null -> expressive.surface
+    theme == PlayerTheme.ONE && oneUi != null -> oneUi.background
+    ambientSurface != null -> ambientSurface
+    else -> Color(palette.secondary.tone(if (isDark) 14 else 93))
+}
+
 @Composable
 internal fun PlayerThemeBackground(
     artwork: String,
-    palette: CorePalette,
+    palette: CorePalettes,
     config: NowPlayingConfig,
     compactProgress: Float,
     animate: Boolean,
@@ -224,12 +239,7 @@ internal fun PlayerThemeBackground(
         Crossfade(config.theme to config.materialBackground, animationSpec = if (visible) tween(380) else snap(), label = "playerTheme") { (theme, materialBg) ->
             val materialMode = theme == PlayerTheme.MATERIAL
             val oneUiMode = theme == PlayerTheme.ONE && oneUi != null
-            val baseColor = when {
-                materialMode && materialBg == MaterialPlayerBackground.MATERIAL && expressive != null -> expressive.surface
-                oneUiMode -> oneUi.background
-                oklabAmbient != null -> oklabAmbient.surface
-                else -> Color(palette.a2.tone(if (isDark) 14 else 93))
-            }
+            val baseColor = resolvePlayerBaseColor(theme, materialBg, palette, isDark, expressive, oneUi, oklabAmbient?.surface)
             val showAurora = advancedMaterial && (theme == PlayerTheme.AURORA ||
                 theme == PlayerTheme.AURORA_BLUR ||
                 (materialMode && (materialBg == MaterialPlayerBackground.AURORA || materialBg == MaterialPlayerBackground.AURORA_BLUR)))
@@ -310,7 +320,7 @@ internal fun PlayerThemeBackground(
                         val lightVeilBase = when {
                             materialMode && expressive != null -> expressive.surface
                             oklabAmbient != null -> oklabAmbient.base
-                            else -> Color(palette.n1.tone(96))
+                            else -> Color(palette.neutral.tone(96))
                         }
                         lightVeilBase.copy(alpha = scrimScale * when {
                             full -> .14f + .48f * compactProgress
@@ -357,7 +367,7 @@ private fun AnimatedPlayerLyricBackdrop(
     config: NowPlayingConfig,
     blend: Float,
     animate: Boolean,
-    palette: CorePalette,
+    palette: CorePalettes,
     spatialTilt: Offset,
     modifier: Modifier,
 ) {
@@ -673,9 +683,9 @@ internal fun rememberCatalogPlayerThemeTokens(
                 heroMixTint = oklabAmbient.heroMixTint,
             )
             !effectiveDark -> {
-                val base = Color(palette.a2.tone(90))
-                val fg = Color(palette.a1.tone(10))
-                val accent = Color(palette.a1.tone(25))
+                val base = Color(palette.secondary.tone(90))
+                val fg = Color(palette.primary.tone(10))
+                val accent = Color(palette.primary.tone(25))
                 CatalogPlayerThemeTokens(
                     dark = false,
                     surface = base,
@@ -684,20 +694,20 @@ internal fun rememberCatalogPlayerThemeTokens(
                     accent = accent,
                     onAccent = Color.White,
                     cardFill = fg.copy(alpha = .10f),
-                    heroMixTint = Color(palette.a1.tone(82)),
+                    heroMixTint = Color(palette.primary.tone(82)),
                 )
             }
             else -> {
-                val accent = Color(palette.a1.tone(80))
+                val accent = Color(palette.primary.tone(80))
                 CatalogPlayerThemeTokens(
                     dark = true,
-                    surface = Color(palette.a2.tone(14)),
+                    surface = Color(palette.secondary.tone(14)),
                     foreground = Color.White,
                     muted = Color.White.copy(alpha = .70f),
                     accent = accent,
-                    onAccent = Color(palette.n1.tone(12)),
+                    onAccent = Color(palette.neutral.tone(12)),
                     cardFill = Color.White.copy(alpha = .11f),
-                    heroMixTint = lerp(Color(palette.a1.tone(30)), Color(palette.a3.tone(24)), .35f),
+                    heroMixTint = lerp(Color(palette.primary.tone(30)), Color(palette.tertiary.tone(24)), .35f),
                 )
             }
         }

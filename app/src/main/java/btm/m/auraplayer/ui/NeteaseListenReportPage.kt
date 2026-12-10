@@ -66,8 +66,9 @@ import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -401,13 +402,13 @@ private fun ReportPeriodDateHeader(
                 horizontalArrangement = Arrangement.spacedBy((-3).dp),
             ) {
                 Image(
-                    imageVector = MiuixIcons.Regular.ChevronBackward,
+                    imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
                     contentDescription = null,
                     modifier = Modifier.size(11.dp),
                     colorFilter = ColorFilter.tint(primary.copy(alpha = 0.72f)),
                 )
                 Image(
-                    imageVector = MiuixIcons.Regular.ChevronForward,
+                    imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
                     contentDescription = null,
                     modifier = Modifier.size(11.dp),
                     colorFilter = ColorFilter.tint(primary.copy(alpha = 0.72f)),
@@ -973,7 +974,7 @@ private fun ReportTopArtistsCard(
                             )
                             if (artist.artistId > 0L) {
                                 Image(
-                                    MiuixIcons.Regular.ChevronForward,
+                                    MiuixIcons.Symbol.ChevronForward.toImageVector(),
                                     null,
                                     Modifier.size(14.dp),
                                     colorFilter = ColorFilter.tint(muted.copy(alpha = 0.7f)),

@@ -193,6 +193,10 @@ internal object LlmTranslationImporter {
     private val txtTimestampRegex = Regex("""^\[(\d{1,3}:\d{2}(?:\.\d{1,3})?)]\s*(.*)$""")
     private val lrcMetaRegex = Regex("""^\[(ti|ar|al):([^\]]*)]$""", RegexOption.IGNORE_CASE)
     private val headerMetaRegex = Regex("""^-\s*(?:\*\*)?([A-Za-z\u4e00-\u9fff]+)(?:\*\*)?\s*:\s*(.+)$""")
+    private val fencedTextRegex = Regex(
+        """(?ms)^[ \t]*(\x60{3,}|~{3,})[ \t]*(?:json|markdown|md|text|plaintext|txt|lrc)?[ \t]*\r?\n(.*?)^[ \t]*\1[ \t]*\r?$""",
+        RegexOption.IGNORE_CASE,
+    )
 
     fun importStream(
         fileName: String?,
@@ -222,6 +226,24 @@ internal object LlmTranslationImporter {
         return parseTextDocument(fileName, text, defaultProvider)
     }
 
+    fun importText(
+        text: String,
+        defaultProvider: LlmApiProvider = LlmApiProvider.OPENAI_COMPATIBLE,
+    ): List<LlmTranslationCacheEntry> {
+        require(text.length <= MAX_SINGLE_FILE_BYTES && text.toByteArray(Charsets.UTF_8).size <= MAX_SINGLE_FILE_BYTES) {
+            "text too large"
+        }
+        val content = text.removePrefix("\uFEFF").trim()
+        val fencedBlocks = fencedTextRegex.findAll(content).toList()
+        if (fencedBlocks.isEmpty()) return parseTextDocument(null, content, defaultProvider)
+
+        val entries = fencedBlocks.flatMap { block ->
+            runCatching { parseTextDocument(null, block.groupValues[2], defaultProvider) }.getOrDefault(emptyList())
+        }
+        require(entries.isNotEmpty()) { "no valid translation entries found" }
+        return entries
+    }
+
     private fun parseTextDocument(
         fileName: String?,
         text: String,
@@ -229,11 +251,14 @@ internal object LlmTranslationImporter {
     ): List<LlmTranslationCacheEntry> {
         val ext = fileName?.substringAfterLast('.', "")?.lowercase(Locale.ROOT).orEmpty()
         val trimmed = text.trimStart()
+        val firstLine = trimmed.lineSequence().firstOrNull().orEmpty().trimEnd()
         val entries = when (ext) {
             "json" -> parseJson(text, fileName, defaultProvider)
             "md", "markdown" -> parseMarkdown(text, fileName, defaultProvider)
             "txt" -> parseTxt(text, fileName, defaultProvider)
             else -> when {
+                txtTimestampRegex.matches(firstLine) || lrcMetaRegex.matches(firstLine) ->
+                    parseTxt(text, fileName, defaultProvider)
                 trimmed.startsWith("{") || trimmed.startsWith("[") -> parseJson(text, fileName, defaultProvider)
                 trimmed.startsWith("# ") || text.lineSequence().any { it.trimStart().startsWith("**[") } ->
                     parseMarkdown(text, fileName, defaultProvider)
@@ -1017,6 +1042,27 @@ object LlmTranslationCache {
         val dir = cacheDirectory(cacheRoot)
         val files = dir.listFiles { file -> file.isFile && file.name.endsWith(FILE_EXT) } ?: return emptyList()
         files.mapNotNull(::decodeFile).sortedByDescending { it.updatedAtMs }
+    }
+
+    internal fun filter(entries: List<LlmTranslationCacheEntry>, query: String): List<LlmTranslationCacheEntry> {
+        if (query.isBlank()) return entries
+        val tokens = query.trim().split(Regex("\\s+")).map { it.lowercase(Locale.ROOT) }
+        return entries.filter { entry ->
+            val searchable = buildString {
+                appendLine(entry.songTitle)
+                appendLine(entry.artist)
+                appendLine(entry.albumTitle)
+                appendLine(entry.modelName)
+                appendLine(entry.provider.name)
+                appendLine(entry.sourceLanguage)
+                appendLine(entry.targetLanguage)
+                for (line in entry.lines) {
+                    appendLine(line.text)
+                    line.translation?.let { appendLine(it) }
+                }
+            }.lowercase(Locale.ROOT)
+            tokens.all { it in searchable }
+        }
     }
 
     fun totalSizeBytes(cacheRoot: File): Long = synchronized(fileLock) {

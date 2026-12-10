@@ -3,12 +3,18 @@
 // HomeFragment, abs_playlists, item_suggestions and HomeAdapter ported to MIUIX Compose.
 package btm.m.auraplayer.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -16,23 +22,33 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import btm.m.auraplayer.AuraViewModel
@@ -41,36 +57,40 @@ import coil3.compose.AsyncImage
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur as backdropBlur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop as rememberMiuixLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.*
-import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.icon.symbol.Add
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ConvertFile
+import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Recent
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.TopDownloads
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Calendar
 
 @Composable
-fun HomePage(
-    model: AuraViewModel,
-    padding: PaddingValues,
-    requestPermission: () -> Unit,
-    immersiveTopPadding: Dp = 0.dp,
-) {
+internal fun rememberHomeLibrary(model: AuraViewModel): State<HomeLibrary> {
     val songs = model.songs
-    val settings = model.settings.value
     val revision = model.history.revision
     val favoriteTracks = songs.filter(model::isPersonalFavorite).mapTo(hashSetOf()) { it.key }
-    val library by produceState(HomeLibrary(), songs, revision, favoriteTracks) {
+    return produceState(HomeLibrary(), songs, revision, favoriteTracks) {
         value = withContext(Dispatchers.IO) {
         val favorites = favoriteTracks
         val lastPlayed = songs.associate { it.key to model.history.recent(it) }
@@ -82,9 +102,28 @@ fun HomePage(
             HomeLibrary.from(songs, favorites, lastPlayed, counts, month / 1000L, month)
         }
     }
+}
+
+@Composable
+internal fun HomePage(
+    model: AuraViewModel,
+    library: HomeLibrary,
+    padding: PaddingValues,
+    requestPermission: () -> Unit,
+    immersiveTopPadding: Dp = 0.dp,
+) {
+    val songs = model.songs
+    val settings = model.settings.value
     var suggestionSeed by remember { mutableIntStateOf(0) }
     val suggestions = remember(library.suggestionPool, suggestionSeed) {
-        library.suggestionPool.takeIf { it.size > 9 }?.shuffled()?.take(8).orEmpty()
+        val pool = library.suggestionPool
+        if (pool.size <= 9) emptyList() else buildList(8) {
+            val picked = HashSet<Int>(8)
+            while (size < 8) {
+                val index = pool.indices.random()
+                if (picked.add(index)) add(pool[index])
+            }
+        }
     }
     fun openTracks(key: String, title: String, tracks: List<Song>) {
         model.openCollection(MusicCollection(key, title, "", tracks, tracks.firstOrNull()?.artwork.orEmpty()))
@@ -105,7 +144,13 @@ fun HomePage(
     val coloredHomeBg = immersiveBanner && styleConfig.backgroundStyle != HomeBackgroundStyle.DEFAULT
     val isBlurBg = styleConfig.backgroundStyle == HomeBackgroundStyle.COLOR_BLUR
     val activeHomeTheme = if (coloredHomeBg) rememberHomeBannerTheme(settings.localBannerPath).takeIf { it.isCustom } else null
-    LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val immersivePull = rememberImmersiveHomePullState(enabled = immersiveBanner)
+    LazyColumn(
+        modifier = pageContentModifier(),
+        contentPadding = padding,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        overscrollEffect = immersivePull?.overscrollEffect ?: rememberOverscrollEffect(),
+    ) {
         item("user") {
             HomeProfileHeader(
                 avatarUri = avatarUri,
@@ -117,6 +162,7 @@ fun HomePage(
                 motionPlayMode = settings.localBannerMotionPlayMode,
                 immersiveTopPadding = immersiveTopPadding,
                 pageMargin = pageMargin,
+                pullState = immersivePull,
             )
         }
         if (!model.hasPermission) item("permission") {
@@ -125,12 +171,12 @@ fun HomePage(
         item("shortcuts") {
             Column(Modifier.padding(horizontal = itemHorizontalPadding).padding(top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    HomeAction(historyTitle, MiuixIcons.Regular.Recent, Modifier.weight(1f), activeHomeTheme, isBlurBg) { openTracks("recent", historyTitle, library.history) }
-                    HomeAction(addedTitle, MiuixIcons.Regular.Add, Modifier.weight(1f), activeHomeTheme, isBlurBg) { openTracks("added", addedTitle, library.added) }
+                    HomeAction(historyTitle, MiuixIcons.Symbol.Recent.toImageVector(), Modifier.weight(1f), activeHomeTheme, isBlurBg) { openTracks("recent", historyTitle, library.history) }
+                    HomeAction(addedTitle, MiuixIcons.Symbol.Add.toImageVector(), Modifier.weight(1f), activeHomeTheme, isBlurBg) { openTracks("added", addedTitle, library.added) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    HomeAction(mostTitle, MiuixIcons.Regular.TopDownloads, Modifier.weight(1f), activeHomeTheme, isBlurBg) { openTracks("most", mostTitle, library.mostPlayed) }
-                    HomeAction(tr("shuffle", "随机播放"), MiuixIcons.Regular.ConvertFile, Modifier.weight(1f), activeHomeTheme, isBlurBg) { model.play(songs, shuffle = true) }
+                    HomeAction(mostTitle, MiuixIcons.Symbol.TopDownloads.toImageVector(), Modifier.weight(1f), activeHomeTheme, isBlurBg) { openTracks("most", mostTitle, library.mostPlayed) }
+                    HomeAction(tr("shuffle", "随机播放"), MiuixIcons.Symbol.ConvertFile.toImageVector(), Modifier.weight(1f), activeHomeTheme, isBlurBg) { model.play(songs, shuffle = true) }
                 }
             }
         }
@@ -139,7 +185,7 @@ fun HomePage(
                 Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(tr("suggestion_songs", "建议"), Modifier.weight(1f), style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
                     IconButton(onClick = { suggestionSeed++ }, modifier = Modifier.size(44.dp)) {
-                        Image(MiuixIcons.Regular.Refresh, tr("refresh", "刷新"), Modifier.size(22.dp), colorFilter = ColorFilter.tint(activeHomeTheme?.accent ?: MiuixTheme.colorScheme.primary))
+                        Image(MiuixIcons.Symbol.Refresh.toImageVector(), tr("refresh", "刷新"), Modifier.size(22.dp), colorFilter = ColorFilter.tint(activeHomeTheme?.accent ?: MiuixTheme.colorScheme.primary))
                     }
                 }
                 // Original 2:1:2 mosaic: a large mix tile, two small covers, one large cover, five bottom covers.
@@ -235,6 +281,7 @@ internal fun HomeProfileHeader(
     immersiveTopPadding: Dp,
     pageMargin: Dp,
     motionPlayMode: BannerMotionPlayMode = BannerMotionPlayMode.LOOP,
+    pullState: ImmersiveHomePullState? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val motionInfo by produceState(MotionPhotoInfo(), bannerUri) {
@@ -326,12 +373,18 @@ internal fun HomeProfileHeader(
         LocalBannerStyle.IMMERSIVE -> {
             val topPad = if (immersiveTopPadding > 0.dp) immersiveTopPadding + 10.dp else 18.dp
             val horizontalPad = if (immersiveTopPadding > 0.dp) pageMargin else 0.dp
-            Box(Modifier.fillMaxWidth().heightIn(min = adaptiveHeight).then(clickModifier)) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .immersivePullHeight(adaptiveHeight, pullState)
+                    .then(clickModifier),
+            ) {
                 ImmersiveHomeBannerBackdrop(
                     bannerUri = bannerUri,
                     motionPlayMode = motionPlayMode,
                     replayNonce = replayNonce,
                     backgroundStyle = styleConfig.backgroundStyle,
+                    pullState = pullState,
                     modifier = Modifier.matchParentSize(),
                 )
                 HomeProfileRow(
@@ -355,12 +408,18 @@ internal fun HomeProfileHeader(
             val topPad = if (immersiveTopPadding > 0.dp) immersiveTopPadding + 14.dp else 18.dp
             val horizontalPad = if (immersiveTopPadding > 0.dp) pageMargin else 0.dp
             val cardShape = RoundedCornerShape(resolveLocalBannerGlassCorner(22.dp, styleConfig.glassCorner))
-            Box(Modifier.fillMaxWidth().heightIn(min = adaptiveHeight).then(clickModifier)) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .immersivePullHeight(adaptiveHeight, pullState)
+                    .then(clickModifier),
+            ) {
                 ImmersiveHomeBannerBackdrop(
                     bannerUri = bannerUri,
                     motionPlayMode = motionPlayMode,
                     replayNonce = replayNonce,
                     backgroundStyle = styleConfig.backgroundStyle,
+                    pullState = pullState,
                     modifier = Modifier.matchParentSize().layerBackdrop(glassBackdrop),
                 )
                 Box(
@@ -544,12 +603,217 @@ internal fun resolveAdaptiveBannerHeightDp(
     return scaled.coerceIn(styleMinFloor, effectiveMax).dp
 }
 
+private const val IMMERSIVE_PULL_MAX_DP = 240f
+private const val IMMERSIVE_PULL_BLUR_REF_DP = 116f
+private const val IMMERSIVE_PULL_MAX_BLUR_DP = 18f
+private const val IMMERSIVE_PULL_RESISTANCE = 0.56f
+private const val IMMERSIVE_PULL_MAX_ZOOM = 0.26f
+
+internal class ImmersiveHomePullState(
+    private val scope: CoroutineScope,
+    private val maxPullPx: Float,
+    private val blurRefPx: Float,
+    private val delegate: OverscrollEffect?,
+) {
+    private var rawPullPx = 0f
+    private var pullSettleJob: Job? = null
+    private var blurSettleJob: Job? = null
+    private val _pullOffsetPx = mutableFloatStateOf(0f)
+    private val _blurRadiusDp = mutableFloatStateOf(0f)
+
+    val pullOffsetPx: Float
+        get() = _pullOffsetPx.floatValue
+
+    val blurRadiusDp: Float
+        get() = _blurRadiusDp.floatValue
+
+    fun zoomScale(heightPx: Float): Float {
+        val pull = pullOffsetPx
+        if (pull <= 0.01f) return 1f
+        val progress = (pull / blurRefPx.coerceAtLeast(1f)).coerceIn(0f, 1.35f)
+        val heightRatio = if (heightPx > 0f) (pull / heightPx) * 0.12f else 0f
+        return 1f + progress * IMMERSIVE_PULL_MAX_ZOOM + heightRatio
+    }
+
+    private fun dampedPull(raw: Float): Float {
+        if (raw <= 0f || maxPullPx <= 0f) return 0f
+        val linear = raw * IMMERSIVE_PULL_RESISTANCE
+        return maxPullPx * (linear / (maxPullPx + linear))
+    }
+
+    private fun inverseDampedPull(damped: Float): Float {
+        if (damped <= 0f || maxPullPx <= 0f) return 0f
+        val clamped = damped.coerceAtMost(maxPullPx * 0.96f)
+        val linear = maxPullPx * clamped / (maxPullPx - clamped)
+        return linear / IMMERSIVE_PULL_RESISTANCE
+    }
+
+    private fun targetBlurDp(dampedPx: Float): Float {
+        if (dampedPx <= 0.5f || blurRefPx <= 0f) return 0f
+        val p = (dampedPx / blurRefPx).coerceIn(0f, 1f)
+        return (p * p * 0.35f + p * 0.65f) * IMMERSIVE_PULL_MAX_BLUR_DP
+    }
+
+    private fun cancelSettle() {
+        pullSettleJob?.cancel()
+        pullSettleJob = null
+        blurSettleJob?.cancel()
+        blurSettleJob = null
+    }
+
+    private fun updatePull(newRawPx: Float) {
+        rawPullPx = newRawPx.coerceAtLeast(0f)
+        val damped = dampedPull(rawPullPx)
+        _pullOffsetPx.floatValue = damped
+        _blurRadiusDp.floatValue = targetBlurDp(damped)
+    }
+
+    private fun releasePull() {
+        rawPullPx = 0f
+        cancelSettle()
+        val startPull = _pullOffsetPx.floatValue
+        val startBlur = _blurRadiusDp.floatValue
+        if (startPull > 0.01f) {
+            pullSettleJob = scope.launch {
+                animate(
+                    initialValue = startPull,
+                    targetValue = 0f,
+                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 260f),
+                ) { value, _ ->
+                    _pullOffsetPx.floatValue = value.coerceAtLeast(0f)
+                }
+                _pullOffsetPx.floatValue = 0f
+            }
+        } else {
+            _pullOffsetPx.floatValue = 0f
+        }
+        if (startBlur > 0.01f) {
+            blurSettleJob = scope.launch {
+                animate(
+                    initialValue = startBlur,
+                    targetValue = 0f,
+                    animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+                ) { value, _ ->
+                    _blurRadiusDp.floatValue = value.coerceAtLeast(0f)
+                }
+                _blurRadiusDp.floatValue = 0f
+            }
+        } else {
+            _blurRadiusDp.floatValue = 0f
+        }
+    }
+
+    val overscrollEffect: OverscrollEffect = object : OverscrollEffect {
+        override val isInProgress: Boolean
+            get() = _pullOffsetPx.floatValue > 0.01f || (delegate?.isInProgress == true)
+
+        override val node: DelegatableNode
+            get() = delegate?.node ?: super.node
+
+        override fun applyToScroll(
+            delta: Offset,
+            source: NestedScrollSource,
+            performScroll: (Offset) -> Offset,
+        ): Offset {
+            if (_pullOffsetPx.floatValue <= 0.01f && delegate?.isInProgress == true) {
+                return delegate.applyToScroll(delta, source, performScroll)
+            }
+            if (delta.y < 0f && (_pullOffsetPx.floatValue > 0.01f || rawPullPx > 0.01f)) {
+                if (source == NestedScrollSource.UserInput) {
+                    if (pullSettleJob?.isActive == true || blurSettleJob?.isActive == true) {
+                        cancelSettle()
+                        rawPullPx = inverseDampedPull(_pullOffsetPx.floatValue)
+                    }
+                    val consumedPullY = maxOf(delta.y, -rawPullPx)
+                    updatePull(rawPullPx + consumedPullY)
+                    val remainingY = delta.y - consumedPullY
+                    val scrolled = if (remainingY < -0.01f) {
+                        val remaining = Offset(delta.x, remainingY)
+                        delegate?.applyToScroll(remaining, source, performScroll) ?: performScroll(remaining)
+                    } else {
+                        Offset.Zero
+                    }
+                    return Offset(scrolled.x, consumedPullY + scrolled.y)
+                }
+                return Offset.Zero
+            }
+            if (delta.y > 0f) {
+                if (source == NestedScrollSource.UserInput && (_pullOffsetPx.floatValue > 0.01f || rawPullPx > 0.01f)) {
+                    if (pullSettleJob?.isActive == true || blurSettleJob?.isActive == true) {
+                        cancelSettle()
+                        rawPullPx = inverseDampedPull(_pullOffsetPx.floatValue)
+                    }
+                    updatePull(rawPullPx + delta.y)
+                    return Offset(0f, delta.y)
+                }
+                val scrolled = performScroll(delta)
+                val unconsumedY = delta.y - scrolled.y
+                if (unconsumedY > 0.01f && source == NestedScrollSource.UserInput) {
+                    if (pullSettleJob?.isActive == true || blurSettleJob?.isActive == true) {
+                        cancelSettle()
+                        rawPullPx = inverseDampedPull(_pullOffsetPx.floatValue)
+                    }
+                    updatePull(rawPullPx + unconsumedY)
+                    return Offset(scrolled.x, delta.y)
+                }
+                return scrolled
+            }
+            return delegate?.applyToScroll(delta, source, performScroll) ?: performScroll(delta)
+        }
+
+        override suspend fun applyToFling(
+            velocity: Velocity,
+            performFling: suspend (Velocity) -> Velocity,
+        ) {
+            if (_pullOffsetPx.floatValue > 0.01f || rawPullPx > 0.01f) {
+                releasePull()
+                return
+            }
+            if (delegate != null) {
+                delegate.applyToFling(velocity, performFling)
+            } else {
+                performFling(velocity)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun rememberImmersiveHomePullState(enabled: Boolean): ImmersiveHomePullState? {
+    if (!enabled) return null
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val delegate = rememberOverscrollEffect()
+    val maxPullPx = with(density) { IMMERSIVE_PULL_MAX_DP.dp.toPx() }
+    val blurRefPx = with(density) { IMMERSIVE_PULL_BLUR_REF_DP.dp.toPx() }
+    return remember(scope, maxPullPx, blurRefPx, delegate) {
+        ImmersiveHomePullState(scope, maxPullPx, blurRefPx, delegate)
+    }
+}
+
+private fun Modifier.immersivePullHeight(
+    minHeight: Dp,
+    pullState: ImmersiveHomePullState?,
+): Modifier {
+    if (pullState == null) return heightIn(min = minHeight)
+    return layout { measurable, constraints ->
+        val extraPx = pullState.pullOffsetPx.roundToInt().coerceAtLeast(0)
+        val baseMinPx = minHeight.roundToPx()
+        val targetMinPx = (baseMinPx + extraPx).coerceAtMost(constraints.maxHeight)
+        val placeable = measurable.measure(constraints.copy(minHeight = targetMinPx))
+        layout(placeable.width, placeable.height) {
+            placeable.placeRelative(0, 0)
+        }
+    }
+}
+
 @Composable
 private fun ImmersiveHomeBannerBackdrop(
     bannerUri: String,
     motionPlayMode: BannerMotionPlayMode,
     replayNonce: Int = 0,
     backgroundStyle: HomeBackgroundStyle,
+    pullState: ImmersiveHomePullState? = null,
     modifier: Modifier = Modifier,
 ) {
     val bannerTheme = rememberHomeBannerTheme(bannerUri)
@@ -558,12 +822,31 @@ private fun ImmersiveHomeBannerBackdrop(
         backgroundStyle = backgroundStyle,
         modifier = modifier,
     ) {
-        HomeBannerBackdrop(
-            bannerUri = bannerUri,
-            motionPlayMode = motionPlayMode,
-            replayNonce = replayNonce,
-            modifier = Modifier.fillMaxSize(),
-        )
+        Box(Modifier.fillMaxSize().clipToBounds()) {
+            HomeBannerBackdrop(
+                bannerUri = bannerUri,
+                motionPlayMode = motionPlayMode,
+                replayNonce = replayNonce,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        if (pullState != null) {
+                            val scale = pullState.zoomScale(size.height)
+                            if (scale != 1f) {
+                                scaleX = scale
+                                scaleY = scale
+                                transformOrigin = TransformOrigin(0.5f, 0.38f)
+                            }
+                            val blurPx = pullState.blurRadiusDp.dp.toPx()
+                            renderEffect = if (blurPx > 0.25f) {
+                                BlurEffect(blurPx, blurPx, TileMode.Clamp)
+                            } else {
+                                null
+                            }
+                        }
+                    },
+            )
+        }
     }
 }
 
@@ -697,7 +980,7 @@ private fun homeLiquidGlassModifier(
     val refractionAmountDp = (28f * config.glassRefraction / 100f).dp
     val surfaceAlpha = (0.42f * config.glassOpacity / 100f).coerceIn(0f, 1f)
     val highlightAlpha = ((if (dark) 0.56f else 0.72f) * config.glassHighlight / 100f).coerceIn(0f, 1f)
-    return Modifier.drawBackdrop(
+    return Modifier.drawAppGlassBackdrop(
         backdrop = backdrop,
         shape = { shape },
         effects = {
@@ -739,7 +1022,7 @@ private fun HomeProfileRow(
             if (avatarUri.isNotBlank()) {
                 Artwork(avatarUri, Modifier.fillMaxSize(), circular = true)
             } else {
-                Image(MiuixIcons.Regular.Music, null, Modifier.size(24.dp), colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.primary))
+                Image(MiuixIcons.Symbol.Music1.toImageVector(), null, Modifier.size(24.dp), colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.primary))
             }
         }
         Column(Modifier.padding(start = 16.dp)) {
@@ -884,7 +1167,7 @@ private fun HomeSectionHeader(title: String, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(title, Modifier.weight(1f), color = Color(palette.text), fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            Image(MiuixIcons.Regular.ChevronForward, null, Modifier.size(20.dp), colorFilter = ColorFilter.tint(Color(palette.accentDeep)))
+            Image(MiuixIcons.Symbol.ChevronForward.toImageVector(), null, Modifier.size(20.dp), colorFilter = ColorFilter.tint(Color(palette.accentDeep)))
         }
         return
     }
@@ -899,14 +1182,14 @@ private fun HomeSectionHeader(title: String, onClick: () -> Unit) {
                 modifier = Modifier.size(30.dp).clip(CircleShape).background(scheme.secondaryContainer),
                 contentAlignment = Alignment.Center,
             ) {
-                Image(MiuixIcons.Regular.ChevronForward, null, Modifier.size(16.dp), colorFilter = ColorFilter.tint(scheme.onSecondaryContainer))
+                Image(MiuixIcons.Symbol.ChevronForward.toImageVector(), null, Modifier.size(16.dp), colorFilter = ColorFilter.tint(scheme.onSecondaryContainer))
             }
         }
         return
     }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
-        Image(MiuixIcons.Regular.ChevronForward, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.primary))
+        Image(MiuixIcons.Symbol.ChevronForward.toImageVector(), null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.primary))
     }
 }
 

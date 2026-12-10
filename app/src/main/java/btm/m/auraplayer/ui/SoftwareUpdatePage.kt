@@ -56,7 +56,6 @@ import btm.m.auraplayer.update.UpdateInfo
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.shadow.Shadow
@@ -68,7 +67,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private sealed interface UpdateState {
@@ -550,7 +549,7 @@ internal fun UpdateToolbarButton(
             .clip(shape)
             .then(
                 if (backdrop != null && advancedMaterial) {
-                    Modifier.drawBackdrop(
+                    Modifier.drawAppGlassBackdrop(
                         backdrop = backdrop,
                         shape = { shape },
                         effects = {

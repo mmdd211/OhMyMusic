@@ -30,7 +30,7 @@ OhMyMusic へのご協力ありがとうございます。円滑なレビュー�
 
 - Android Studio Narwhal（2025.1）以降
 - JDK 21（CI と同じ；最小要件 JDK 17+）
-- Android SDK 37
+- Android SDK 37.2
 - Android 13（API 33）以降を搭載した検証用実機またはエミュレーター
 
 Android Studio でプロジェクトを開き、Gradle 同期完了後に以下のコマンドでビルドとテストを確認してください：

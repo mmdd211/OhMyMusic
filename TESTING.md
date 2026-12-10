@@ -2,7 +2,7 @@
 
 ## 工具链和命令
 
-使用 PowerShell 7。基线为 Android SDK 37、AGP 9.2.1、Gradle Wrapper 9.6.1、Java 编译目标 17、CMake 3.22.1 或兼容版本及 Android NDK 28.2.13676358。Windows 本机已确认 JDK 23，SDK 安装及构建结果在下方记录。
+使用 PowerShell 7。AuraPlayer 1.0.2 同步分支编译使用 Android SDK 37.2，保留 targetSdk 37、AGP 9.2.1、Gradle Wrapper 9.6.1、Java 编译目标 17、CMake 3.22.1 或兼容版本及 Android NDK 28.2.13676358。Windows 本机已确认 JDK 23，SDK 安装及构建结果在下方记录。
 
 ```powershell
 .\gradlew.bat --no-daemon --continue :app:testDebugUnitTest :app:assembleDebug
@@ -10,7 +10,7 @@
 .\gradlew.bat --no-daemon :app:assembleRelease
 ```
 
-按官方 SDK 工具安装 platform 37.0、build-tools、platform-tools、NDK 和 CMake。在忽略的 `local.properties` 配置 `sdk.dir`，或设置进程的 `ANDROID_HOME`。Release 使用原有 Gradle 属性、环境变量或忽略的本机签名配置，私钥留在版本控制之外。
+按官方 SDK 工具安装 platform 37.2、build-tools、platform-tools、NDK 和 CMake。在忽略的 `local.properties` 配置 `sdk.dir`，或设置进程的 `ANDROID_HOME`。Release 使用原有 Gradle 属性、环境变量或忽略的本机签名配置，私钥留在版本控制之外。
 
 ## 实际结果
 
@@ -122,7 +122,7 @@ git merge --no-ff upstream/main
 .\gradlew.bat --no-daemon --continue :app:testDebugUnitTest :app:assembleDebug
 ```
 
-当前基线是 ff00e1d。若需重测原版单测，可另建临时工作树，使用提交 54173fa 的测试夹具修正，依照本文件的既有测试基线对照失败项。验收完更新 PROGRESS.md、ARCHITECTURE.md、DECISIONS.md 和本文件，再将维护分支推送到 `origin`，复核通过后合入 `main`。
+原始开发基线是 ff00e1d。若需重测该基线的原版单测，可另建临时工作树，使用提交 54173fa 的测试夹具修正，依照本文件的既有测试基线对照失败项。验收完更新 PROGRESS.md、ARCHITECTURE.md、DECISIONS.md 和本文件，再将维护分支推送到 `origin`，复核通过后合入 `main`。
 
 ## GitHub 接入复验 2026-12-01
 
@@ -333,3 +333,10 @@ Android 端缓存保留原有流式 `JsonReader` 和磁盘格式。网易云测�
 
 - 执行 `:app:testDebugUnitTest :app:assembleRelease`，398 项单测通过，无失败、错误或跳过。ARM64 Release APK 的发行证书、v2 签名及 16 KiB 对齐均已核对。
 - 使用 `adb install -r` 覆盖安装到小米 11。设备报告 `versionName=1.0.1`、`versionCode=1010040`，已安装 APK 的 SHA-256 与本机产物一致。
+
+## Aura Player 1.0.2 同步 2026-12-10
+
+- 在 PowerShell 7 使用 JDK 23、Android SDK 37.2 和项目 Wrapper，执行 `.\gradlew.bat --offline --console=plain --continue :app:testDebugUnitTest :app:assembleDebug`。426 项 Android 单测通过，失败、错误和跳过均为 0。另执行 `node --test .github/scripts/issue-triage.test.cjs`，17 项通过。
+- QQ 相关用例覆盖原始行数偏移、远端总数、官方旧接口同偏移回退、普通搜索网页回退、歌词搜索及授权边界。独立库备份和迁移、LX 契约及脚本运行、播放遇错跳歌、导航和设置搜索的既有单测通过。
+- `app/build/outputs/apk/debug/app-debug.apk` 通过 APK v2 签名和 ZIP 16 KiB 对齐检查。包名 `btm.m.ohmymusic`，版本名 `1.0.2`，versionCode `1020039`，最低 API 33，仅 `arm64-v8a`。SHA-256 为 `30ECEEDE5DC252C7F5AE5772859B13DB7E37C0D9AA3D131FA1A123F9A62ACA5A`。已核对 APK 中的 LX 运行时及英日词典。
+- AGP 9.2.1 对编译 SDK 37.2 发出兼容性提示，实际构建成功。ADB 未列出真机。待核对同签名覆盖安装、账号及独立曲库保留、四种主页、LX 实流换源、歌词及小组件。

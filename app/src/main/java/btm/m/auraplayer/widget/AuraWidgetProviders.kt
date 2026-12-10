@@ -46,6 +46,8 @@ open class BaseAuraWidgetProvider : AppWidgetProvider() {
     }
 }
 
+class AuraPlayerWidget2x1Provider : BaseAuraWidgetProvider()
+
 class AuraPlayerWidget2x2Provider : BaseAuraWidgetProvider()
 
 class AuraPlayerWidget4x1Provider : BaseAuraWidgetProvider()

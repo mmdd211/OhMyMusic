@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +28,8 @@ import androidx.compose.ui.unit.sp
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.R
 import btm.m.auraplayer.data.Song
+import btm.m.auraplayer.ui.navigation.MAX_NAVIGATION_MATERIAL_BLUR
+import btm.m.auraplayer.ui.navigation.MAX_NAVIGATION_MATERIAL_OPACITY
 import btm.m.auraplayer.ui.player.PlayerNavigationGeometry
 import btm.m.auraplayer.ui.player.miniPlayerMaterial
 import btm.m.auraplayer.ui.navigation.NavigationMaterialSettings
@@ -43,45 +46,90 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.Backdrop as MiuixBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
 @Composable
-internal fun NavigationMaterialPage(model: AuraViewModel, padding: PaddingValues, style: NavigationStyle) {
+internal fun NavigationMaterialPage(model: AuraViewModel, padding: PaddingValues) {
+    val style = NavigationStyle.fromPreference(model.settings.value.navigation)
+    if (style !in NavigationMaterialSettings.styles) return
     val store = model.app.navigationMaterial
     val materials by store.state.collectAsState()
     val material = materials[style] ?: NavigationMaterialSettings.defaults(style)
     val defaults = NavigationMaterialSettings.defaults(style)
     val cover = rememberRandomLocalCover(model)
-    var confirmReset by remember { mutableStateOf(false) }
+    val mochi = style.followsLiquidGlassVersion && usesMochiGlass(followAppGlassMaterial = false)
+    val softGlass = style == NavigationStyle.SOFT_GLASS
+    val adjustableLens = !mochi && style != NavigationStyle.HYPER_OS && !softGlass
+    var confirmReset by remember(style) { mutableStateOf(false) }
+    var advancedExpanded by rememberSaveable(style.preferenceValue) { mutableStateOf(false) }
     DisposableEffect(store) { onDispose { store.save() } }
 
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item(key = "preview") {
             NavigationMaterialPreview(model, style, cover)
         }
-        item(key = style.preferenceValue) {
-            Group(tr("nav_material_parameters", "参数调整")) {
-                MaterialPercent(tr("nav_material_blur", "模糊度"), material.blur, 300, defaults.blur,
-                    { store.update(style) { value -> value.copy(blur = it) } }, store::save)
-                MaterialPercent(tr("nav_material_opacity", "背景不透明度"), material.opacity, 250, defaults.opacity,
-                    { store.update(style) { value -> value.copy(opacity = it) } }, store::save)
-                MaterialPercent(tr("nav_material_refraction", "折射强度"), material.refraction, 200, defaults.refraction,
-                    { store.update(style) { value -> value.copy(refraction = it) } }, store::save)
-                MaterialPercent(tr("nav_material_thickness", "折射厚度"), material.thickness, 200, defaults.thickness,
-                    { store.update(style) { value -> value.copy(thickness = it) } }, store::save)
-                MaterialPercent(tr("nav_material_highlight", "高光强度"), material.highlight, 200, defaults.highlight,
-                    { store.update(style) { value -> value.copy(highlight = it) } }, store::save)
-                if (style == NavigationStyle.HYPER_OS_FLOATING) {
-                    MaterialPercent(tr("nav_material_selection", "选中胶囊不透明度"), material.selectionOpacity, 300, defaults.selectionOpacity,
-                        { store.update(style) { value -> value.copy(selectionOpacity = it) } }, store::save)
-                } else {
-                    MaterialPercent(tr("nav_material_press", "按压折射增强"), material.pressBoost, 200, defaults.pressBoost,
-                        { store.update(style) { value -> value.copy(pressBoost = it) } }, store::save)
+        item(key = "translucency") {
+            SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
+                EditableSliderPreference(
+                    title = tr("nav_material_translucency", "通透度"),
+                    value = material.translucencyPosition(defaults).toFloat(),
+                    valueText = null,
+                    valueRange = 0f..100f,
+                    steps = 99,
+                    defaultValue = 50f,
+                    editable = false,
+                    onValueChange = { position ->
+                        store.update(style) { it.withTranslucencyPosition(position.roundToInt(), defaults) }
+                    },
+                    onValueChangeFinished = store::save,
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(tr("nav_material_most_transparent", "最通透"), color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 12.sp)
+                    Text(tr("nav_material_most_opaque", "最不透明"), color = MiuixTheme.colorScheme.onSurfaceVariantSummary, fontSize = 12.sp)
                 }
-                SwitchPreference(tr("nav_material_dispersion", "色散"), checked = material.dispersion ?: (style == NavigationStyle.LIQUID_GLASS),
-                    onCheckedChange = { checked -> store.update(style) { it.copy(dispersion = checked) }; store.save() })
-                Preference(tr("nav_material_reset", "恢复默认参数")) { confirmReset = true }
+                Preference(
+                    title = tr("nav_material_advanced_default", "高级参数模式"),
+                    onClick = { advancedExpanded = !advancedExpanded },
+                )
+            }
+        }
+        item(key = style.preferenceValue) {
+            BlurAnimatedVisibility(advancedExpanded, label = "navigation-material-advanced-parameters") {
+                Group(tr("nav_material_parameters", "参数调整")) {
+                    MaterialPercent(tr("nav_material_blur", "模糊度"), material.blur, MAX_NAVIGATION_MATERIAL_BLUR, defaults.blur,
+                        { store.update(style) { value -> value.copy(blur = it) } }, store::save)
+                    MaterialPercent(tr("nav_material_opacity", "背景不透明度"), material.opacity, MAX_NAVIGATION_MATERIAL_OPACITY, defaults.opacity,
+                        { store.update(style) { value -> value.copy(opacity = it) } }, store::save)
+                    if (adjustableLens || softGlass) {
+                        MaterialPercent(tr("nav_material_refraction", "折射强度"), material.refraction, 200, defaults.refraction,
+                            { store.update(style) { value -> value.copy(refraction = it) } }, store::save)
+                    }
+                    if (adjustableLens) {
+                        MaterialPercent(tr("nav_material_thickness", "折射厚度"), material.thickness, 200, defaults.thickness,
+                            { store.update(style) { value -> value.copy(thickness = it) } }, store::save)
+                    }
+                    if (!mochi && !softGlass) {
+                        MaterialPercent(tr("nav_material_highlight", "高光强度"), material.highlight, 200, defaults.highlight,
+                            { store.update(style) { value -> value.copy(highlight = it) } }, store::save)
+                    }
+                    if (style == NavigationStyle.HYPER_OS_FLOATING || softGlass) {
+                        MaterialPercent(tr("nav_material_selection", "选中胶囊不透明度"), material.selectionOpacity, 300, defaults.selectionOpacity,
+                            { store.update(style) { value -> value.copy(selectionOpacity = it) } }, store::save)
+                    } else if (adjustableLens) {
+                        MaterialPercent(tr("nav_material_press", "按压折射增强"), material.pressBoost, 200, defaults.pressBoost,
+                            { store.update(style) { value -> value.copy(pressBoost = it) } }, store::save)
+                    }
+                    if (adjustableLens) {
+                        SwitchPreference(tr("nav_material_dispersion", "色散"), checked = material.dispersion ?: (style == NavigationStyle.LIQUID_GLASS),
+                            onCheckedChange = { checked -> store.update(style) { it.copy(dispersion = checked) }; store.save() })
+                    }
+                    Preference(tr("nav_material_reset", "恢复默认参数")) { confirmReset = true }
+                }
             }
         }
     }
@@ -91,7 +139,15 @@ internal fun NavigationMaterialPage(model: AuraViewModel, padding: PaddingValues
         onDismissRequest = { confirmReset = false }) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             GlassDialogButton({ confirmReset = false }, Modifier.weight(1f)) { Text(tr("cancel", "取消")) }
-            GlassDialogButton({ store.reset(style); confirmReset = false }, Modifier.weight(1f)) { Text(tr("nav_material_reset", "恢复默认参数")) }
+            GlassDialogButton({
+                if (mochi) {
+                    store.update(style) {
+                        it.copy(blur = defaults.blur, opacity = defaults.opacity)
+                    }
+                    store.save()
+                } else store.reset(style)
+                confirmReset = false
+            }, Modifier.weight(1f)) { Text(tr("nav_material_reset", "恢复默认参数")) }
         }
     }
 }
@@ -132,6 +188,7 @@ private fun rememberRandomLocalCover(model: AuraViewModel): LocalCoverPreview? {
 @Composable
 private fun NavigationMaterialPreview(model: AuraViewModel, style: NavigationStyle, cover: LocalCoverPreview?) {
     val backdrop = rememberLayerBackdrop()
+    val navigationBackdrop = if (style == NavigationStyle.HYPER_OS) rememberMiuixBackdropFromKyant(backdrop) else null
     val selected = remember { mutableIntStateOf(0) }
     var searchPressed by remember { mutableStateOf(false) }
     val surface = MiuixTheme.colorScheme.surfaceContainer
@@ -151,37 +208,57 @@ private fun NavigationMaterialPreview(model: AuraViewModel, style: NavigationSty
                     PlayerNavigationGeometry.bottomSpacing + PlayerNavigationGeometry.barHeight + PlayerNavigationGeometry.miniGap
                 MaterialMiniPlayerPreview(cover, backdrop, style.preferenceValue,
                     Modifier.align(Alignment.BottomCenter).offset(y = -model.settings.value.navigationOffsetDp.dp)
-                        .padding(bottom = bottom).padding(horizontal = PlayerNavigationGeometry.outerInset))
+                        .padding(bottom = bottom).padding(horizontal = PlayerNavigationGeometry.outerInset),
+                    navigationBackdrop = navigationBackdrop,
+                )
             }
             AuraBottomBar(selected, model, backdrop, Modifier.align(Alignment.BottomCenter),
-                searchMounted = false, searchProgress = 0f, secondaryProgress = 0f,
-                onSearch = { searchPressed = !searchPressed }, onPositioned = {}, navigationStyle = style.preferenceValue)
+                searchMounted = false, searchProgress = { 0f }, secondaryProgress = 0f,
+                onSearch = { searchPressed = !searchPressed }, onPositioned = {}, navigationStyle = style.preferenceValue,
+                miuixBackdrop = navigationBackdrop)
         }
     }
 }
 
 @Composable
-private fun MaterialMiniPlayerPreview(cover: LocalCoverPreview, backdrop: com.kyant.backdrop.Backdrop, style: String, modifier: Modifier) {
+private fun MaterialMiniPlayerPreview(
+    cover: LocalCoverPreview,
+    backdrop: com.kyant.backdrop.Backdrop,
+    style: String,
+    modifier: Modifier,
+    navigationBackdrop: MiuixBackdrop?,
+) {
     val color = if (MiuixTheme.colorScheme.surface.luminance() < .5f) Color.White else Color.Black
     val shape = RoundedCornerShape(PlayerNavigationGeometry.miniHeight / 2)
-    Row(modifier.fillMaxWidth().height(PlayerNavigationGeometry.miniHeight)
-        .miniPlayerMaterial(backdrop, style, shape).clip(shape).padding(start = 12.dp, end = 10.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Image(cover.image, null, Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)), contentScale = ContentScale.Crop)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(cover.song.title, color = color, fontSize = 14.sp, lineHeight = 17.5.sp,
-                fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(cover.song.artist, color = color.copy(alpha = .8f), fontSize = 11.2.sp, lineHeight = 14.7.sp,
-                fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        // Decorative controls: the preview never changes the real playback session.
-        Spacer(Modifier.width(10.dp))
-        for (icon in listOf(R.drawable.ic_player_play, R.drawable.ic_player_next)) {
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                Image(painterResource(icon), null, Modifier.size(38.dp * .8f * .92f * .85f), colorFilter = ColorFilter.tint(color))
+    BoxWithConstraints(modifier.fillMaxWidth().height(PlayerNavigationGeometry.miniHeight)) {
+        val glassBackdrop = if (style == NavigationStyle.LIQUID_GLASS.preferenceValue &&
+            usesMochiGlass(followAppGlassMaterial = false)
+        ) {
+            NavigationBlurredBackdrop(
+                backdrop, rememberModuleNavigationMaterial(style).blur, maxWidth, maxHeight, Modifier.matchParentSize(),
+            )
+        } else backdrop
+        Row(
+            Modifier.fillMaxSize().miniPlayerMaterial(glassBackdrop, style, shape, navigationBackdrop = navigationBackdrop)
+                .clip(shape).padding(start = 12.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Image(cover.image, null, Modifier.size(44.dp).clip(RoundedCornerShape(13.dp)), contentScale = ContentScale.Crop)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(cover.song.title, color = color, fontSize = 14.sp, lineHeight = 17.5.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(cover.song.artist, color = color.copy(alpha = .8f), fontSize = 11.2.sp, lineHeight = 14.7.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (icon == R.drawable.ic_player_play) Spacer(Modifier.width(10.dp))
+            // Decorative controls: the preview never changes the real playback session.
+            Spacer(Modifier.width(10.dp))
+            for (icon in listOf(R.drawable.ic_player_play, R.drawable.ic_player_next)) {
+                Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                    Image(painterResource(icon), null, Modifier.size(38.dp * .8f * .92f * .85f), colorFilter = ColorFilter.tint(color))
+                }
+                if (icon == R.drawable.ic_player_play) Spacer(Modifier.width(10.dp))
+            }
         }
     }
 }

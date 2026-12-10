@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import btm.m.auraplayer.BuildConfig
 import top.yukonga.miuix.kmp.basic.*
+import btm.m.auraplayer.data.DeviceProfile
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -28,10 +29,6 @@ private fun aboutCardColors(): CardColors {
         color = surfaceContainer.copy(alpha = if (MiuixTheme.colorScheme.surface.luminance() < .5f) .60f else .65f),
     )
 }
-
-private fun systemProperty(name: String): String = runCatching {
-    Class.forName("android.os.SystemProperties").getMethod("get", String::class.java).invoke(null, name) as String
-}.getOrDefault("")
 
 @Composable
 private fun DeviceInfoItem(title: String, summary: String) {
@@ -49,8 +46,8 @@ fun AboutPage(
 ) {
     val context = LocalContext.current
     val unavailable = tr("not_detected", "未检测到")
-    val marketName = remember { systemProperty("ro.product.marketname").ifBlank { Build.MODEL.ifBlank { unavailable } } }
-    val systemVersion = remember { systemProperty("ro.mi.os.version.incremental").removePrefix("OS").ifBlank { unavailable } }
+    val marketName = DeviceProfile.marketName.ifBlank { unavailable }
+    val systemVersion = DeviceProfile.systemProperty("ro.mi.os.version.incremental").removePrefix("OS").ifBlank { unavailable }
     var taps by remember { mutableIntStateOf(0) }
     var confetti by remember { mutableIntStateOf(0) }
     Box(Modifier.fillMaxSize()) {

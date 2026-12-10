@@ -51,6 +51,14 @@ internal fun isLandscapePlayerLayout(width: Dp, height: Dp): Boolean =
 internal fun isCompactPlayerWindow(width: Dp, height: Dp, isMultiWindow: Boolean): Boolean =
     isMultiWindow || (!isLandscapePlayerLayout(width, height) && (height < 640.dp || width < 330.dp))
 
+internal val TabletPlayerControlGap = 6.dp
+internal val TabletPlayerSliderHeight = 24.dp
+internal val TabletPlayerTransportHeight = 64.dp
+internal val TabletPlayerVolumeHeight = 36.dp
+internal val TabletPlayerActionsHeight = 46.dp
+
+internal data class TabletLandscapeControls(val top: Dp, val progressFooterHeight: Dp)
+
 internal data class LandscapePlayerGeometry(
     val leftPaneX: Dp,
     val leftPaneWidth: Dp,
@@ -68,6 +76,7 @@ internal data class LandscapePlayerGeometry(
     val controlStackHeight: Dp,
     val controlStackTop: Dp,
     val controlsScale: Float,
+    val tabletControls: TabletLandscapeControls?,
 )
 
 internal fun computeLandscapePlayerGeometry(
@@ -78,6 +87,9 @@ internal fun computeLandscapePlayerGeometry(
     rightInset: Dp,
     bottomInset: Dp,
     showVolume: Boolean,
+    tablet: Boolean = false,
+    tabletMetadataHeight: Dp = 48.dp,
+    tabletProgressFooterHeight: Dp = 24.dp,
 ): LandscapePlayerGeometry {
     val edgeMargin = maxOf(18.dp, width * 0.032f)
     val safeLeft = leftInset + edgeMargin
@@ -100,10 +112,26 @@ internal fun computeLandscapePlayerGeometry(
     val controlStackHeight = minOf(usableHeight, (baseControlHeight * controlsScale).coerceAtLeast(168.dp))
     val controlStackTop = usableTop + (usableHeight - controlStackHeight) / 2
 
-    // Non-immersed lyrics/queue mode uses a sleek compact cover + full metadata/controls in the left pane.
-    val lyricsCompactCoverSize = minOf(usableHeight * 0.36f, leftPaneWidth * 0.40f, 128.dp).coerceAtLeast(64.dp)
-    val lyricsCompactCoverX = safeLeft
-    val lyricsCompactCoverY = usableTop + 6.dp
+    val volumeWithGap = if (showVolume) TabletPlayerVolumeHeight + TabletPlayerControlGap else 0.dp
+    val tabletControlsTop = usableBottom - TabletPlayerActionsHeight - TabletPlayerControlGap * 2 -
+        volumeWithGap - TabletPlayerTransportHeight - tabletProgressFooterHeight - TabletPlayerSliderHeight
+    val tabletCoverTop = usableTop + 8.dp
+    val tabletCoverBand = tabletControlsTop - TabletPlayerControlGap - tabletMetadataHeight - 10.dp - tabletCoverTop
+    val tabletCoverSize = minOf(
+        tabletCoverBand,
+        leftPaneWidth * .62f,
+        leftPaneWidth - (CoverThemeHeaderTouchHeight + 16.dp) * 2,
+        300.dp,
+    )
+    val tabletControls = if (tablet && tabletCoverSize >= 96.dp) {
+        TabletLandscapeControls(tabletControlsTop, tabletProgressFooterHeight)
+    } else {
+        null
+    }
+    val lyricsCompactCoverSize = if (tabletControls != null) tabletCoverSize else
+        minOf(usableHeight * 0.36f, leftPaneWidth * 0.40f, 128.dp).coerceAtLeast(64.dp)
+    val lyricsCompactCoverX = if (tabletControls != null) safeLeft + (leftPaneWidth - tabletCoverSize) / 2 else safeLeft
+    val lyricsCompactCoverY = if (tabletControls != null) tabletCoverTop + (tabletCoverBand - tabletCoverSize) / 2 else usableTop + 6.dp
 
     return LandscapePlayerGeometry(
         leftPaneX = safeLeft,
@@ -122,6 +150,7 @@ internal fun computeLandscapePlayerGeometry(
         controlStackHeight = controlStackHeight,
         controlStackTop = controlStackTop,
         controlsScale = controlsScale,
+        tabletControls = tabletControls,
     )
 }
 

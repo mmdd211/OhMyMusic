@@ -97,11 +97,13 @@ internal fun AudioScanGroup(model: AuraViewModel, open: (String) -> Unit) {
     }
 
     Group(tr("scan", "扫描")) {
-        Preference(
-            title = tr("blacklist", "黑名单"),
-            summary = if (settings.whitelist) tr("scan_folder_blacklist_paused", "白名单已开启，文件夹黑名单暂不生效")
-                else tr("blacklist_summary", "黑名单中的文件夹不会在音乐库中显示"),
-        ) { showBlacklist = true }
+        SettingsHighlightItem("audio_blacklist") {
+            Preference(
+                title = tr("blacklist", "黑名单"),
+                summary = if (settings.whitelist) tr("scan_folder_blacklist_paused", "白名单已开启，文件夹黑名单暂不生效")
+                    else tr("blacklist_summary", "黑名单中的文件夹不会在音乐库中显示"),
+            ) { showBlacklist = true }
+        }
         val blockedCount = model.blockedSongs.size
         Preference(
             title = tr("blocked_songs", "已屏蔽的歌曲"),

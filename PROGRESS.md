@@ -162,3 +162,9 @@
 
 - 应用版本名改为 `1.0.1`。使用项目发行签名重新构建并覆盖安装到小米 11，设备报告的版本名为 `1.0.1`。
 - GitHub 发布说明已移除旧版本名的解释。发布页的 APK 附件仍对应 `1.0.1-preview.1` 标签下的构建。
+
+## AuraPlayer 1.0.2 同步
+
+- `maintenance/upstream-1.0.2` 从 `origin/main` 的 `96b1eca` 合并 AuraPlayer `5e0261e`。接入玻璃材质、悬浮歌词、本地歌词库和收藏夹、听歌档案、设置搜索、网易云云盘及 QQ 浏览改进。
+- 保留 OhMyMusic 的四种音乐模式、独立曲库、LX 换源、官方歌单管理、包名和应用标识。`feature/lx-mobile-compat` 有独立的验收记录。
+- 426 项 Android 单测、17 项 Issue 自动处理测试及 ARM64 Debug 构建通过。ADB 没有列出设备，覆盖安装、真实账号、播放换源和新增界面等待真机回归。构建命令和 APK 校验值见 [TESTING.md](TESTING.md#aura-player-102-同步-2026-12-10)。

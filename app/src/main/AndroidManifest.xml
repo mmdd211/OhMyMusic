@@ -11,11 +11,20 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+    </queries>
     <application android:name=".AuraApplication" android:allowBackup="false"
         android:label="@string/app_name" android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true" android:theme="@style/Theme.Aura"
         android:enableOnBackInvokedCallback="true" android:usesCleartextTraffic="true">
+        <meta-data android:name="lyricon_module" android:value="true" />
+        <meta-data android:name="lyricon_module_author" android:value="btm_m" />
+        <meta-data
+            android:name="lyricon_module_description"
+            android:value="Aura Player Lyricon Provider for HyperLyrics Enhanced" />
+        <meta-data android:name="lyricon_module_tags" android:resource="@array/lyricon_module_tags" />
         <uses-native-library android:name="libcdsprpc.so" android:required="false" />
         <uses-native-library android:name="libOpenCL.so" android:required="false" />
         <service
@@ -54,6 +63,18 @@
         </service>
         <receiver android:name=".download.DownloadCompletedReceiver" android:exported="true">
             <intent-filter><action android:name="android.intent.action.DOWNLOAD_COMPLETE" /></intent-filter>
+        </receiver>
+        <receiver
+            android:name=".widget.AuraPlayerWidget2x1Provider"
+            android:exported="true"
+            android:label="@string/widget_player_label">
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/aura_player_widget_2x1_info" />
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
         </receiver>
         <receiver
             android:name=".widget.AuraPlayerWidget2x2Provider"
@@ -135,6 +156,25 @@
                 <action android:name="${applicationId}.widget.ACTION_PREV" />
                 <action android:name="${applicationId}.widget.ACTION_NEXT" />
                 <action android:name="${applicationId}.widget.ACTION_PLAY_QUEUE_INDEX" />
+                <action android:name="${applicationId}.widget.ACTION_TOGGLE_FAVORITE" />
+                <action android:name="${applicationId}.widget.ACTION_CYCLE_PLAYBACK_MODE" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".ui.FloatingLyricsActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="btm.m.auraplayer.floating_lyrics.ACTION_UNLOCK" />
+                <action android:name="btm.m.auraplayer.floating_lyrics.ACTION_CLOSE" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".playback.HyperIslandLyricsActionReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="btm.m.auraplayer.island_lyrics.ACTION_PLAY_PAUSE" />
+                <action android:name="btm.m.auraplayer.island_lyrics.ACTION_NEXT" />
+                <action android:name="btm.m.auraplayer.island_lyrics.ACTION_DISMISS" />
             </intent-filter>
         </receiver>
         <provider android:name="androidx.core.content.FileProvider"

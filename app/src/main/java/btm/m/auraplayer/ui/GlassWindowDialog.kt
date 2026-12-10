@@ -62,7 +62,6 @@ import androidx.navigationevent.NavigationEventTransitionState
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
@@ -74,6 +73,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.theme.LocalDismissState
+import top.yukonga.miuix.kmp.glass.GlassDialogDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.DialogLayout
 
@@ -106,10 +106,11 @@ fun WindowDialog(
 ) {
     val backdrop = LocalDialogBackdrop.current
     val activeBackdrop = if (Build.VERSION.SDK_INT >= 33) backdrop else null
-    val windowInfo = LocalWindowInfo.current
+    val windowSize = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current
     val keyboardController = LocalSoftwareKeyboardController.current
-    val isLargeScreen = windowInfo.containerDpSize.height >= 480.dp && windowInfo.containerDpSize.width >= 840.dp
+    val windowHeight = with(density) { windowSize.height.toDp() }
+    val isLargeScreen = windowHeight >= 480.dp && with(density) { windowSize.width.toDp() } >= 840.dp
     val animationProgress = remember { Animatable(0f, visibilityThreshold = 0.0001f) }
     val dimProgress = remember { Animatable(0f) }
     val internalVisible = remember { mutableStateOf(false) }
@@ -221,16 +222,14 @@ fun WindowDialog(
         )
         val contentAlignment = if (isLargeScreen || materialUi) Alignment.Center else Alignment.BottomCenter
         val imeBottomSafetyOffsetPx = if (imeInsets.getBottom(density) > 0) {
-            with(density) {
-                (windowInfo.containerDpSize.height * imeBottomSafetyFraction.coerceIn(0f, 1f)).toPx()
-            }
+            windowSize.height * imeBottomSafetyFraction.coerceIn(0f, 1f)
         } else {
             0f
         }
         val contentModifier = modifier
             .widthIn(max = DialogDefaults.MaxWidth)
             .heightIn(
-                max = if (isLargeScreen || materialUi) windowInfo.containerDpSize.height * (2f / 3f)
+                max = if (isLargeScreen || materialUi) windowHeight * (2f / 3f)
                 else androidx.compose.ui.unit.Dp.Unspecified,
             )
             .onGloballyPositioned { dialogHeightPx.intValue = it.size.height }
@@ -251,15 +250,24 @@ fun WindowDialog(
                             navigationBottomInsetPx + outsideMargin.height.toPx()
                         }
                     } else {
-                        windowInfo.containerDpSize.height.toPx()
+                        windowSize.height.toFloat()
                     }
-                    translationY = (1f - progress) * windowInfo.containerDpSize.height.toPx() +
+                    translationY = (1f - progress) * windowSize.height +
                         backProgress.value * maxOffset + dialogOffsetPx + imeBottomSafetyOffsetPx
                 }
             }
             .pointerInput(Unit) { detectTapGestures { /* Consume taps inside the dialog. */ } }
             .then(
-                if (materialUi && expressiveScheme != null) {
+                if (usesHyperGlass()) {
+                    Modifier.hyperGlassSurface(
+                        activeBackdrop, dialogShape,
+                        material = GlassDialogDefaults.material(),
+                        stroke = GlassDialogDefaults.stroke(),
+                        fill = GlassDialogDefaults.containerColor(),
+                    )
+                } else if (usesSoftGlass()) {
+                    Modifier.softGlassSurface(activeBackdrop, dialogShape, fill = backgroundColor, thick = true)
+                } else if (materialUi && expressiveScheme != null) {
                     Modifier
                         .shadow(16.dp, dialogShape, clip = false)
                         .clip(dialogShape)
@@ -271,11 +279,12 @@ fun WindowDialog(
                         .background(Color(onePalette.card), dialogShape)
                 } else {
                     val advancedMaterial = LocalAdvancedMaterialEnabled.current
+                    val mochi = activeBackdrop != null && usesMochiGlass()
                     Modifier
                         .clip(dialogShape)
                         .then(
                             if (advancedMaterial && activeBackdrop != null) {
-                                Modifier.drawBackdrop(
+                                Modifier.drawLiquidGlassBackdrop(
                                     backdrop = activeBackdrop,
                                     shape = { dialogShape },
                                     effects = {
@@ -286,11 +295,16 @@ fun WindowDialog(
                                     highlight = {
                                         Highlight.Default.copy(alpha = .70f)
                                     },
+                                    thick = true,
                                 )
                             } else Modifier
                         )
                         .background(
-                            color = backgroundColor.copy(alpha = if (advancedMaterial) 0.87f else 1f),
+                            color = backgroundColor.copy(alpha = when {
+                                mochi -> .30f
+                                advancedMaterial -> .87f
+                                else -> 1f
+                            }),
                             shape = dialogShape,
                         )
                 }

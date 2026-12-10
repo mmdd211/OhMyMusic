@@ -29,14 +29,20 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.CacheBitmapLoader
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import btm.m.auraplayer.AuraApplication
 import btm.m.auraplayer.MainActivity
 import btm.m.auraplayer.R
 import btm.m.auraplayer.auramix.AuraMixManager
 import btm.m.auraplayer.data.LocalAudioArtwork
 import btm.m.auraplayer.library.LibraryTrack
+import btm.m.auraplayer.data.PROVIDER_QQ
+import btm.m.auraplayer.data.Song
+import btm.m.auraplayer.data.decodeSongArtists
 import btm.m.auraplayer.ui.tr
 import btm.m.auraplayer.widget.WidgetActionReceiver
 import btm.m.auraplayer.widget.WidgetPlaybackSnapshot
@@ -47,6 +53,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import okhttp3.OkHttpClient
@@ -64,9 +71,12 @@ class PlaybackService : MediaSessionService() {
             private set
         private const val WIDGET_FALLBACK_CHANNEL_ID = "aura.widget.fallback"
         private const val WIDGET_FALLBACK_NOTIFICATION_ID = 9001
+        private const val ACTION_TOGGLE_FLOATING_LYRICS = "btm.m.auraplayer.ACTION_TOGGLE_FLOATING_LYRICS"
+        private val FLOATING_LYRICS_COMMAND = SessionCommand(ACTION_TOGGLE_FLOATING_LYRICS, android.os.Bundle.EMPTY)
     }
 
     private var session: MediaSession? = null
+    private var lastAppliedLyricsButtonActive: Boolean? = null
     private var playerInstance: ExoPlayer? = null
     private var transportInstance: btm.m.auraplayer.audio.FadingPlayer? = null
     private var usbAudioSink: btm.m.auraplayer.audio.usb.UsbExclusiveAudioSink? = null
@@ -74,10 +84,14 @@ class PlaybackService : MediaSessionService() {
     private var audioDeviceCallback: AudioDeviceCallback? = null
     private val serviceScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
     private val state by lazy { getSharedPreferences("aura.playback.queue", MODE_PRIVATE) }
+    private val playbackPreferences by lazy { PlaybackPreferences(this) }
+    private var sleepTimer: PlaybackSleepTimer? = null
+    internal val sleepTimerEnd: SleepTimerEnd? get() = sleepTimer?.end
     private var auraMix: AuraMixManager? = null
     private var neteaseScrobble: NeteaseScrobbleTracker? = null
     private var lastLibraryPlay: String? = null
     private var playbackFailureToast: Toast? = null
+    private var listeningProfile: ListeningProfileTracker? = null
     override fun onCreate() {
         super.onCreate()
         val notificationManager = getSystemService(NotificationManager::class.java)
@@ -274,9 +288,14 @@ class PlaybackService : MediaSessionService() {
         player.repeatMode = state.getInt("repeatMode", androidx.media3.common.Player.REPEAT_MODE_ALL)
             .coerceIn(androidx.media3.common.Player.REPEAT_MODE_OFF, androidx.media3.common.Player.REPEAT_MODE_ALL)
         player.shuffleModeEnabled = state.getBoolean("shuffle", false)
+        sleepTimer = PlaybackSleepTimer(player)
         auraMix = AuraMixManager(this, player, mediaSourceFactory, app.effects, app.auraMix, serviceScope)
         val scrobbleTracker = NeteaseScrobbleTracker(app).also {
             neteaseScrobble = it
+            it.syncInitial(player)
+        }
+        val profileTracker = ListeningProfileTracker(app).also {
+            listeningProfile = it
             it.syncInitial(player)
         }
         val failureSkips = PlaybackFailureSkips()
@@ -345,6 +364,7 @@ class PlaybackService : MediaSessionService() {
                 if (reason == androidx.media3.common.Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
                     failureSkips.reset()
                     scrobbleTracker.onAutoTransition(player)
+                    profileTracker.onAutoTransition(player)
                 } else {
                     app.auraSing.notifyPositionDiscontinuity(newPosition.positionMs.coerceAtLeast(0L))
                 }
@@ -355,12 +375,14 @@ class PlaybackService : MediaSessionService() {
                     app.effects.notifyTrackChanged(trackKey(player.currentMediaItem))
                     notifyAuraSingTrack(app, player)
                     scrobbleTracker.onMediaItemTransition(player)
+                    profileTracker.onMediaItemTransition(player)
                 }
                 if (events.containsAny(
                         androidx.media3.common.Player.EVENT_PLAYBACK_STATE_CHANGED,
                         androidx.media3.common.Player.EVENT_IS_PLAYING_CHANGED,
                     )) {
                     scrobbleTracker.onPlaybackStateChanged(player)
+                    profileTracker.onPlaybackStateChanged(player)
                 }
                 if (events.containsAny(
                         androidx.media3.common.Player.EVENT_MEDIA_ITEM_TRANSITION,
@@ -398,6 +420,8 @@ class PlaybackService : MediaSessionService() {
                     saveState(player)
                     WidgetUpdateCoordinator.requestUpdate(this@PlaybackService)
                     app.cutoutRingController.notifyPlaybackChanged()
+                    app.floatingLyricsController.notifyPlaybackChanged()
+                    app.hyperIslandLyricsController.notifyPlaybackChanged()
                 }
             }
         })
@@ -409,11 +433,60 @@ class PlaybackService : MediaSessionService() {
         playerInstance = player
         transportInstance = transport
         val bitmapLoader = CacheBitmapLoader(AuraMediaBitmapLoader(this, DataSourceBitmapLoader(this)))
+        val initialLyricsActive = app.floatingLyricsController.isEffectivelyActive()
+        lastAppliedLyricsButtonActive = initialLyricsActive
+        val sessionCallback = object : MediaSession.Callback {
+            override fun onConnect(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+            ): MediaSession.ConnectionResult {
+                val active = app.floatingLyricsController.isEffectivelyActive()
+                val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS
+                    .buildUpon()
+                    .add(FLOATING_LYRICS_COMMAND)
+                    .build()
+                return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                    .setAvailableSessionCommands(sessionCommands)
+                    .setMediaButtonPreferences(buildMediaButtonPreferences(active))
+                    .build()
+            }
+
+            override fun onCustomCommand(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                customCommand: SessionCommand,
+                args: android.os.Bundle,
+            ): ListenableFuture<SessionResult> {
+                if (customCommand.customAction == ACTION_TOGGLE_FLOATING_LYRICS) {
+                    app.floatingLyricsController.toggleFromMediaControl()
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                return super.onCustomCommand(session, controller, customCommand, args)
+            }
+        }
         session = MediaSession.Builder(this, transport)
             .setSessionActivity(activity)
             .setBitmapLoader(bitmapLoader)
+            .setCallback(sessionCallback)
+            .setMediaButtonPreferences(buildMediaButtonPreferences(initialLyricsActive))
             .build()
+        app.floatingLyricsController.notifyPlaybackChanged()
+        app.hyperIslandLyricsController.notifyPlaybackChanged()
         WidgetUpdateCoordinator.requestUpdate(this)
+        serviceScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(15_000L)
+                val p = playerInstance ?: continue
+                val playing = p.isPlaying || (transportInstance?.isPlayRequested == true && p.playbackState == androidx.media3.common.Player.STATE_BUFFERING)
+                if (playing &&
+                    app.desktopWidget.current.showProgress &&
+                    app.desktopWidget.current.periodicProgressRefresh &&
+                    WidgetUpdateCoordinator.hasActiveWidgets(this@PlaybackService)
+                ) {
+                    WidgetUpdateCoordinator.requestUpdate(this@PlaybackService)
+                }
+            }
+        }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
                 when (intent.action) {
@@ -504,16 +577,16 @@ class PlaybackService : MediaSessionService() {
             }
         }
         serviceScope.launch {
-            val prefs = PlaybackPreferences(this@PlaybackService)
             var lastSavedPosition = -1L
             var elapsedTicks = 0
             while (true) {
-                val deadline = prefs.sleepDeadline
+                val deadline = playbackPreferences.sleepDeadline
                 if (deadline > 0 && android.os.SystemClock.elapsedRealtime() >= deadline) {
-                    prefs.sleepDeadline = 0L
+                    playbackPreferences.sleepDeadline = 0L
                     transport.pause()
                 }
                 scrobbleTracker.onTick(player)
+                profileTracker.onTick(player)
                 elapsedTicks++
                 if (elapsedTicks >= 4 && player.isPlaying) {
                     elapsedTicks = 0
@@ -559,7 +632,7 @@ class PlaybackService : MediaSessionService() {
     internal fun currentWidgetSnapshot(): WidgetPlaybackSnapshot? {
         val player = playerInstance ?: return null
         val playRequested = transportInstance?.isPlayRequested ?: player.playWhenReady
-        return WidgetPlaybackState.fromLivePlayer(player, playRequested)
+        return WidgetPlaybackState.fromLivePlayer(this, player, playRequested)
     }
 
     internal fun currentCutoutRingPlayback(): btm.m.auraplayer.ui.CutoutRingPlaybackSnapshot? {
@@ -572,6 +645,79 @@ class PlaybackService : MediaSessionService() {
             isPlaying = player.isPlaying || (playRequested && player.playbackState == androidx.media3.common.Player.STATE_BUFFERING),
             playbackSpeed = player.playbackParameters.speed,
             artworkUri = item.mediaMetadata.artworkUri?.toString(),
+        )
+    }
+
+    internal fun currentFloatingLyricsPlayback(): btm.m.auraplayer.ui.FloatingLyricsPlaybackSnapshot? {
+        val player = playerInstance ?: return null
+        val item = player.currentMediaItem ?: return null
+        val playRequested = transportInstance?.isPlayRequested ?: player.playWhenReady
+        return btm.m.auraplayer.ui.FloatingLyricsPlaybackSnapshot(
+            song = mediaItemToSong(item),
+            positionMs = player.currentPosition.coerceAtLeast(0L),
+            durationMs = player.duration.takeIf { it > 0L } ?: 0L,
+            isPlaying = player.isPlaying || (playRequested && player.playbackState == androidx.media3.common.Player.STATE_BUFFERING),
+            playbackSpeed = player.playbackParameters.speed,
+        )
+    }
+
+    internal fun syncMediaButtonPreferences(force: Boolean = false) {
+        val activeSession = session ?: return
+        val app = application as? AuraApplication ?: return
+        val active = app.floatingLyricsController.isEffectivelyActive()
+        if (!force && lastAppliedLyricsButtonActive == active) return
+        lastAppliedLyricsButtonActive = active
+        serviceScope.launch {
+            runCatching {
+                activeSession.setMediaButtonPreferences(buildMediaButtonPreferences(active))
+            }
+        }
+    }
+
+    private fun buildMediaButtonPreferences(lyricsActive: Boolean): List<CommandButton> {
+        val iconRes = if (lyricsActive) R.drawable.ic_media_lyrics_on else R.drawable.ic_media_lyrics_off
+        val label = if (lyricsActive) {
+            tr("floating_lyrics_action_turn_off", "关闭悬浮歌词")
+        } else {
+            tr("floating_lyrics_action_turn_on", "开启悬浮歌词")
+        }
+        return listOf(
+            CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                .setCustomIconResId(iconRes)
+                .setDisplayName(label)
+                .setSessionCommand(FLOATING_LYRICS_COMMAND)
+                .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
+                .build(),
+        )
+    }
+
+    private fun mediaItemToSong(item: MediaItem): Song {
+        val md = item.mediaMetadata
+        val cloud = item.mediaId.startsWith("cloud:")
+        val isQq = item.mediaId.startsWith("cloud:qq:")
+        val itemUri = item.localConfiguration?.uri
+        val cleanUri = when {
+            !cloud -> item.mediaId.removePrefix("local:")
+            itemUri != null && itemUri.scheme == "aura" -> itemUri.buildUpon().clearQuery().build().toString()
+            isQq -> "aura://qqmusic/${item.mediaId.removePrefix("cloud:qq:")}"
+            else -> "aura://netease/${item.mediaId.removePrefix("cloud:")}"
+        }
+        val numericId = item.mediaId.removePrefix("cloud:qq:").removePrefix("cloud:").toLongOrNull()
+            ?: item.mediaId.hashCode().toLong()
+        return Song(
+            id = numericId,
+            title = md.title?.toString().orEmpty(),
+            artist = md.artist?.toString().orEmpty(),
+            album = md.albumTitle?.toString().orEmpty(),
+            albumId = md.extras?.getLong("albumId") ?: 0L,
+            artistId = md.extras?.getLong("artistId") ?: 0L,
+            duration = md.durationMs ?: 0L,
+            uri = cleanUri,
+            artwork = md.artworkUri?.toString().orEmpty(),
+            cloud = cloud,
+            artists = decodeSongArtists(md.extras?.getString("artists")),
+            provider = if (isQq) PROVIDER_QQ else "",
+            albumRemoteId = md.extras?.getString("albumRemoteId").orEmpty(),
         )
     }
 
@@ -611,6 +757,32 @@ class PlaybackService : MediaSessionService() {
                     transport.play()
                 }
             }
+            WidgetActionReceiver.ACTION_TOGGLE_FAVORITE -> {
+                val track = player.currentMediaItem?.let(LibraryTrack::from) ?: return
+                val app = application as AuraApplication
+                serviceScope.launch {
+                    app.personalLibrary.toggleFavorite(track)
+                    WidgetUpdateCoordinator.requestUpdate(this@PlaybackService)
+                }
+                return
+            }
+            WidgetActionReceiver.ACTION_CYCLE_PLAYBACK_MODE -> {
+                when {
+                    player.shuffleModeEnabled -> {
+                        player.shuffleModeEnabled = false
+                        player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
+                    }
+                    player.repeatMode == androidx.media3.common.Player.REPEAT_MODE_ONE -> {
+                        player.shuffleModeEnabled = true
+                        player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
+                    }
+                    else -> {
+                        player.shuffleModeEnabled = false
+                        player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+                    }
+                }
+                saveState(player)
+            }
         }
         WidgetUpdateCoordinator.requestUpdate(this)
     }
@@ -637,10 +809,20 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+    internal fun setSleepTimerEnd(target: SleepTimerEnd?) {
+        if (target == null) {
+            sleepTimer?.cancel()
+        } else if (sleepTimer?.start(target) == true) {
+            playbackPreferences.sleepDeadline = 0L
+        }
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         session?.player?.let(::saveState)
         if (session?.player?.playWhenReady != true) {
             neteaseScrobble?.flushOnStop()
+            listeningProfile?.flushOnStop()
             stopSelf()
         }
     }
@@ -655,6 +837,8 @@ class PlaybackService : MediaSessionService() {
         playbackFailureToast = null
         neteaseScrobble?.flushOnStop()
         neteaseScrobble = null
+        listeningProfile?.flushOnStop()
+        listeningProfile = null
         if (activeInstance === this) activeInstance = null
         usbReceiver?.let { runCatching { unregisterReceiver(it) } }
         usbReceiver = null
@@ -669,7 +853,11 @@ class PlaybackService : MediaSessionService() {
         transportInstance = null
         session?.run { saveState(player); player.release(); release() }
         session = null
+        sleepTimer = null
+        lastAppliedLyricsButtonActive = null
         (application as AuraApplication).cutoutRingController.notifyPlaybackChanged()
+        (application as AuraApplication).floatingLyricsController.notifyPlaybackChanged()
+        (application as AuraApplication).hyperIslandLyricsController.notifyPlaybackChanged()
         WidgetUpdateCoordinator.requestUpdate(this)
         super.onDestroy()
     }
@@ -711,6 +899,7 @@ class PlaybackService : MediaSessionService() {
                                 putLong("albumId", item.optLong("albumId")); putLong("artistId", item.optLong("artistId"))
                                 putLong("sourceId", item.optLong("sourceId"))
                                 putString("artists", item.optString("artists", "[]"))
+                                item.optString("albumRemoteId").takeIf(String::isNotEmpty)?.let { putString("albumRemoteId", it) }
                             })
                             .setDurationMs(item.optLong("duration", 0L))
                             .setArtworkUri(item.optString("artwork").takeIf(String::isNotBlank)?.let(Uri::parse))
@@ -737,7 +926,7 @@ class PlaybackService : MediaSessionService() {
             .putInt("index", player.currentMediaItemIndex)
             .putLong("position", player.currentPosition.coerceAtLeast(0L))
             .putBoolean("playing", player.playWhenReady && player.playbackState != androidx.media3.common.Player.STATE_ENDED)
-            .putInt("repeatMode", player.repeatMode)
+            .putInt("repeatMode", sleepTimer?.repeatModeToSave ?: player.repeatMode)
             .putBoolean("shuffle", player.shuffleModeEnabled)
         repeat(player.mediaItemCount) { index ->
             val item = player.getMediaItemAt(index)
@@ -764,6 +953,7 @@ class PlaybackService : MediaSessionService() {
                 put("artistId", md.extras?.getLong("artistId") ?: 0L)
                 put("sourceId", md.extras?.getLong("sourceId") ?: 0L)
                 put("artists", md.extras?.getString("artists") ?: "[]")
+                md.extras?.getString("albumRemoteId")?.let { put("albumRemoteId", it) }
                 put("duration", md.durationMs ?: 0L)
                 put("artwork", md.artworkUri?.toString().orEmpty())
             }.toString())

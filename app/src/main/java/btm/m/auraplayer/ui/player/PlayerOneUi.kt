@@ -58,8 +58,6 @@ import btm.m.auraplayer.R
 import btm.m.auraplayer.ui.tr
 import dev.pascal.oneuikit.MonetTones
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.More
 import kotlin.math.roundToInt
 
 private fun <T> onePlayerSpring() = spring<T>(

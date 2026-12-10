@@ -26,6 +26,12 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
     }
     internal val personalLibrary by lazy { btm.m.auraplayer.library.PersonalLibrary(this) }
     internal val playbackCatalog by lazy { btm.m.auraplayer.catalog.PlaybackCatalog(publicCatalog, personalLibrary) }
+    internal val localArtworkThumbnailCache by lazy {
+        DiskCache.Builder()
+            .directory(noBackupFilesDir.resolve(LocalArtworkThumbnail.CACHE_DIRECTORY).toOkioPath())
+            .maxSizeBytes(128L * 1024 * 1024)
+            .build()
+    }
     lateinit var nowPlaying: btm.m.auraplayer.playback.NowPlayingSettings; private set
     lateinit var rearScreen: btm.m.auraplayer.rear.RearScreenSettings; private set
     lateinit var llmTranslation: btm.m.auraplayer.lyrics.LlmTranslationSettings; private set
@@ -35,10 +41,20 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
     lateinit var auraMix: btm.m.auraplayer.auramix.AuraMixSettings; private set
     lateinit var settings: AuraSettings; private set
     lateinit var cutoutRing: CutoutRingSettings; private set
+    lateinit var desktopWidget: DesktopWidgetSettings; private set
     lateinit var cutoutRingController: btm.m.auraplayer.ui.CutoutRingOverlayController; private set
+    lateinit var lyricLibrary: btm.m.auraplayer.lyrics.LyricLibraryStore; private set
+    lateinit var lyricsRepository: btm.m.auraplayer.lyrics.LyricsRepository; private set
+    lateinit var floatingLyrics: FloatingLyricsSettings; private set
+    lateinit var floatingLyricsController: btm.m.auraplayer.ui.FloatingLyricsOverlayController; private set
+    lateinit var hyperIslandLyrics: HyperIslandLyricsSettings; private set
+    lateinit var lyriconProviderController: btm.m.auraplayer.playback.LyriconProviderController; private set
+    lateinit var hyperIslandLyricsController: btm.m.auraplayer.playback.HyperIslandLyricsController; private set
     internal lateinit var navigationMaterial: btm.m.auraplayer.ui.navigation.NavigationMaterialStore; private set
     lateinit var history: LibraryHistory; private set
+    lateinit var lyricBookmarks: LyricBookmarkStore; private set
     lateinit var neteaseListenStore: NeteaseListenStore; private set
+    lateinit var listeningProfileStore: ListeningProfileStore; private set
     lateinit var session: SecureSession; private set
     lateinit var api: NeteaseApi; private set
     lateinit var qq: QqMusicApi; private set
@@ -63,7 +79,9 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
         auraSing = btm.m.auraplayer.sing.AuraSingEngine(this)
         auraMix = btm.m.auraplayer.auramix.AuraMixSettings(this)
         history = LibraryHistory(this)
+        lyricBookmarks = LyricBookmarkStore(this)
         neteaseListenStore = NeteaseListenStore(this)
+        listeningProfileStore = ListeningProfileStore(this)
         session = SecureSession(this)
         accountsState = MultiAccountStateCodec.decode(session.read())
         cookie = accountsState.activeCookie
@@ -86,7 +104,22 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
         qq = QqMusicApi({ qqEndpoint }, { qqUin }, { qqCookie }, metadataCache = sharedMetadataCache)
         I18n.initialize(this, settings.value.language)
         cutoutRing = CutoutRingSettings(this)
+        desktopWidget = DesktopWidgetSettings(this)
         cutoutRingController = btm.m.auraplayer.ui.CutoutRingOverlayController(this, cutoutRing)
+        lyricLibrary = btm.m.auraplayer.lyrics.LyricLibraryStore(this)
+        lyricsRepository = btm.m.auraplayer.lyrics.LyricsRepository(
+            context = this,
+            llmConfigProvider = { llmTranslation.current },
+            llmApiKeyProvider = { llmTranslation.apiKeyFor() },
+            preferEmbeddedLyricsProvider = { nowPlaying.state.value.preferEmbeddedLyrics },
+            lyricLibraryProvider = { lyricLibrary },
+            preferLyricLibraryProvider = { nowPlaying.state.value.preferLyricLibrary },
+        )
+        floatingLyrics = FloatingLyricsSettings(this)
+        floatingLyricsController = btm.m.auraplayer.ui.FloatingLyricsOverlayController(this, floatingLyrics)
+        hyperIslandLyrics = HyperIslandLyricsSettings(this)
+        lyriconProviderController = btm.m.auraplayer.playback.LyriconProviderController(this)
+        hyperIslandLyricsController = btm.m.auraplayer.playback.HyperIslandLyricsController(this, hyperIslandLyrics)
         btm.m.auraplayer.download.MusicDownloads.resume(this)
         if (btm.m.auraplayer.widget.WidgetUpdateCoordinator.hasActiveWidgets(this)) {
             btm.m.auraplayer.widget.WidgetUpdateCoordinator.requestUpdate(this)
@@ -96,6 +129,7 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
         super.onConfigurationChanged(newConfig)
         if (!::settings.isInitialized) return
         cutoutRingController.onConfigurationChanged()
+        floatingLyricsController.onConfigurationChanged()
         if (btm.m.auraplayer.widget.WidgetUpdateCoordinator.hasActiveWidgets(this)) {
             btm.m.auraplayer.widget.WidgetUpdateCoordinator.requestUpdate(this)
         }
@@ -105,6 +139,7 @@ class AuraApplication : Application(), SingletonImageLoader.Factory {
             add(CloudImageResizeInterceptor())
             add(OkHttpNetworkFetcherFactory(callFactory = { CloudHttpClient.media }))
             add(LocalAudioArtworkFetcher.Factory(context))
+            add(LocalArtworkThumbnail.Factory { localArtworkThumbnailCache })
         }
         .memoryCache { MemoryCache.Builder().maxSizePercent(context, .15).build() }
         .diskCache { DiskCache.Builder().directory(cacheDir.resolve("artwork").toOkioPath()).maxSizeBytes(256L * 1024 * 1024).build() }

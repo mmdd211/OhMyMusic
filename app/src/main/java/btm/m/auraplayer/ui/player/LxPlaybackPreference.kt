@@ -26,7 +26,8 @@ import com.kyant.backdrop.Backdrop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.AppRecording
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.AppRecording
 
 @Composable
 internal fun LxPlaybackPreference(
@@ -65,7 +66,7 @@ internal fun LxPlaybackPreference(
     ).joinToString(" · ")
     val accountAvailable = model.hasLxPlaybackAccount(ref.platform)
     SheetDropdown(
-        MiuixIcons.Regular.AppRecording,
+        MiuixIcons.Symbol.AppRecording.toImageVector(),
         tr("lx_playback_source", "播放来源"),
         summary,
         backdrop,

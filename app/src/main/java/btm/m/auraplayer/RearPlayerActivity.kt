@@ -153,6 +153,8 @@ class RearPlayerActivity : ComponentActivity() {
                 androidx.compose.runtime.CompositionLocalProvider(
                     LocalAppUiStyle provides uiStyle,
                     btm.m.auraplayer.ui.LocalAdvancedMaterialEnabled provides !settings.disableAdvancedMaterial,
+                    btm.m.auraplayer.ui.LocalAppGlassMaterial provides settings.appGlassMaterial,
+                    btm.m.auraplayer.ui.LocalLiquidGlassVersion provides settings.liquidGlassVersion,
                     btm.m.auraplayer.ui.LocalAuraColorStyle provides btm.m.auraplayer.ui.AuraColorStyle(
                         mode = settings.colorExtractionMode,
                         palette = settings.palette,

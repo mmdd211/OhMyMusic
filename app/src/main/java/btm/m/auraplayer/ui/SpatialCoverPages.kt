@@ -85,7 +85,6 @@ import btm.m.auraplayer.spatialcover.SpatialModelResource
 import btm.m.auraplayer.spatialcover.SpatialModelStore
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
@@ -99,7 +98,8 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
 
@@ -872,14 +872,14 @@ fun SpatialCoverPreviewPage(cacheKey: String, back: () -> Unit) {
 private fun SpatialLiquidGlassBackButton(backdrop: com.kyant.backdrop.Backdrop, onClick: () -> Unit) {
     val surface = MiuixTheme.colorScheme.surface
     val dark = surface.luminance() < 0.5f
-    val advancedMaterial = LocalAdvancedMaterialEnabled.current && top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported()
+    val advancedMaterial = LocalAdvancedMaterialEnabled.current && top.yukonga.miuix.kmp.material.isRuntimeShaderSupported()
     Box(
         modifier = Modifier
             .size(46.dp)
             .clip(CircleShape)
             .then(
                 if (advancedMaterial) {
-                    Modifier.drawBackdrop(
+                    Modifier.drawAppGlassBackdrop(
                         backdrop = backdrop,
                         shape = { CircleShape },
                         effects = {
@@ -902,7 +902,7 @@ private fun SpatialLiquidGlassBackButton(backdrop: com.kyant.backdrop.Backdrop, 
         contentAlignment = Alignment.Center,
     ) {
         Image(
-            MiuixIcons.Regular.ChevronBackward,
+            MiuixIcons.Symbol.ChevronBackward.toImageVector(),
             tr("back", "返回"),
             Modifier.size(22.dp),
             colorFilter = ColorFilter.tint(Color.White),

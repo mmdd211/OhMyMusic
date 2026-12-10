@@ -23,7 +23,8 @@ import kotlin.math.roundToInt
 @Composable
 fun NowPlayingSettingsPage(padding: PaddingValues, open: (String) -> Unit = {}) {
     val context = LocalContext.current
-    val store = (context.applicationContext as AuraApplication).nowPlaying
+    val app = context.applicationContext as AuraApplication
+    val store = app.nowPlaying
     val state by store.state.collectAsState()
     val transition = updateTransition(state.hasBlurControl, label = "player-blur-setting")
     val blur by transition.animateFloat(transitionSpec = { tween(220) }, label = "blur") { if (it) 0f else 8f }
@@ -228,6 +229,11 @@ fun NowPlayingSettingsPage(padding: PaddingValues, open: (String) -> Unit = {}) 
                 SwitchPreference(tr("player_open_notification", "从媒体通知进入时显示正在播放界面"), checked = state.openFromNotification) { value -> store.update { it.copy(openFromNotification = value) } }
                 SwitchPreference(tr("player_show_audio_info", "正在播放界面显示音频信息"), checked = state.showAudioInfo) { value -> store.update { it.copy(showAudioInfo = value) } }
                 SwitchPreference(tr("player_swipe_tracks", "左右滑动切歌"), checked = state.swipeTracks) { value -> store.update { it.copy(swipeTracks = value) } }
+                SwitchPreference(
+                    title = tr("player_lyric_size_in_more", "在「更多」中调整歌词大小"),
+                    summary = tr("player_lyric_size_in_more_summary", "将歌词大小从歌词选项移到「更多」面板，以下拉菜单选择"),
+                    checked = state.lyricSizeInMoreSheet,
+                ) { value -> store.update { it.copy(lyricSizeInMoreSheet = value) } }
             }
         }
         item {
@@ -299,14 +305,6 @@ fun NowPlayingSettingsPage(padding: PaddingValues, open: (String) -> Unit = {}) 
                     centerValue = LYRIC_SCALE_DEFAULT_PERCENT,
                 ) { value ->
                     store.update { it.copy(bgLyricScalePercent = clampLyricScalePercent(value)) }
-                }
-                GlassDropdownPreference(
-                    title = tr("player_lyric_copy_mode", "歌词复制方式"),
-                    items = lyricCopyModeLabels(),
-                    selectedIndex = state.lyricCopyMode.ordinal,
-                    backdrop = LocalToolbarBackdrop.current,
-                ) { index ->
-                    store.update { it.copy(lyricCopyMode = LyricCopyMode.entries[index]) }
                 }
             }
         }

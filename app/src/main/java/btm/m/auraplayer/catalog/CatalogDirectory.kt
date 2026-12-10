@@ -142,7 +142,7 @@ internal suspend fun PublicCatalog.detail(entry: CatalogEntry, offset: Int): Cat
             CatalogKind.ARTIST -> qq.artistAlbums(entry.id, offset).let { result ->
                 CatalogDetail(entry.title, CloudPage(emptyList(), result.nextOffset, result.hasMore, result.total),
                     result.items.map {
-                        CatalogEntry(entry.platform, CatalogKind.ALBUM, it.platformId.ifBlank { it.id.toString() }, it.title, it.artist, it.artwork)
+                        CatalogEntry(entry.platform, CatalogKind.ALBUM, it.remoteId.ifBlank { it.id.toString() }, it.title, it.artist, it.artwork)
                     })
             }
             CatalogKind.CHART -> error("Chart directory not connected")

@@ -50,7 +50,6 @@ import btm.m.auraplayer.audio.EffectsStore
 import btm.m.auraplayer.audio.usb.UsbExclusiveStatus
 import btm.m.auraplayer.ui.navigation.NavigationStyle
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
@@ -58,7 +57,7 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 
@@ -157,7 +156,7 @@ internal fun IosUsbVolumeHud(
         label = "usbVolumeFill",
     )
 
-    val style = NavigationStyle.fromPreference(navigationStylePreference)
+    val style = NavigationStyle.fromPreference(navigationStylePreference).layoutStyle
     val material = rememberModuleNavigationMaterial(navigationStylePreference)
     val advancedMaterial = LocalAdvancedMaterialEnabled.current
     val isDarkTheme = MiuixTheme.colorScheme.surface.luminance() < 0.5f
@@ -169,7 +168,7 @@ internal fun IosUsbVolumeHud(
 
     val surfaceColor = when (style) {
         NavigationStyle.LIQUID_GLASS -> if (isDarkTheme) Color(0xFF121212).copy(alpha = 0.40f) else Color(0xFFFAFAFA).copy(alpha = 0.40f)
-        NavigationStyle.HYPER_OS_FLOATING -> if (isDarkTheme) Color.Black.copy(alpha = 0.30f) else Color(0xFFF5F5F5).copy(alpha = 0.42f)
+        NavigationStyle.HYPER_OS_FLOATING, NavigationStyle.SOFT_GLASS -> if (isDarkTheme) Color.Black.copy(alpha = 0.30f) else Color(0xFFF5F5F5).copy(alpha = 0.42f)
         NavigationStyle.HARMONY_OS_FLOATING -> if (isDarkTheme) Color.Black.copy(alpha = 0.36f) else Color(0xFFF5F5F5).copy(alpha = 0.48f)
         NavigationStyle.HYPER_OS -> if (isDarkTheme) Color(0xFF242424).copy(alpha = 0.88f) else Color(0xFFF5F5F5).copy(alpha = 0.82f)
         NavigationStyle.MATERIAL -> if (isDarkTheme) Color(0xFF282430) else Color(0xFFECE6F0)
@@ -205,7 +204,7 @@ internal fun IosUsbVolumeHud(
         val pillHeightPx = with(density) { pillHeight.toPx().coerceAtLeast(1f) }
 
         val backdropModifier = if (useEffects) {
-            Modifier.drawBackdrop(
+            Modifier.drawAppGlassBackdrop(
                 backdrop = backdrop,
                 shape = { CircleShape },
                 effects = {

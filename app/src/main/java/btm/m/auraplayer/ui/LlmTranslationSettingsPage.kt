@@ -2,18 +2,22 @@
 package btm.m.auraplayer.ui
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -21,31 +25,39 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import btm.m.auraplayer.AuraApplication
 import btm.m.auraplayer.AuraViewModel
+import btm.m.auraplayer.data.Song
 import btm.m.auraplayer.lyrics.LlmApiProvider
 import btm.m.auraplayer.lyrics.LlmEndpointSupport
+import btm.m.auraplayer.lyrics.LlmLyricLanguageSupport
 import btm.m.auraplayer.lyrics.LlmRawOutputHistoryStore
 import btm.m.auraplayer.lyrics.LlmSourceLanguage
 import btm.m.auraplayer.lyrics.LlmSystemPrompt
 import btm.m.auraplayer.lyrics.LlmTargetLanguage
 import btm.m.auraplayer.lyrics.LlmTranslationCache
+import btm.m.auraplayer.lyrics.LlmTranslationExportFormat
 import btm.m.auraplayer.lyrics.LlmTranslator
 import btm.m.auraplayer.lyrics.formatLlmCacheBytes
 import btm.m.auraplayer.lyrics.maskLlmApiKey
+import btm.m.auraplayer.lyrics.LyricParse
 import btm.m.auraplayer.playback.LyricTranslationSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -57,11 +69,49 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
     val apiKey by store.activeApiKey.collectAsState()
     val backdrop = LocalToolbarBackdrop.current
     val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
+    val playingSong = model.current
+    val playingLyrics = model.lyrics
+    val hasPlayingLyrics = remember(playingLyrics) { playingLyrics.any(LyricParse::isTranslatableLine) }
+    val canCallModel = state.enabled && state.activeModel().isNotBlank() && apiKey.isNotBlank()
+
+    var generationSong by remember { mutableStateOf<Song?>(null) }
+    var generationOpen by remember { mutableStateOf(false) }
+    var generationSource by remember { mutableStateOf(LlmSourceLanguage.AUTO) }
+    var generationTarget by remember { mutableStateOf(LlmTargetLanguage.ZH_HANS) }
+    var generationPrompt by remember { mutableStateOf("") }
+    var generating by remember { mutableStateOf(false) }
+    var generationFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(playingSong?.key, generating) {
+        if (!generating && generationSong?.key != playingSong?.key) generationOpen = false
+    }
 
     var baseUrlDialogOpen by remember { mutableStateOf(false) }
     var apiKeyDialogOpen by remember { mutableStateOf(false) }
     var stylePromptDialogOpen by remember { mutableStateOf(false) }
     var systemPromptDialogOpen by remember { mutableStateOf(false) }
+    var currentSongPrompt by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingPromptExport by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val promptExporter = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(LlmTranslationExportFormat.TXT.mimeType),
+    ) { uri ->
+        val prompt = pendingPromptExport
+        pendingPromptExport = null
+        if (uri == null || prompt == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val exported = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+                        writer.write(prompt)
+                    } ?: error("Cannot open output stream")
+                }.isSuccess
+            }
+            val message = if (exported) tr("llm_song_prompt_exported", "提示词已导出")
+            else tr("llm_cache_export_failed", "导出失败，请重试")
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     var baseUrlDraft by remember { mutableStateOf("") }
     var baseUrlError by remember { mutableStateOf<String?>(null) }
@@ -166,6 +216,36 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
         contentPadding = padding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item("llm_generate_current") {
+            SeamlessCard(
+                Modifier.fillMaxWidth(),
+                cornerRadius = 22.5.dp,
+                insideMargin = PaddingValues(0.dp),
+            ) {
+                Preference(
+                    title = tr("llm_generate_current", "立即生成当前歌曲翻译"),
+                    summary = when {
+                        playingSong == null -> tr("llm_song_prompt_no_song", "请先播放歌曲")
+                        model.lyricsLoading -> tr("lyrics_loading", "正在获取歌词…")
+                        !hasPlayingLyrics -> tr("llm_song_prompt_no_lyrics", "当前歌曲没有可翻译的歌词")
+                        !canCallModel -> tr("llm_regenerate_unavailable", "请先启用大模型翻译并完成接口与模型配置")
+                        else -> listOf(playingSong.title.ifBlank { tr("unknown_title", "未命名歌曲") }, playingSong.artist)
+                            .filter { it.isNotBlank() }.joinToString(" · ")
+                    },
+                    enabled = playingSong != null && hasPlayingLyrics && canCallModel && !generating,
+                ) {
+                    if (playingSong != null) {
+                        generationSong = playingSong
+                        generationSource = state.sourceLanguage
+                        generationTarget = LlmLyricLanguageSupport.resolveSourceAndTarget(state, playingLyrics).second
+                        generationPrompt = ""
+                        generationFailed = false
+                        generationOpen = true
+                    }
+                }
+            }
+        }
+
         // Top card deliberately omits SmallTitle per design requirement.
         item("llm_master_toggle") {
             SeamlessCard(
@@ -380,6 +460,23 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
                         ) {
                             systemPromptDialogOpen = true
                         }
+                        Preference(
+                            title = tr("llm_song_prompt", "当前歌曲翻译提示词"),
+                            summary = when {
+                                playingSong == null -> tr("llm_song_prompt_no_song", "请先播放歌曲")
+                                model.lyricsLoading -> tr("lyrics_loading", "正在获取歌词…")
+                                !hasPlayingLyrics -> tr("llm_song_prompt_no_lyrics", "当前歌曲没有可翻译的歌词")
+                                else -> tr("llm_song_prompt_summary", "复制或导出提示词，让 AI 生成可导入的翻译 JSON")
+                            },
+                            enabled = playingSong != null && hasPlayingLyrics,
+                        ) {
+                            if (playingSong != null) {
+                                LlmTranslator.buildImportPrompt(playingSong, playingLyrics, state)?.let { prompt ->
+                                    val songTitle = playingSong.title.ifBlank { tr("unknown_title", "未命名歌曲") }
+                                    currentSongPrompt = songTitle to prompt
+                                }
+                            }
+                        }
                     }
 
                     Group(tr("llm_cache_group", "缓存")) {
@@ -399,6 +496,148 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
                         }
                     }
                 }
+            }
+        }
+    }
+
+    generationSong?.let { song ->
+        val detected = remember(generationOpen, playingLyrics) {
+            if (generationOpen) LlmLyricLanguageSupport.detectLanguage(playingLyrics) else null
+        }
+        val effectiveSource = if (generationSource == LlmSourceLanguage.AUTO) detected else generationSource
+        val sameLanguage = effectiveSource?.code == generationTarget.code
+        val generationError = when {
+            sameLanguage -> tr("llm_generate_same_language", "请选择与源语言不同的目标语言")
+            generationFailed -> tr("llm_generate_failed", "生成翻译失败，请检查接口、模型或语言设置")
+            else -> null
+        }
+        OverlayBottomSheet(
+            show = generationOpen,
+            title = tr("llm_generate_current", "立即生成当前歌曲翻译"),
+            onDismissRequest = { if (!generating) generationOpen = false },
+            onDismissFinished = { generationSong = null },
+            allowDismiss = !generating,
+        ) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
+                    .padding(bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    song.title.ifBlank { tr("unknown_title", "未命名歌曲") },
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    style = MiuixTheme.textStyles.body2,
+                )
+                val sourceOptions = detected?.let {
+                    sourceLabels.toMutableList().apply {
+                        this[0] = tr("llm_generate_auto_detected", "自动检测（%s）").format(sourceLanguageLabel(it))
+                    }
+                } ?: sourceLabels
+                GlassDropdownPreference(
+                    title = tr("llm_source_language", "源语言"),
+                    items = sourceOptions,
+                    selectedIndex = generationSource.ordinal,
+                    enabled = !generating,
+                    backdrop = backdrop,
+                    showValueOnEnd = true,
+                ) { index ->
+                    generationSource = LlmSourceLanguage.entries[index]
+                    generationFailed = false
+                }
+                GlassDropdownPreference(
+                    title = tr("llm_target_language", "目标语言"),
+                    items = targetLabels,
+                    selectedIndex = generationTarget.ordinal,
+                    enabled = !generating,
+                    backdrop = backdrop,
+                    showValueOnEnd = true,
+                ) { index ->
+                    generationTarget = LlmTargetLanguage.entries[index]
+                    generationFailed = false
+                }
+                LlmAdditionalPromptField(generationPrompt, enabled = !generating) {
+                    generationPrompt = it
+                    generationFailed = false
+                }
+                generationError?.let {
+                    Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2)
+                }
+                GlassDialogButton(
+                    onClick = {
+                        keyboard?.hide()
+                        val requestConfig = state.copy(
+                            sourceLanguage = generationSource,
+                            targetLanguage = generationTarget,
+                            autoLanguageRulesEnabled = false,
+                        )
+                        val additionalPrompt = generationPrompt
+                        generationFailed = false
+                        generating = true
+                        scope.launch {
+                            try {
+                                if (model.generateCurrentLlmTranslation(song, requestConfig, additionalPrompt)) {
+                                    generationOpen = false
+                                    cacheRefreshTick++
+                                    Toast.makeText(context, tr("llm_generate_success", "翻译已生成"), Toast.LENGTH_SHORT).show()
+                                } else {
+                                    generationFailed = true
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                generationFailed = true
+                            } finally {
+                                generating = false
+                            }
+                        }
+                    },
+                    enabled = !generating && canCallModel && hasPlayingLyrics && playingSong?.key == song.key && !sameLanguage,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) {
+                    Text(if (generating) tr("llm_regenerating", "正在生成…") else tr("llm_generate_start", "生成翻译"))
+                }
+            }
+        }
+    }
+
+    currentSongPrompt?.let { (songTitle, prompt) ->
+        val title = tr("llm_song_prompt", "当前歌曲翻译提示词")
+        WindowDialog(
+            show = true,
+            title = title,
+            summary = "$songTitle\n" + tr(
+                "llm_song_prompt_dialog",
+                "将提示词发给 AI，再到「翻译缓存 → 导入翻译」粘贴 AI 返回的内容。",
+            ),
+            titleTextAlign = TextAlign.Start,
+            summaryTextAlign = TextAlign.Start,
+            onDismissRequest = { currentSongPrompt = null },
+        ) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassDialogButton(
+                    onClick = {
+                        val copied = runCatching { copyToClipboard(context, title, prompt) }.isSuccess
+                        if (copied) currentSongPrompt = null
+                        val message = if (copied) tr("copied", "已复制")
+                        else tr("llm_song_prompt_copy_failed", "复制失败，请尝试导出为 TXT")
+                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) { Text(tr("copy", "复制")) }
+                GlassDialogButton(
+                    onClick = {
+                        currentSongPrompt = null
+                        pendingPromptExport = prompt
+                        promptExporter.launch("AuraPlayer_Lyric_Translation_Prompt.txt")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(tr("llm_export_txt", "导出为 TXT")) }
+                GlassDialogButton(
+                    onClick = { currentSongPrompt = null },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(tr("cancel", "取消")) }
             }
         }
     }
@@ -582,6 +821,17 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
             }
         }
     }
+}
+
+@Composable
+internal fun LlmAdditionalPromptField(value: String, enabled: Boolean, onValueChange: (String) -> Unit) {
+    AuraTextField(
+        value = value,
+        onValueChange = { onValueChange(it.take(1200)) },
+        label = tr("llm_additional_prompt", "附加提示词（可选）"),
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp, max = 160.dp),
+    )
 }
 
 private fun sourceLanguageLabel(language: LlmSourceLanguage): String = when (language) {

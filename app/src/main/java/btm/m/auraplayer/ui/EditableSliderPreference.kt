@@ -35,6 +35,7 @@ internal fun EditableSliderPreference(
     enabled: Boolean = true,
     modifier: Modifier = Modifier,
     centerValue: Float? = null,
+    editable: Boolean = true,
 ) {
     var showValueDialog by remember { mutableStateOf(false) }
     // Asymmetric signed ranges still place their neutral value at the physical midpoint.
@@ -79,7 +80,7 @@ internal fun EditableSliderPreference(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(scheme.secondaryContainer.copy(alpha = alpha))
-                                .clickable(enabled = enabled) { showValueDialog = true }
+                                .clickable(enabled = enabled && editable) { showValueDialog = true }
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text(
@@ -130,7 +131,7 @@ internal fun EditableSliderPreference(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .clickable(enabled = enabled) { showValueDialog = true }
+                                .clickable(enabled = enabled && editable) { showValueDialog = true }
                                 .padding(horizontal = 8.dp, vertical = 2.dp),
                         )
                     }
@@ -157,7 +158,7 @@ internal fun EditableSliderPreference(
                 enabled = enabled,
                 modifier = modifier,
                 insideMargin = CompactPreferencePadding,
-                onClick = if (enabled) ({ showValueDialog = true }) else null,
+                onClick = if (enabled && editable) ({ showValueDialog = true }) else null,
             )
         }
     }

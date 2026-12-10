@@ -49,7 +49,8 @@ import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.*
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Layers
 
 internal const val AGGREGATE_SEARCH_ROUTE = "aggregate_search"
 internal const val CATALOG_DETAIL_ROUTE = "public_catalog"
@@ -89,7 +90,7 @@ internal fun MusicModeMenu(model: AuraViewModel) {
         DropdownItem(homeModeLabel(mode), selected = model.homeMode == mode, onClick = { model.selectHomeMode(mode) })
     }
     GlassIconDropdownMenu(DropdownEntry(modes), backdrop, trigger = { click, _ ->
-        GlassToolbarIconButton(MiuixIcons.Regular.Layers, tr("music_mode", "音乐模式"), onClick = click)
+        GlassToolbarIconButton(MiuixIcons.Symbol.Layers.toImageVector(), tr("music_mode", "音乐模式"), onClick = click)
     })
 }
 

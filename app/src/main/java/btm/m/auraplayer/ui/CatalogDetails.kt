@@ -49,8 +49,9 @@ import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop as rememberMiuixLayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal const val ArtistTopSongMinCardWidthDp = 220
@@ -422,7 +423,7 @@ internal fun AlbumInfoBackground(collection: MusicCollection, modifier: Modifier
             OklabThemeEngine.generatePlayerAmbient(seed, isDark = true, paletteIndex = colorStyle.palette).surface
         }
     } else {
-        Color(palette.a2.tone(14))
+        Color(palette.secondary.tone(14))
     }
     if (!LocalAdvancedMaterialEnabled.current) {
         Box(modifier.background(base))
@@ -594,8 +595,8 @@ internal fun CatalogDetailPage(
     val accent = tokens.accent
     val onAccent = tokens.onAccent
     val heroCardFill = tokens.cardFill
-    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
-    val margin = if (hasImmersiveHero) LocalAuraLayout.current.pageMargin else (configuration.screenWidthDp * .058f * 1.15f).dp
+    val layout = LocalAuraLayout.current
+    val margin = if (hasImmersiveHero) layout.pageMargin else (layout.width * .058f * 1.15f).dp
     val related = info?.albums ?: model.songs.filter { song -> tracks.any { it.artistId == song.artistId } }
         .groupBy { it.albumId }.values.map { album -> val first = album.first()
             CatalogAlbum(first.albumId, first.album, first.artwork, first.artistId, first.artist, count = album.size, tracks = album) }
@@ -607,10 +608,10 @@ internal fun CatalogDetailPage(
         cloud?.playlist?.id?.takeIf { it > 0L } ?: collection.key.substringAfterLast(':').toLongOrNull() ?: 0L
     }
     val isQqAlbum = remember(collection.key, cloud?.playlist?.provider, tracks) {
-        cloud?.playlist?.provider == "qq" || collection.key.startsWith("qqalbum:") || tracks.any { it.isQq }
+        cloud?.playlist?.provider == "qq" || collection.key.startsWith("cloud:album:qq:") || tracks.any { it.isQq }
     }
     val isCloudArtist = remember(collection.key) { collection.key.startsWith("cloud:artist:") }
-    val canSyncArtistFollow = artist && isCloudArtist && artistId > 0L && model.cloudEnabled && model.account != null
+    val canSyncArtistFollow = artist && isCloudArtist && !isQqAlbum && artistId > 0L && model.cloudEnabled && model.account != null
     val canSyncAlbumFavorite = !artist && !isQqAlbum && (cloud != null || collection.key.startsWith("cloud:album:")) &&
         albumId > 0L && model.cloudEnabled && model.account != null
     LaunchedEffect(canSyncAlbumFavorite, collection.key, albumId, model.account?.userId) {
@@ -636,7 +637,7 @@ internal fun CatalogDetailPage(
             favoritePrefs.edit().putBoolean(collection.key, remoteFollowed).apply()
         }
     }
-    fun openAlbum(album: CatalogAlbum) { model.openSongAlbum(Song(0, "", album.artist, album.title, album.id, album.artistId, uri = "", artwork = album.artwork, cloud = collection.key.startsWith("cloud:"))) }
+    fun openAlbum(album: CatalogAlbum) { model.openCatalogAlbum(album, cloud = collection.key.startsWith("cloud:")) }
     LazyColumn(pageContentModifier(), contentPadding = PaddingValues(bottom = padding.calculateBottomPadding()),
         verticalArrangement = Arrangement.spacedBy(0.dp)) {
         if (artist) item("hero") {
@@ -973,7 +974,7 @@ internal fun CatalogDetailPage(
         }
         if (artist) {
             val (artistSingles, artistAlbums) = (cloud?.albums?.takeIf { it.isNotEmpty() } ?: related).partition(::isArtistSingleOrEp)
-            val albumWidth = (configuration.screenWidthDp.dp - margin * 2 - 24.dp) / 3
+            val albumWidth = (layout.width.dp - margin * 2 - 24.dp) / 3
             if (artistAlbums.isNotEmpty()) item("artist_albums") {
                 ArtistReleaseStrip(
                     title = tr("albums", "专辑"),
@@ -1069,7 +1070,7 @@ private fun CatalogInfoArtworkCard(
         if (showDownloadButton) {
             Box(Modifier.align(Alignment.BottomEnd).padding(14.dp)) {
                 GlassToolbarIconButton(
-                    icon = MiuixIcons.Regular.Download,
+                    icon = MiuixIcons.Symbol.Download.toImageVector(),
                     description = downloadDescription,
                     backdrop = coverBackdrop,
                     collapsedFraction = 1f,
@@ -1370,7 +1371,7 @@ private fun dateText(value: Long) = java.text.DateFormat.getDateInstance(java.te
 private fun CatalogSectionLink(title: String, margin: Dp, foreground: Color, onClick: () -> Unit) {
     Row(Modifier.padding(horizontal = margin, vertical = 16.dp).clickable(onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
         Text(title, color = foreground, fontWeight = FontWeight.SemiBold, style = MiuixTheme.textStyles.title3)
-        Image(MiuixIcons.Regular.ChevronForward, title, Modifier.padding(start = 4.dp).size(18.dp),
+        Image(MiuixIcons.Symbol.ChevronForward.toImageVector(), title, Modifier.padding(start = 4.dp).size(18.dp),
             colorFilter = ColorFilter.tint(foreground.copy(alpha = .66f)))
     }
 }

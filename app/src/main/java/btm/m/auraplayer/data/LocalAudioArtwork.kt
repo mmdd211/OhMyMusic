@@ -9,13 +9,15 @@ import btm.m.auraplayer.tags.AudioTagFiles
 import coil3.ImageLoader
 import coil3.decode.DataSource
 import coil3.decode.ImageSource
+import coil3.disk.DiskCache
 import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import okio.Buffer
-import org.jaudiotagger.audio.AudioFileIO
+import okio.BufferedSink
 import java.io.File
+import java.io.IOException
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -119,21 +121,37 @@ internal class LocalAudioArtworkFetcher(
     private val context: Context,
     private val rawUri: String,
     private val options: Options,
+    private val imageLoader: ImageLoader,
 ) : Fetcher {
     override suspend fun fetch(): FetchResult? {
         val parsed = LocalAudioArtwork.parse(rawUri) ?: return null
-        val bytes = LocalAudioArtwork.cachedBytes(rawUri)
-            ?: (readEmbeddedArt(parsed.songUri) ?: readAlbumArtFallback(parsed.albumArtUri))
-                ?.also { LocalAudioArtwork.cacheBytes(rawUri, it) }
-            ?: return null
-        if (bytes.isEmpty()) return null
-        val buffer = Buffer().write(bytes)
-        return SourceFetchResult(
-            source = ImageSource(source = buffer, fileSystem = options.fileSystem),
+        LocalAudioArtwork.cachedBytes(rawUri)?.let { return bytesResult(it) }
+
+        // Keep the track URI and version in the key so each embedded cover stays distinct.
+        val policy = options.diskCachePolicy
+        val diskCache = if (parsed.version > 0 && (policy.readEnabled || policy.writeEnabled)) {
+            imageLoader.diskCache
+        } else {
+            null
+        }
+        if (policy.readEnabled) {
+            diskCache?.readLocalArtwork(rawUri)?.let { return it }
+        }
+
+        val bytes = readEmbeddedArt(parsed.songUri) ?: readAlbumArtFallback(parsed.albumArtUri) ?: return null
+        if (policy.writeEnabled && diskCache != null && bytes.size <= diskCache.maxSize) {
+            diskCache.writeLocalArtwork(rawUri) { write(bytes) }
+        }
+        LocalAudioArtwork.cacheBytes(rawUri, bytes)
+        return bytesResult(bytes)
+    }
+
+    private fun bytesResult(bytes: ByteArray): SourceFetchResult =
+        SourceFetchResult(
+            source = ImageSource(source = Buffer().write(bytes), fileSystem = options.fileSystem),
             mimeType = null,
             dataSource = DataSource.MEMORY,
         )
-    }
 
     private fun readEmbeddedArt(songUriString: String): ByteArray? {
         if (songUriString.isBlank()) return null
@@ -181,7 +199,32 @@ internal class LocalAudioArtworkFetcher(
     class Factory(private val context: Context) : Fetcher.Factory<coil3.Uri> {
         override fun create(data: coil3.Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
             if (data.scheme != LocalAudioArtwork.SCHEME) return null
-            return LocalAudioArtworkFetcher(context.applicationContext, data.toString(), options)
+            return LocalAudioArtworkFetcher(context.applicationContext, data.toString(), options, imageLoader)
         }
+    }
+}
+
+internal fun DiskCache.readLocalArtwork(key: String): SourceFetchResult? {
+    val snapshot = try {
+        openSnapshot(key)
+    } catch (_: IOException) {
+        null
+    } ?: return null
+    return SourceFetchResult(
+        source = ImageSource(file = snapshot.data, fileSystem = fileSystem, diskCacheKey = key, closeable = snapshot),
+        mimeType = null,
+        dataSource = DataSource.DISK,
+    )
+}
+
+internal fun DiskCache.writeLocalArtwork(key: String, writeImage: BufferedSink.() -> Unit) {
+    var editor: DiskCache.Editor? = null
+    try {
+        editor = openEditor(key) ?: return
+        fileSystem.write(editor.data) { writeImage() }
+        editor.commit()
+    } catch (_: IOException) {
+        // Display the artwork even if storage is unavailable.
+        runCatching { editor?.abort() }
     }
 }

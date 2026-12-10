@@ -105,7 +105,8 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import kotlin.math.roundToInt
@@ -195,7 +196,7 @@ fun RearPlayerScreen(
         resolvedAppearance.theme == PlayerTheme.MATERIAL && expressiveColors != null -> expressiveColors.onSurface
         resolvedAppearance.theme == PlayerTheme.ONE && oneUiColors != null -> oneUiColors.text
         oklabAmbient != null -> oklabAmbient.activeInk
-        isLightPalette -> Color(palette.n1.tone(10))
+        isLightPalette -> Color(palette.neutral.tone(10))
         else -> Color.White
     }
     val baseSubInk = when {
@@ -203,7 +204,7 @@ fun RearPlayerScreen(
         resolvedAppearance.theme == PlayerTheme.MATERIAL && expressiveColors != null -> expressiveColors.onSurfaceVariant
         resolvedAppearance.theme == PlayerTheme.ONE && oneUiColors != null -> oneUiColors.subText
         oklabAmbient != null -> oklabAmbient.secondaryInk
-        isLightPalette -> Color(palette.n1.tone(32)).copy(alpha = 0.86f)
+        isLightPalette -> Color(palette.neutral.tone(32)).copy(alpha = 0.86f)
         else -> Color.White.copy(alpha = 0.72f)
     }
     val ink = if (lyricInkBlend > 0.001f) lerp(baseInk, lyricSpec.inkColor, lyricInkBlend) else baseInk
@@ -890,7 +891,7 @@ fun RearPlayerScreen(
                             LocalToolbarBackdrop provides rearBackdrop,
                         ) {
                             GlassToolbarIconButton(
-                                icon = MiuixIcons.Regular.ChevronForward,
+                                icon = MiuixIcons.Symbol.ChevronForward.toImageVector(),
                                 description = tr("rear_screen_exit", "退出背屏播放器"),
                                 backdrop = rearBackdrop,
                                 collapsedFraction = 1f,

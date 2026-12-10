@@ -45,13 +45,12 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +71,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.path
@@ -108,6 +109,10 @@ import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop as rememberKyantLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
+import btm.m.auraplayer.ui.drawLiquidGlassBackdrop
+import btm.m.auraplayer.ui.NavigationBlurredBackdrop
+import btm.m.auraplayer.ui.softGlassSurface
+import btm.m.auraplayer.ui.usesMochiGlass
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
@@ -115,17 +120,15 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarDisplayMode
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.blur.Backdrop as MiuixBackdrop
 import top.yukonga.miuix.kmp.blur.drawBackdrop as drawMiuixBackdrop
-import top.yukonga.miuix.kmp.blur.textureBlurEffect
-import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -225,7 +228,8 @@ internal fun CustomNavigation(
         LocalNavigationCornerShape provides cornerShape,
     ) {
     if (tabs.isEmpty()) return@CompositionLocalProvider
-    val style = NavigationStyle.fromPreference(navigationStyle)
+    val selectedStyle = NavigationStyle.fromPreference(navigationStyle)
+    val style = selectedStyle.layoutStyle
     val scale = if (NavigationScaleSettings.supports(style)) dimensionScale else NavigationScaleSettings.Settings()
     val requestedMode = LabelMode.fromPreference(labelMode)
     val effectiveMode = requestedMode
@@ -289,6 +293,7 @@ internal fun CustomNavigation(
                 floating = style == NavigationStyle.HYPER_OS_FLOATING || style == NavigationStyle.HARMONY_OS_FLOATING || forceFloatingGlass,
                 harmonyFloating = style == NavigationStyle.HARMONY_OS_FLOATING,
                 backdrop = backdrop,
+                softGlass = selectedStyle == NavigationStyle.SOFT_GLASS,
                 blurRadius = blurRadius,
                 showIcons = effectiveMode != LabelMode.TEXT_ONLY,
                 showLabels = effectiveMode != LabelMode.ICON_ONLY,
@@ -510,8 +515,9 @@ private fun TrailingActionButton(
     val view = LocalView.current
     val density = LocalDensity.current
     val liquid = style == NavigationStyle.LIQUID_GLASS
+    val softGlass = style == NavigationStyle.SOFT_GLASS
     val harmony = style == NavigationStyle.HARMONY_OS_FLOATING || style == NavigationStyle.HYPER_OS_FLOATING
-    val floating = style == NavigationStyle.HYPER_OS_FLOATING || harmony
+    val floating = harmony || softGlass
     val useEffects = advancedMaterial && isRuntimeShaderSupported()
     val surfaceColor = action.actionBackgroundColor ?: if (action.actionFollowsNavigationBackground && !liquid) {
         when {
@@ -527,7 +533,7 @@ private fun TrailingActionButton(
         } else {
             Color(0xFFFAFAFA).copy(alpha = 0.4f)
         }
-        NavigationStyle.HYPER_OS_FLOATING -> if (isDarkTheme) {
+        NavigationStyle.HYPER_OS_FLOATING, NavigationStyle.SOFT_GLASS -> if (isDarkTheme) {
             Color.Black.copy(alpha = 0.30f)
         } else {
             Color(0xFFF5F5F5).copy(alpha = 0.42f)
@@ -560,9 +566,19 @@ private fun TrailingActionButton(
         animationSpec = spring(stiffness = 700f, dampingRatio = 0.82f),
         label = "trailingActionPressProgress",
     )
-    val surface = if (useEffects) {
-        Modifier.drawBackdrop(
+    val surface = if (useEffects && softGlass) {
+        Modifier.softGlassSurface(
             backdrop = backdrop,
+            shape = CircleShape,
+            shadow = { floatingShadow },
+            dark = isDarkTheme,
+            navigationMaterial = material,
+        )
+    } else if (useEffects) {
+        Modifier.drawLiquidGlassBackdrop(
+            backdrop = backdrop,
+            followAppGlassMaterial = false,
+            useMochi = style.followsLiquidGlassVersion,
             shape = { CircleShape },
             effects = {
                 vibrancy()
@@ -652,6 +668,7 @@ private fun HyperNavigation(
     textOnly: Boolean,
     advancedMaterial: Boolean,
     hostIsDarkTheme: Boolean,
+    softGlass: Boolean = false,
     accentColorOverride: Color? = null,
     dockedLiquidGlass: Boolean = false,
     applyNavigationBarInsets: Boolean = true,
@@ -686,6 +703,7 @@ private fun HyperNavigation(
                     tabs = tabs,
                     selectedIndex = selectedIndex,
                     backdrop = backdrop,
+                    softGlass = softGlass,
                     blurRadius = blurRadius.coerceIn(0, 40).toFloat(),
                     showIcons = showIcons,
                     showLabels = showLabels,
@@ -721,6 +739,7 @@ private fun HyperNavigation(
                         tabs = tabs,
                         selectedIndex = selectedIndex,
                         backdrop = backdrop,
+                        softGlass = softGlass,
                         blurRadius = blurRadius.coerceIn(0, 40).toFloat(),
                         showIcons = showIcons,
                         showLabels = showLabels,
@@ -747,7 +766,7 @@ private fun HyperNavigation(
                     TrailingActionButton(
                         action = trailingAction,
                         backdrop = backdrop,
-                        style = style,
+                        style = if (softGlass) NavigationStyle.SOFT_GLASS else style,
                         blurRadius = blurRadius,
                         advancedMaterial = useAdvancedMaterial,
                         isDarkTheme = isDarkTheme,
@@ -762,9 +781,11 @@ private fun HyperNavigation(
                 val standardBarShape = if (dockedLiquidGlass) RoundedCornerShape(0.dp)
                     else androidx.compose.ui.graphics.RectangleShape
                 val standardBarMaterial = if (useAdvancedMaterial) {
-                    Modifier.drawBackdrop(
+                    Modifier.drawLiquidGlassBackdrop(
                         backdrop = backdrop,
+                        followAppGlassMaterial = false,
                         shape = { standardBarShape },
+                        useMochi = dockedLiquidGlass,
                         effects = {
                             vibrancy()
                             blur(materialBlurRadius * if (dockedLiquidGlass) recipe.blur / 100f else 1f)
@@ -891,6 +912,7 @@ private fun HyperFloatingNavigationBar(
     adaptiveFloatingWidth: Boolean,
     dragWholeFloatingBar: Boolean,
     harmonyFloating: Boolean,
+    softGlass: Boolean = false,
     colorOs: Boolean = false,
     suppressShadow: Boolean = false,
     floatingShadow: Shadow = Shadow.Default,
@@ -1037,9 +1059,19 @@ private fun HyperFloatingNavigationBar(
                     spotColor = if (softBackdropShadow) Color.Black.copy(alpha = 0.1f) else shadowColor,
                 ))
                 .then(
-                    if (advancedMaterial) {
-                        Modifier.drawBackdrop(
+                    if (advancedMaterial && softGlass) {
+                        Modifier.softGlassSurface(
                             backdrop = backdrop,
+                            shape = capsule,
+                            shadow = if (suppressShadow) null else ({ floatingShadow }),
+                            dark = isDarkTheme,
+                            navigationMaterial = material,
+                        )
+                    } else if (advancedMaterial) {
+                        Modifier.drawLiquidGlassBackdrop(
+                            backdrop = backdrop,
+                            followAppGlassMaterial = false,
+                            useMochi = false,
                             shape = { capsule },
                             effects = {
                                 vibrancy()
@@ -1547,17 +1579,27 @@ private fun LiquidBottomTabs(
         Color(0xFF121212).copy(alpha = 0.4f)
     }
     val tabsBackdrop = rememberKyantLayerBackdrop()
-    val materialBackdrop = rememberKyantLayerBackdrop()
+    val mochi = advancedMaterial && usesMochiGlass(followAppGlassMaterial = false)
+    val mochiLayer = if (mochi) rememberGraphicsLayer() else null
+    val materialBackdrop = if (mochiLayer == null) rememberKyantLayerBackdrop() else {
+        rememberKyantLayerBackdrop { drawLayer(mochiLayer) }
+    }
 
     BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
+        val glassBackdrop = if (mochi) {
+            NavigationBlurredBackdrop(backdrop, material.blur, maxWidth, maxHeight, Modifier.matchParentSize())
+        } else backdrop
         val density = LocalDensity.current
         val tabWidth = with(density) {
             (constraints.maxWidth.toFloat() - 8.dp.toPx()).coerceAtLeast(1f) / tabsCount
         }
         val offsetAnimation = remember { Animatable(0f) }
-        val panelOffset by remember(density) {
+        var directOffset by remember { mutableFloatStateOf(0f) }
+        val offsetSpring = remember { spring(1f, 300f, 0.5f) }
+        val panelOffset by remember(density, constraints.maxWidth, mochi) {
             derivedStateOf {
-                val fraction = (offsetAnimation.value / constraints.maxWidth.coerceAtLeast(1))
+                val dragOffset = if (mochi) directOffset else offsetAnimation.value
+                val fraction = (dragOffset / constraints.maxWidth.coerceAtLeast(1))
                     .fastCoerceIn(-1f, 1f)
                 with(density) {
                     4.dp.toPx() * fraction.sign * EaseOut.transform(abs(fraction))
@@ -1566,8 +1608,22 @@ private fun LiquidBottomTabs(
         }
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
-        var currentIndex by remember { mutableIntStateOf(selectedTabIndex()) }
-        val dragAnimation = remember(animationScope, tabsCount) {
+        val selectedIndex = selectedTabIndex()
+        val currentOnTabSelected by rememberUpdatedState(onTabSelected)
+        val currentSelectedIndex by rememberUpdatedState(selectedTabIndex)
+        val dragAnimation = remember(animationScope, tabsCount, tabWidth, isLtr, mochi) {
+            var offsetRelease: Job? = null
+            fun releasePanel() {
+                offsetRelease?.cancel()
+                offsetRelease = animationScope.launch {
+                    if (mochi) {
+                        offsetAnimation.snapTo(directOffset)
+                        offsetAnimation.animateTo(0f, offsetSpring) { directOffset = value }
+                    } else {
+                        offsetAnimation.animateTo(0f, offsetSpring)
+                    }
+                }
+            }
             DampedDragAnimation(
                 animationScope = animationScope,
                 initialValue = selectedTabIndex().toFloat(),
@@ -1577,30 +1633,37 @@ private fun LiquidBottomTabs(
                 pressedScale = 78f / 56f,
                 onDragStopped = {
                     val target = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
-                    currentIndex = target
+                    if (target != currentSelectedIndex()) currentOnTabSelected(target)
                     animateToValue(target.toFloat())
-                    animationScope.launch {
-                        offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
-                    }
+                    releasePanel()
                 },
                 onDrag = { _, amount ->
                     updateValue(
                         (targetValue + amount.x / tabWidth * if (isLtr) 1f else -1f)
                             .fastCoerceIn(0f, (tabsCount - 1).toFloat())
                     )
-                    animationScope.launch {
+                    if (mochi) {
+                        directOffset += amount.x
+                    } else animationScope.launch {
                         offsetAnimation.snapTo(offsetAnimation.value + amount.x)
                     }
-                }
+                },
+                followFingerImmediately = mochi,
+                trackDirectVelocity = mochi,
+                onDragStarted = if (mochi) ({ _, _ -> offsetRelease?.cancel() }) else null,
+                onTap = if (mochi) ({ _, _ ->
+                    animateToValue(currentSelectedIndex().toFloat())
+                    releasePanel()
+                }) else null,
+                onDragCancelled = if (mochi) ({
+                    animateToValue(currentSelectedIndex().toFloat())
+                    releasePanel()
+                }) else null,
             )
         }
-        LaunchedEffect(selectedTabIndex) {
-            snapshotFlow { selectedTabIndex() }.collectLatest { currentIndex = it }
-        }
-        LaunchedEffect(dragAnimation) {
-            snapshotFlow { currentIndex }.drop(1).collectLatest { index ->
-                dragAnimation.animateToValue(index.toFloat())
-                onTabSelected(index)
+        LaunchedEffect(dragAnimation, selectedIndex) {
+            if (dragAnimation.targetValue != selectedIndex.toFloat()) {
+                dragAnimation.animateToValue(selectedIndex.toFloat())
             }
         }
         val interactiveHighlight = remember(animationScope, isLtr, tabWidth) {
@@ -1620,10 +1683,12 @@ private fun LiquidBottomTabs(
                     .graphicsLayer { translationX = panelOffset }
                     .then(
                         if (advancedMaterial) {
-                            Modifier.drawBackdrop(
-                                backdrop = backdrop,
+                            Modifier.drawLiquidGlassBackdrop(
+                                backdrop = glassBackdrop,
+                                followAppGlassMaterial = false,
                                 shape = { cornerShape },
                                 exportedBackdrop = materialBackdrop,
+                                exportedMochiLayer = mochiLayer,
                                 effects = {
                                     vibrancy()
                                     blur(blurRadius.toPx() * material.blur / 100f)
@@ -1667,8 +1732,7 @@ private fun LiquidBottomTabs(
                         .alpha(0f)
                         .layerBackdrop(tabsBackdrop)
                         .graphicsLayer { translationX = panelOffset }
-                        // Record only tinted labels. The selector reuses the visible
-                        // glass below instead of blurring the page a second time.
+                        // Record the tinted labels separately from the bar surface.
                         .height(56.dp * heightScale)
                         .fillMaxWidth()
                         .padding(horizontal = 4.dp)
@@ -1693,9 +1757,11 @@ private fun LiquidBottomTabs(
                 .then(dragAnimation.modifier)
                 .then(
                     if (advancedMaterial) {
-                        Modifier.drawBackdrop(
-                            backdrop = rememberCombinedBackdrop(materialBackdrop, tabsBackdrop),
+                        Modifier.drawLiquidGlassBackdrop(
+                            backdrop = if (mochi) materialBackdrop else rememberCombinedBackdrop(materialBackdrop, tabsBackdrop),
+                            followAppGlassMaterial = false,
                             shape = { cornerShape },
+                            foregroundBackdrop = if (mochi) tabsBackdrop else null,
                             effects = {
                                 val progress = dragAnimation.pressProgress
                                 lens(

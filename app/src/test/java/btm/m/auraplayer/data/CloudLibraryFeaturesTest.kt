@@ -125,6 +125,25 @@ class CloudLibraryFeaturesTest {
         assertEquals(1, albums.items.size); assertFalse(albums.hasMore); assertFalse(albums.items.single().cloud)
         assertEquals(2, localMusicSearch(songs, MusicSearchRequest("Singer", false, SearchCategory.SONG)).items.size)
         assertEquals(SearchCategory.ARTIST, localMusicSearch(songs, MusicSearchRequest("Singer", false, SearchCategory.ARTIST)).items.single().kind)
-        assertTrue(localMusicSearch(songs, MusicSearchRequest("Singer", false, SearchCategory.LYRICS)).items.isEmpty())
+    }
+
+    @Test fun localLyricMatchesRespectCategorySettingsAndAvoidDuplicateSongs() {
+        val first = Song(1, "Sunrise", "Singer", "Album", uri = "one")
+        val second = first.copy(id = 2, title = "Other title", uri = "two")
+        val songs = listOf(first, second)
+        val request = MusicSearchRequest("sunrise")
+        val match: (Song, (String) -> Boolean) -> String? = { _, matches -> "Waiting for the sunrise".takeIf(matches) }
+
+        val combined = localMusicSearch(songs, request, matchLyrics = match).items
+        assertEquals(listOf(SearchCategory.SONG, SearchCategory.LYRICS), combined.map { it.kind })
+        assertEquals(songs, combined.map { it.song })
+        val lyrics = localMusicSearch(songs, request.copy(category = SearchCategory.LYRICS), matchLyrics = match).items
+        assertEquals(songs, lyrics.map { it.song })
+        assertTrue(lyrics.all { "Waiting for the sunrise" in it.subtitle })
+
+        val disabled = localMusicSearch(songs, request, SearchSettingsConfig(searchLyrics = false)) { _, _ ->
+            error("Disabled lyric search must not read lyrics")
+        }
+        assertEquals(listOf(first), disabled.items.map { it.song })
     }
 }

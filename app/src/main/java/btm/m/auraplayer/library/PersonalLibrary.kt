@@ -36,6 +36,13 @@ internal class PersonalLibrary(private val context: Context) {
         helper.readableDatabase.rawQuery("SELECT track FROM favorites", emptyArray()).mapRows { it.getString(0) }.toSet()
     }
 
+    suspend fun isFavorite(trackKey: String): Boolean = withContext(Dispatchers.IO) {
+        helper.readableDatabase.hasFavorite(trackKey)
+    }
+
+    private fun SQLiteDatabase.hasFavorite(trackKey: String): Boolean =
+        rawQuery("SELECT 1 FROM favorites WHERE track=?", arrayOf(trackKey)).use { it.moveToFirst() }
+
     suspend fun tracksForPlatforms(platforms: Collection<MusicPlatform>): List<LibraryTrack> = withContext(Dispatchers.IO) {
         if (platforms.isEmpty()) return@withContext emptyList()
         val providers = platforms.joinToString(" OR ") { "id GLOB ?" }
@@ -49,7 +56,7 @@ internal class PersonalLibrary(private val context: Context) {
     }
 
     suspend fun toggleFavorite(track: LibraryTrack): Boolean = change {
-        val exists = rawQuery("SELECT 1 FROM favorites WHERE track=?", arrayOf(track.key)).use { it.moveToFirst() }
+        val exists = hasFavorite(track.key)
         if (exists) delete("favorites", "track=?", arrayOf(track.key))
         else {
             upsertTrack(track)

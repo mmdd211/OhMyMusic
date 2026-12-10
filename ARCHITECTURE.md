@@ -72,3 +72,10 @@
 
 - LX 运行时的 ArrayBuffer 切片支持指定字节偏移和长度。数组和 TypedArray 按元素产生字节，工具层为返回的字节数组与编码执行 128 KiB 限额。
 - `lx.env` 为 `mobile`。`bufToString(value, "binary")` 遵守移动端约定返回字节对象，需要文本编码的脚本可使用 `latin1`。桌面常用的 URL 安全 Base64、ASCII 和 UTF-16LE 编码已进入回归测试。 [移动端 preload](https://github.com/lyswhut/lx-music-mobile/blob/c7ea485b7c4009fb708c043b4003269ddbe1b54f/android/app/src/main/assets/script/user-api-preload.js) [桌面端 preload](https://github.com/lyswhut/lx-music-desktop/blob/84b463818107c13933505d937519f3554225f537/src/main/modules/userApi/renderer/preload.js)
+
+## AuraPlayer 1.0.2 同步
+
+- 主页按 OhMyMusic 的四模式状态选择内容，同时接入上游的导航材质、设置搜索和听歌档案。听歌档案沿用上游统计，独立曲库仍记录原曲的播放历史。
+- QQ 的分页保留官方歌单复制所需的远端偏移及数量，兼容上游新增的总数与分页标记。QQ 普通搜索保留网页目录回退，歌词搜索使用独立的类别与分页规则。专辑详情使用原始平台标识。
+- 播放服务同时记录听歌档案并处理已有的换源和跳过失败曲目。桌面小组件收藏按钮直接写入独立曲库。播放器里的收藏按钮继续遵循用户选定的默认收藏行为。
+- 悬浮歌词使用 Android 的浮层权限。超级岛歌词使用 HyperOS 的系统通知能力，Lyricon Provider 可供兼容的歌词应用读取。

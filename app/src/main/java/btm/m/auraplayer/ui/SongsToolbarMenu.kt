@@ -37,10 +37,11 @@ import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.data.SongSort
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.ConvertFile
-import top.yukonga.miuix.kmp.icon.extended.SelectAll
-import top.yukonga.miuix.kmp.icon.extended.Sort
+import top.yukonga.miuix.kmp.icon.symbol.ConvertFile
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.SelectAll
+import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal fun songSortLabel(sort: SongSort): String = when (sort) {
@@ -79,11 +80,11 @@ internal fun SongsToolbarMenu(
         dismiss()
     }
     val items = listOf(
-        DropdownItem(tr("refresh", "刷新"), icon = { modifier -> Image(MiuixIcons.Regular.Refresh, null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) }),
-        DropdownItem(tr("shuffle", "随机播放"), icon = { modifier -> Image(MiuixIcons.Regular.ConvertFile, null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) }),
-        DropdownItem(tr("multi_select", "多选"), icon = { modifier -> Image(MiuixIcons.Regular.SelectAll, null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) }),
+        DropdownItem(tr("refresh", "刷新"), icon = { modifier -> Image(MiuixIcons.Symbol.Refresh.toImageVector(), null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) }),
+        DropdownItem(tr("shuffle", "随机播放"), icon = { modifier -> Image(MiuixIcons.Symbol.ConvertFile.toImageVector(), null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) }),
+        DropdownItem(tr("multi_select", "多选"), icon = { modifier -> Image(MiuixIcons.Symbol.SelectAll.toImageVector(), null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) }),
         DropdownItem(tr("sort", "排序"),
-            icon = { modifier -> Image(MiuixIcons.Regular.Sort, null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) }),
+            icon = { modifier -> Image(MiuixIcons.Symbol.Sort1.toImageVector(), null, modifier.size(22.dp), colorFilter = ColorFilter.tint(iconColor)) }),
     )
     Box {
         GlassToolbarIconButton(AuraMoreHorizontalIcon, tr("more", "更多")) {

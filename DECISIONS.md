@@ -59,3 +59,8 @@
 ## 网易云官方歌单管理
 
 - 新建默认为私密，用户可切换为公开。创建校验服务端分配的 ID、名称、所有者及私密状态，改名读回新名称。删除通过完整的账号歌单分页确认目标已消失。网络结果不明时提示刷新核对，并阻止在原对话框重复提交。 [创建接口参考](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced/blob/main/module/playlist_create.js) [改名接口参考](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced/blob/main/module/playlist_name_update.js) [删除接口参考](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced/blob/main/module/playlist_delete.js)
+
+## AuraPlayer 1.0.2 同步
+
+- 从 `origin/main` 的 `96b1eca` 开始，在维护分支合并 `upstream/main` 的 `5e0261e`。应用版本为 `1.0.2`，versionCode 为 `1020039`。依赖同步至上游版本，编译 SDK 为 37.2。
+- 超级岛歌词采用系统通知和 Lyricon Provider。应用内的开源声明保留上游及新增依赖的归属。

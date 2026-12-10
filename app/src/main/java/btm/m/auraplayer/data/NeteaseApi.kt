@@ -1,5 +1,6 @@
 package btm.m.auraplayer.data
 
+import android.content.Context
 import btm.m.auraplayer.catalog.validIsrc
 import btm.m.auraplayer.playback.StreamQuality
 
@@ -79,7 +80,8 @@ class NeteaseApi(
             "recommend/resource", "personalized/playlist", "personalized/newsong",
             "recommend/songs", "banner", "banner/get", "artist/sublist",
             "album/sublist", "likelist", "user/record", "record/recent/song",
-            "record/recent/album", "dj/program" -> CloudMetadataCache.FRESH_MS
+            "record/recent/album", "dj/program", "vip/info/v2", "vip/info",
+            "digitalAlbum/purchased", "song/purchased" -> CloudMetadataCache.FRESH_MS
             else -> null
         }
 
@@ -198,6 +200,156 @@ class NeteaseApi(
         val profile = data.optJSONObject("profile") ?: throw CloudApiException(301, "SESSION_EXPIRED")
         return parseAccount(profile)
     }
+
+    suspend fun vipInfo(uid: Long = 0L, refresh: Boolean = false): CloudVipInfo = withContext(Dispatchers.IO) {
+        if (refresh) {
+            val scope = cacheScope()
+            metadataCache?.removePrefixes(listOf("$scope/vip/info/v2/", "$scope/vip/info/"))
+        }
+        val params = if (uid > 0L) mapOf("uid" to "$uid") else emptyMap()
+        val response = cloudSection { requestBlocking("vip/info/v2", params) }
+            ?: cloudSection { requestBlocking("vip/info", params) }
+            ?: return@withContext CloudVipInfo()
+        val data = response.optJSONObject("data") ?: response
+        val now = data.optLong("now", System.currentTimeMillis()).takeIf { it > 0L } ?: System.currentTimeMillis()
+        val level = data.optInt("redVipLevel", 0).coerceAtLeast(0)
+        fun isRightsActive(obj: JSONObject?): Boolean {
+            if (obj == null) return false
+            return obj.optBoolean("rights", false) || obj.optLong("expireTime", 0L) > now
+        }
+        val redplus = data.optJSONObject("redplus")
+        val associator = data.optJSONObject("associator")
+        val musicPackage = data.optJSONObject("musicPackage")
+        when {
+            isRightsActive(redplus) -> CloudVipInfo(label = "黑胶 SVIP", level = level, tier = "svip", active = true)
+            isRightsActive(associator) -> CloudVipInfo(label = "黑胶 VIP", level = level, tier = "vip", active = true)
+            isRightsActive(musicPackage) -> CloudVipInfo(label = "音乐包", level = level, tier = "music_package", active = true)
+            level > 0 -> CloudVipInfo(label = "黑胶 VIP", level = level, tier = "vip", active = false)
+            else -> CloudVipInfo()
+        }
+    }
+
+    suspend fun purchasedAlbums(offset: Int = 0, limit: Int = 30, refresh: Boolean = false): CloudPage<CloudPurchasedAlbum> =
+        withContext(Dispatchers.IO) {
+            if (refresh) {
+                metadataCache?.removePrefix("${cacheScope()}/digitalAlbum/purchased/")
+            }
+            val response = requestBlocking("digitalAlbum/purchased", mapOf("offset" to "$offset", "limit" to "$limit"))
+            val rows = response.optJSONArray("paidAlbums")
+                ?: response.optJSONArray("products")
+                ?: response.optJSONObject("data")?.optJSONArray("paidAlbums")
+                ?: response.optJSONObject("data")?.optJSONArray("products")
+                ?: JSONArray()
+            val items = (0 until rows.length()).mapNotNull { i ->
+                val o = rows.optJSONObject(i) ?: return@mapNotNull null
+                val albumObj = o.optJSONObject("album")
+                val id = o.optLong("albumId", o.optLong("id", albumObj?.optLong("id", 0L) ?: 0L))
+                if (id <= 0L) return@mapNotNull null
+                val title = o.optString("albumName")
+                    .ifBlank { o.optString("name") }
+                    .ifBlank { albumObj?.optString("name").orEmpty() }
+                if (title.isBlank()) return@mapNotNull null
+                val artistsArr = o.optJSONArray("artists") ?: albumObj?.optJSONArray("artists")
+                val artistFromArr = artistsArr?.let { arr ->
+                    (0 until arr.length()).mapNotNull { idx ->
+                        arr.optJSONObject(idx)?.optString("name")?.takeIf { it.isNotBlank() }
+                    }.joinToString(" / ")
+                }.orEmpty()
+                val artist = o.optString("artistName").ifBlank { artistFromArr }
+                val artistId = o.optLong("artistId", artistsArr?.optJSONObject(0)?.optLong("id", 0L) ?: 0L)
+                val artwork = o.optString("cover")
+                    .ifBlank { o.optString("coverUrl") }
+                    .ifBlank { o.optString("picUrl") }
+                    .ifBlank { albumObj?.optString("picUrl").orEmpty() }
+                    .replaceFirst("http://", "https://")
+                CloudPurchasedAlbum(
+                    id = id,
+                    title = title,
+                    artist = artist,
+                    artwork = artwork,
+                    artistId = artistId,
+                    boughtTime = o.optLong("boughtTime", o.optLong("createTime", 0L)),
+                    amount = o.optInt("amount", o.optInt("quantity", 1)).coerceAtLeast(1),
+                    trackCount = o.optInt("songCount", albumObj?.optInt("size", 0) ?: 0).coerceAtLeast(0),
+                )
+            }.distinctBy { it.id }
+            val hasMore = response.optBoolean("hasMore", items.size >= limit)
+            val total = response.optInt("total", response.optInt("count", 0)).takeIf { it > 0 }
+            CloudPage(items, offset + rows.length(), rows.length() > 0 && hasMore, total)
+        }
+
+    suspend fun purchasedSongs(offset: Int = 0, limit: Int = 30, refresh: Boolean = false): CloudPage<Song> =
+        withContext(Dispatchers.IO) {
+            if (refresh) {
+                metadataCache?.removePrefix("${cacheScope()}/song/purchased/")
+            }
+            val response = requestBlocking("song/purchased", mapOf("offset" to "$offset", "limit" to "$limit"))
+            val dataObj = response.optJSONObject("data")
+            val rows = dataObj?.optJSONArray("list")
+                ?: dataObj?.optJSONArray("songs")
+                ?: response.optJSONArray("data")
+                ?: response.optJSONArray("list")
+                ?: response.optJSONArray("songs")
+                ?: JSONArray()
+
+            val orderedIds = mutableListOf<Long>()
+            val directById = LinkedHashMap<Long, Song>()
+            val missingIds = LinkedHashSet<Long>()
+
+            fun extractSongJson(entry: JSONObject): JSONObject? {
+                val direct = entry.optJSONObject("simpleSong")
+                    ?: entry.optJSONObject("song")
+                    ?: entry.optJSONObject("content")
+                if (direct != null) return direct
+                val contentStr = entry.optString("content", "").trim()
+                if (contentStr.startsWith("{")) {
+                    runCatching { JSONObject(contentStr) }.getOrNull()?.let { return it }
+                }
+                return entry.takeIf { it.optLong("id", 0L) > 0L && it.optString("name").isNotBlank() }
+            }
+
+            for (i in 0 until rows.length()) {
+                val entry = rows.optJSONObject(i) ?: continue
+                val candidate = extractSongJson(entry)
+                val fallbackId = entry.optLong("songId", entry.optLong("id", entry.optLong("resourceId", 0L)))
+                val songId = candidate?.optLong("id", fallbackId)?.takeIf { it > 0L } ?: fallbackId
+                if (songId <= 0L) continue
+                orderedIds.add(songId)
+                val hasFullMeta = candidate != null &&
+                    candidate.optString("name").isNotBlank() &&
+                    (candidate.optJSONArray("ar") != null || candidate.optJSONArray("artists") != null) &&
+                    (candidate.optJSONObject("al") != null || candidate.optJSONObject("album") != null)
+                if (hasFullMeta) {
+                    val normalized = JSONObject(candidate.toString()).apply { if (optLong("id", 0L) <= 0L) put("id", songId) }
+                    runCatching { parseSongs(JSONArray().put(normalized)).firstOrNull() }.getOrNull()?.let {
+                        directById[songId] = it
+                    } ?: missingIds.add(songId)
+                } else {
+                    missingIds.add(songId)
+                }
+            }
+
+            if (missingIds.isNotEmpty()) {
+                missingIds.chunked(50).forEach { chunk ->
+                    val detailResp = cloudSection {
+                        requestBlocking("song/detail", mapOf("ids" to chunk.joinToString(",")))
+                    }
+                    val detailSongs = detailResp?.optJSONArray("songs")
+                    if (detailSongs != null && detailSongs.length() > 0) {
+                        parseSongs(detailSongs).forEach { song ->
+                            directById[song.id] = song
+                        }
+                    }
+                }
+            }
+
+            val songs = orderedIds.distinct().mapNotNull { directById[it] }
+            val hasMore = dataObj?.optBoolean("hasMore", rows.length() >= limit)
+                ?: response.optBoolean("hasMore", rows.length() >= limit)
+            val total = (dataObj?.optInt("count", dataObj.optInt("total", 0))
+                ?: response.optInt("count", response.optInt("total", 0))).takeIf { it > 0 }
+            CloudPage(songs, offset + rows.length(), rows.length() > 0 && hasMore, total)
+        }
 
     /** Parses the server's block model. We deliberately do not walk arbitrary JSON: that
      * used to turn account playlists and unrelated nested objects into fake recommendations. */
@@ -487,6 +639,35 @@ class NeteaseApi(
         }.filter { it.artwork.isNotBlank() }
     }
     suspend fun logout() { request("logout") }
+
+    internal fun cloudUploader(context: Context) = NeteaseCloudUpload(context, endpoint(), sanitizedCookie(), client)
+
+    internal suspend fun cloudDriveSongs(offset: Int, limit: Int = 50): CloudPage<Song> {
+        val response = request("user/cloud", mapOf("offset" to "$offset", "limit" to "$limit"))
+        val data = response.getJSONArray("data")
+        val songs = (0 until data.length()).mapNotNull { index ->
+            val entry = data.optJSONObject(index) ?: return@mapNotNull null
+            val details = entry.optJSONObject("simpleSong")
+            val id = details?.optLong("id")?.takeIf { it > 0 }
+                ?: entry.optLong("songId").takeIf { it > 0 }
+                ?: return@mapNotNull null
+            val song = details?.takeIf { it.optLong("id") > 0 }
+                ?.let { parseSongs(JSONArray().put(it)).single() }
+                ?: Song(id, "", "", "", uri = "aura://netease/$id", cloud = true)
+            song.copy(
+                title = entry.optString("songName").takeIf { it.isNotBlank() && it != "null" }
+                    ?: song.title.ifBlank { entry.optString("fileName") },
+                artist = song.artist.ifBlank { entry.optString("artist") },
+                album = song.album.ifBlank { entry.optString("album") },
+            )
+        }
+        val nextOffset = offset + data.length()
+        val total = response.optInt("count", -1).takeIf { it >= 0 }
+        val likelyHasMore = if (total != null) nextOffset < total else data.length() >= limit
+        val hasMore = data.length() > 0 && response.optBoolean("hasMore", likelyHasMore)
+        return CloudPage(songs, nextOffset, hasMore, total)
+    }
+
     suspend fun playlists(uid: Long, offset: Int = 0, limit: Int = 30, refresh: Boolean = false): CloudPage<CloudPlaylist> {
         require(offset >= 0 && limit in 1..100)
         if (refresh) withContext(Dispatchers.IO) { metadataCache?.removePrefix(cacheScope() + "/user/playlist/$uid/") }
@@ -954,14 +1135,19 @@ class NeteaseApi(
         val albums = parseAlbums(response.optJSONArray("hotAlbums") ?: JSONArray())
         return CloudPage(albums, offset + albums.size, albums.isNotEmpty() && response.optBoolean("more", albums.size == 30))
     }
-    suspend fun searchCategory(query: String, category: SearchCategory, offset: Int = 0): CloudPage<MusicSearchHit> {
+    suspend fun searchCategory(
+        query: String, category: SearchCategory, offset: Int = 0, searchLyrics: Boolean = true,
+    ): CloudPage<MusicSearchHit> {
+        if (category == SearchCategory.LYRICS && !searchLyrics) return CloudPage(emptyList(), offset, false)
         if (category == SearchCategory.ALL) {
             val pages = kotlinx.coroutines.coroutineScope {
-                listOf(SearchCategory.SONG, SearchCategory.ALBUM, SearchCategory.ARTIST).map { type ->
-                    async { searchCategory(query, type, 0) }
-                }.map { it.await() }
+                val metadata = listOf(SearchCategory.SONG, SearchCategory.ALBUM, SearchCategory.ARTIST).map { type ->
+                    async { searchCategory(query, type) }
+                }
+                val lyrics = if (searchLyrics) async { cloudSection { searchCategory(query, SearchCategory.LYRICS) } } else null
+                metadata.map { it.await() } + listOfNotNull(lyrics?.await())
             }
-            return CloudPage(pages.flatMap { it.items.take(6) }, 0, false)
+            return searchPreviews(pages)
         }
         val response = request(if (category == SearchCategory.VOICE) "search" else "cloudsearch",
             mapOf("keywords" to query, "type" to "${category.apiType}", "limit" to "50", "offset" to "$offset"))

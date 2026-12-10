@@ -30,7 +30,7 @@ OhMyMusic 的贡献内容遵循项目开源许可证 [GNU AGPL-3.0-or-later](LIC
 
 - Android Studio Narwhal（2025.1）或更高版本
 - JDK 21（与 CI 一致；最低要求 JDK 17+）
-- Android SDK 37
+- Android SDK 37.2
 - Android 13（API 33）及以上测试真机或模拟器
 
 在 Android Studio 中打开项目，等待 Gradle 同步完成，然后执行以下命令验证改动：

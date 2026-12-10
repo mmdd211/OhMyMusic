@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package btm.m.auraplayer.ui
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -40,6 +41,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -65,12 +68,12 @@ import btm.m.auraplayer.lyrics.LlmTranslator
 import btm.m.auraplayer.lyrics.formatLlmCacheBytes
 import btm.m.auraplayer.ui.navigation.InteractiveHighlight
 import btm.m.auraplayer.ui.player.PlayerNavigationGeometry
-import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,8 +85,12 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.ToolbarPosition
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.*
-import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.icon.symbol.SelectAll
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -104,6 +111,7 @@ fun LlmTranslationCachePage(
     val store = app.llmTranslation
     val config by store.state.collectAsState()
     val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
 
     var refreshTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(isActive) {
@@ -113,6 +121,11 @@ fun LlmTranslationCachePage(
         value = withContext(Dispatchers.IO) { LlmTranslationCache.listEntries(context.cacheDir) }
     }
     val totalBytes = remember(entries) { entries.sumOf { it.sizeBytes } }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    val filteredEntries = remember(entries, searchQuery) {
+        LlmTranslationCache.filter(entries, searchQuery)
+    }
 
     var selectionMode by remember { mutableStateOf(false) }
     var selectedKeys by remember { mutableStateOf(emptySet<String>()) }
@@ -122,6 +135,10 @@ fun LlmTranslationCachePage(
     var confirmClearAll by remember { mutableStateOf(false) }
     var selectedEntry by remember { mutableStateOf<LlmTranslationCacheEntry?>(null) }
     var pendingDeleteEntry by remember { mutableStateOf<LlmTranslationCacheEntry?>(null) }
+    var showImportOptions by remember { mutableStateOf(false) }
+    var showPasteImport by remember { mutableStateOf(false) }
+    var importText by remember { mutableStateOf("") }
+    var importTextInvalid by remember { mutableStateOf(false) }
     var pendingImportEntries by remember { mutableStateOf<List<LlmTranslationCacheEntry>?>(null) }
     var exportTarget by remember { mutableStateOf<LlmTranslationCacheEntry?>(null) }
     var pendingExportFormat by remember { mutableStateOf<LlmTranslationExportFormat?>(null) }
@@ -254,7 +271,15 @@ fun LlmTranslationCachePage(
         }
     }
 
-    BackHandler(enabled = selectionMode) { closeSelection() }
+    BackHandler(enabled = selectionMode || searchExpanded || searchQuery.isNotEmpty()) {
+        if (selectionMode) {
+            closeSelection()
+        } else {
+            searchExpanded = false
+            searchQuery = ""
+            keyboard?.hide()
+        }
+    }
 
     val playerClearance = if (model.current != null) {
         PlayerNavigationGeometry.miniHeight + PlayerNavigationGeometry.bottomSpacing + 14.dp
@@ -265,6 +290,19 @@ fun LlmTranslationCachePage(
     AppPage(
         title = tr("llm_translation_cache", "翻译缓存"),
         onBack = back,
+        header = {
+            PlaylistHeaderSearchBar(
+                query = searchQuery,
+                expanded = searchExpanded,
+                onQueryChange = { searchQuery = it },
+                onExpandedChange = { expanded ->
+                    searchExpanded = expanded
+                    if (!expanded) searchQuery = ""
+                },
+                onSearch = { keyboard?.hide() },
+                placeholder = tr("llm_cache_search_hint", "搜索歌曲、模型、语言或歌词"),
+            )
+        },
         floatingToolbarPosition = ToolbarPosition.BottomCenter,
         floatingToolbar = {
             Box(Modifier.padding(bottom = playerClearance)) {
@@ -280,17 +318,18 @@ fun LlmTranslationCachePage(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             IconButton(
-                                enabled = entries.isNotEmpty() && !busy,
+                                enabled = filteredEntries.isNotEmpty() && !busy,
                                 onClick = {
-                                    selectedKeys = if (selectedKeys.size == entries.size) {
-                                        emptySet()
+                                    val visibleKeys = filteredEntries.mapTo(linkedSetOf(), LlmTranslationCacheEntry::cacheKey)
+                                    selectedKeys = if (selectedKeys.containsAll(visibleKeys)) {
+                                        selectedKeys - visibleKeys
                                     } else {
-                                        entries.mapTo(linkedSetOf(), LlmTranslationCacheEntry::cacheKey)
+                                        selectedKeys + visibleKeys
                                     }
                                 },
                             ) {
                                 Icon(
-                                    MiuixIcons.Regular.SelectAll,
+                                    MiuixIcons.Symbol.SelectAll.toImageVector(),
                                     tr("llm_cache_select_all", "全选"),
                                     Modifier.size(26.4.dp),
                                 )
@@ -304,7 +343,7 @@ fun LlmTranslationCachePage(
                                 },
                             ) {
                                 Icon(
-                                    MiuixIcons.Regular.Download,
+                                    MiuixIcons.Symbol.Download.toImageVector(),
                                     tr("export", "导出"),
                                     Modifier.size(26.4.dp),
                                 )
@@ -314,7 +353,7 @@ fun LlmTranslationCachePage(
                                 onClick = { confirmBatchDelete = true },
                             ) {
                                 Icon(
-                                    MiuixIcons.Regular.Delete,
+                                    MiuixIcons.Symbol.Delete.toImageVector(),
                                     tr("delete", "删除"),
                                     Modifier.size(26.4.dp),
                                     tint = if (selectedKeys.isNotEmpty() && !busy) {
@@ -326,7 +365,7 @@ fun LlmTranslationCachePage(
                             }
                             IconButton(onClick = ::closeSelection) {
                                 Icon(
-                                    MiuixIcons.Regular.Close,
+                                    MiuixIcons.Symbol.Close1.toImageVector(),
                                     tr("close", "关闭"),
                                     Modifier.size(26.4.dp),
                                 )
@@ -365,15 +404,15 @@ fun LlmTranslationCachePage(
                     }
                     Preference(
                         title = tr("llm_cache_import_action", "导入翻译"),
-                        summary = tr("llm_cache_import_summary", "支持导入 JSON / MD / TXT / ZIP 格式的歌词翻译"),
+                        summary = tr("llm_cache_import_summary", "选择文件或粘贴歌词翻译文本"),
                         enabled = !busy && !selectionMode,
                     ) {
-                        importer.launch(arrayOf("*/*"))
+                        showImportOptions = true
                     }
                 }
             }
 
-            if (entries.isEmpty()) {
+            if (filteredEntries.isEmpty()) {
                 item("llm_cache_empty_card") {
                     SeamlessCard(
                         Modifier.fillMaxWidth(),
@@ -381,7 +420,11 @@ fun LlmTranslationCachePage(
                         insideMargin = PaddingValues(0.dp),
                     ) {
                         Text(
-                            tr("llm_cache_empty", "暂无大模型翻译缓存"),
+                            text = if (searchQuery.isNotBlank() && entries.isNotEmpty()) {
+                                tr("llm_cache_no_match", "没有匹配的翻译缓存")
+                            } else {
+                                tr("llm_cache_empty", "暂无大模型翻译缓存")
+                            },
                             style = MiuixTheme.textStyles.body2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 22.dp),
@@ -389,7 +432,7 @@ fun LlmTranslationCachePage(
                     }
                 }
             } else {
-                items(entries, key = LlmTranslationCacheEntry::cacheKey) { entry ->
+                items(filteredEntries, key = LlmTranslationCacheEntry::cacheKey) { entry ->
                     val title = entry.songTitle.ifBlank { tr("unknown_title", "未命名歌曲") }
                     val summary = listOf(entry.modelName, entry.artist, entry.albumTitle)
                         .filter { it.isNotBlank() }
@@ -522,6 +565,8 @@ fun LlmTranslationCachePage(
     }
 
     selectedEntry?.let { entry ->
+        var regenerateOptions by remember(entry.cacheKey) { mutableStateOf(false) }
+        var additionalPrompt by remember(entry.cacheKey) { mutableStateOf("") }
         val dialogTitle = listOf(
             entry.songTitle.ifBlank { tr("unknown_title", "未命名歌曲") },
             entry.artist,
@@ -536,13 +581,20 @@ fun LlmTranslationCachePage(
             summary = dialogSummary,
             titleTextAlign = TextAlign.Start,
             summaryTextAlign = TextAlign.Start,
-            onDismissRequest = { if (!busy) selectedEntry = null },
+            onDismissRequest = {
+                if (!busy) {
+                    if (regenerateOptions) regenerateOptions = false else selectedEntry = null
+                }
+            },
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (regenerateOptions) {
+                    LlmAdditionalPromptField(additionalPrompt, enabled = !busy) { additionalPrompt = it }
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     GlassDialogButton(
                         onClick = {
-                            val currentKey = store.apiKeyFor()
+                            val currentKey = store.apiKeyFor(config.provider)
                             if (!config.enabled || currentKey.isBlank() || config.activeModel().isBlank()) {
                                 Toast.makeText(
                                     context,
@@ -551,16 +603,32 @@ fun LlmTranslationCachePage(
                                 ).show()
                                 return@GlassDialogButton
                             }
+                            if (!regenerateOptions) {
+                                regenerateOptions = true
+                                return@GlassDialogButton
+                            }
+                            keyboard?.hide()
+                            val prompt = additionalPrompt
                             busy = true
                             scope.launch {
-                                val updated = LlmTranslator.regenerateCachedEntry(
-                                    entry = entry,
-                                    config = config,
-                                    apiKey = currentKey,
-                                    cacheRoot = context.cacheDir,
-                                )
-                                busy = false
+                                val updated = try {
+                                    LlmTranslator.regenerateCachedEntry(
+                                        entry = entry,
+                                        config = config,
+                                        apiKey = currentKey,
+                                        cacheRoot = context.cacheDir,
+                                        additionalStylePrompt = prompt,
+                                    )
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    null
+                                } finally {
+                                    busy = false
+                                }
                                 if (updated != null) {
+                                    regenerateOptions = false
+                                    additionalPrompt = ""
                                     selectedEntry = updated
                                     model.notifyLlmTranslationCacheChanged(null)
                                     refreshTick++
@@ -693,6 +761,96 @@ fun LlmTranslationCachePage(
         }
     }
 
+    WindowDialog(
+        show = showImportOptions,
+        title = tr("llm_cache_import_action", "导入翻译"),
+        titleTextAlign = TextAlign.Start,
+        onDismissRequest = { showImportOptions = false },
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            GlassDialogButton(
+                onClick = {
+                    showImportOptions = false
+                    importer.launch(arrayOf("*/*"))
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(tr("select_file", "选择文件")) }
+            GlassDialogButton(
+                onClick = {
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    importText = clipboard?.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                    importTextInvalid = false
+                    showImportOptions = false
+                    showPasteImport = true
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(tr("llm_cache_import_paste", "粘贴文本")) }
+        }
+    }
+
+    fun dismissPasteImport() {
+        showPasteImport = false
+        importText = ""
+        importTextInvalid = false
+    }
+
+    WindowDialog(
+        show = showPasteImport,
+        title = tr("llm_cache_import_paste", "粘贴文本"),
+        summary = tr("llm_cache_import_paste_hint", "自动识别 JSON、Markdown 和带时间戳的歌词文本。"),
+        titleTextAlign = TextAlign.Start,
+        summaryTextAlign = TextAlign.Start,
+        onDismissRequest = { if (!busy) dismissPasteImport() },
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            AuraTextField(
+                value = importText,
+                onValueChange = {
+                    importText = it
+                    importTextInvalid = false
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 220.dp),
+                label = tr("llm_cache_import_paste_label", "歌词翻译文本"),
+                useLabelAsPlaceholder = true,
+                enabled = !busy,
+            )
+            if (importTextInvalid) {
+                Text(
+                    tr("llm_cache_import_paste_failed", "未识别到可导入的歌词翻译，请检查粘贴内容。"),
+                    color = MiuixTheme.colorScheme.error,
+                    style = MiuixTheme.textStyles.body2,
+                )
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassDialogButton(
+                    onClick = ::dismissPasteImport,
+                    modifier = Modifier.weight(1f),
+                    enabled = !busy,
+                ) { Text(tr("cancel", "取消")) }
+                GlassDialogButton(
+                    onClick = {
+                        val text = importText
+                        val provider = config.provider
+                        busy = true
+                        scope.launch {
+                            val parsed = withContext(Dispatchers.Default) {
+                                runCatching { LlmTranslationImporter.importText(text, provider) }
+                            }
+                            busy = false
+                            parsed.onSuccess { entries ->
+                                dismissPasteImport()
+                                pendingImportEntries = entries
+                            }.onFailure { importTextInvalid = true }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    enabled = importText.isNotBlank() && !busy,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) { Text(tr("llm_cache_import_parse", "识别文本")) }
+            }
+        }
+    }
+
     pendingImportEntries?.let { candidates ->
         val previewTitles = candidates.take(5).joinToString("、") {
             it.songTitle.ifBlank { tr("unknown_title", "未命名歌曲") }
@@ -703,7 +861,7 @@ fun LlmTranslationCachePage(
             title = tr("llm_cache_import_confirm_title", "确认导入翻译"),
             summary = tr(
                 "llm_cache_import_confirm_summary",
-                "已从所选文件中解析出 %d 首歌曲的歌词翻译（%s），确定导入到翻译缓存吗？",
+                "已识别出 %d 首歌曲的歌词翻译（%s），确定导入到翻译缓存吗？",
             ).format(candidates.size, titleListText),
             titleTextAlign = TextAlign.Start,
             summaryTextAlign = TextAlign.Start,
@@ -736,7 +894,7 @@ fun LlmTranslationCachePage(
                             } else {
                                 Toast.makeText(
                                     context,
-                                    tr("llm_cache_import_failed", "导入失败，请选择有效的 JSON / MD / TXT / ZIP 文件"),
+                                    tr("llm_cache_import_write_failed", "无法保存翻译，请重试"),
                                     Toast.LENGTH_SHORT,
                                 ).show()
                             }
@@ -777,7 +935,7 @@ internal fun GlassLyricFloatingToolbar(
     val shadowColor = if (isLightTheme) Color.Gray else Color.Black
     val shape = RoundedCornerShape(50.dp)
     val glassModifier = if (backdrop != null && LocalAdvancedMaterialEnabled.current && isRuntimeShaderSupported()) {
-        Modifier.drawBackdrop(
+        Modifier.drawAppGlassBackdrop(
             backdrop = backdrop,
             shape = { shape },
             effects = {

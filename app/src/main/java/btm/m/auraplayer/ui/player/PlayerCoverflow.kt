@@ -24,7 +24,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,16 +60,16 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Precision
 import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.drawBackdrop
+import btm.m.auraplayer.ui.drawAppGlassBackdrop
 import com.kyant.backdrop.effects.blur as backdropBlur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
-import com.materialkolor.palettes.CorePalette
+import com.materialkolor.palettes.CorePalettes
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.LocalRuntimeShaderCache
-import top.yukonga.miuix.kmp.blur.highlight.Highlight as MiuixHighlight
+import top.yukonga.miuix.kmp.material.EdgeStrokes
+import top.yukonga.miuix.kmp.material.drawEdgeStroke
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan
@@ -239,7 +238,7 @@ internal fun Modifier.playerDockGlassSurface(
         else -> menuTint.copy(alpha = if (isLightDock) 0.52f else 0.26f)
     }
     return if (advancedMaterial) {
-        this.drawBackdrop(
+        this.drawAppGlassBackdrop(
             backdrop = backdrop,
             shape = { shape },
             effects = {
@@ -776,7 +775,7 @@ internal data class CoverThemeStageParams(
     val model: AuraViewModel,
     val song: Song,
     val appearance: NowPlayingConfig,
-    val coverPalette: CorePalette,
+    val coverPalette: CorePalettes,
     val expressive: PlayerExpressiveColors?,
     val oneUi: PlayerOneUiColors?,
     val backdrop: Backdrop,
@@ -1164,10 +1163,8 @@ internal fun PlayerCoverflowStage(
     }
     val cornerRadius = (metrics.cardSize * 0.088f).coerceIn(16.dp, 26.dp)
     val cardShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
-    val shaderCache = LocalRuntimeShaderCache.current
-    val highlightPaint = remember { Paint() }
     val useMiuixHighlight = advancedMaterial && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    val miuixCenteredHighlight = remember { MiuixHighlight.Default.copy(width = 0.85.dp, alpha = 0.86f) }
+    val miuixCenteredHighlight = remember { EdgeStrokes.Default.copy(width = 0.85.dp) }
 
     Box(modifier = modifier.fillMaxSize()) {
         PlayerQueueCounterBadge(
@@ -1377,7 +1374,7 @@ internal fun PlayerCoverflowStage(
                                     .matchParentSize()
                                     .drawWithContent {
                                         drawContent()
-                                        drawMiuixHighlight(miuixCenteredHighlight, cardShape, shaderCache, highlightPaint)
+                                        drawEdgeStroke(cardShape, miuixCenteredHighlight, alpha = 0.86f)
                                     },
                             )
                         } else {

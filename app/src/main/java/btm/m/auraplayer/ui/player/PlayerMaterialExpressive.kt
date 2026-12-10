@@ -66,8 +66,6 @@ import btm.m.auraplayer.R
 import btm.m.auraplayer.ui.tr
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.More
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.roundToInt
