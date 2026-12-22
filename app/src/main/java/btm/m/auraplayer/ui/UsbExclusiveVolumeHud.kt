@@ -207,6 +207,7 @@ internal fun IosUsbVolumeHud(
             Modifier.drawAppGlassBackdrop(
                 backdrop = backdrop,
                 shape = { CircleShape },
+                parameters = DefaultGlobalMaterialParameters,
                 effects = {
                     vibrancy()
                     val r = blurRadius.coerceIn(0, 40)

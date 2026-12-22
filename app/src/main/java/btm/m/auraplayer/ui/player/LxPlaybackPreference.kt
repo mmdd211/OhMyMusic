@@ -36,7 +36,6 @@ import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import btm.m.auraplayer.ui.label
 import btm.m.auraplayer.ui.tr
-import com.kyant.backdrop.Backdrop
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -47,7 +46,6 @@ import top.yukonga.miuix.kmp.icon.symbol.AppRecording
 internal fun LxPlaybackPreference(
     model: AuraViewModel,
     song: Song,
-    backdrop: Backdrop?,
     expressive: PlayerExpressiveColors?,
 ) {
     if (!song.cloud || !model.cloudEnabled) return
@@ -96,7 +94,6 @@ internal fun LxPlaybackPreference(
         MiuixIcons.Symbol.AppRecording.toImageVector(),
         tr("lx_playback_source", "播放来源"),
         summary,
-        backdrop,
         DropdownEntry(buildList {
             if (issue != null) add(DropdownItem(issue, enabled = false))
             if (traces.isNotEmpty()) add(DropdownItem(tr("lx_attempt_history", "音源尝试记录"), onClick = {
@@ -169,7 +166,6 @@ internal fun LxPlaybackPreference(
                 MiuixIcons.Symbol.AppRecording.toImageVector(),
                 tr("lx_recent_playbacks", "最近的播放尝试"),
                 "#$session · ${trace.platform.label()}",
-                backdrop,
                 DropdownEntry(traces.entries.toList().asReversed().map { (id, entry) ->
                     DropdownItem("#$id · ${entry.platform.label()}", selected = id == session, onClick = { selectedTrace = id })
                 }),

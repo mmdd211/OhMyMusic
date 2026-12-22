@@ -32,6 +32,7 @@ import btm.m.auraplayer.rear.RearColorMode
 import btm.m.auraplayer.rear.RearScreenLauncher
 import btm.m.auraplayer.ui.AppUiStyle
 import btm.m.auraplayer.ui.LocalAppUiStyle
+import btm.m.auraplayer.ui.ProvideHdrHighlights
 import btm.m.auraplayer.ui.player.RearPlayerScreen
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
@@ -155,17 +156,27 @@ class RearPlayerActivity : ComponentActivity() {
                     btm.m.auraplayer.ui.LocalAdvancedMaterialEnabled provides !settings.disableAdvancedMaterial,
                     btm.m.auraplayer.ui.LocalAppGlassMaterial provides settings.appGlassMaterial,
                     btm.m.auraplayer.ui.LocalLiquidGlassVersion provides settings.liquidGlassVersion,
+                    btm.m.auraplayer.ui.LocalGlobalMaterialParameters provides btm.m.auraplayer.ui.rememberGlobalMaterialParameters(),
                     btm.m.auraplayer.ui.LocalAuraColorStyle provides btm.m.auraplayer.ui.AuraColorStyle(
                         mode = settings.colorExtractionMode,
                         palette = settings.palette,
                     ),
                 ) {
-                    RearPlayerScreen(
-                        model = model,
-                        isAodMode = isAodMode,
-                        onKeepScreenOn = ::setKeepScreenOn,
-                        onExit = ::finishAndRemoveTask,
-                    )
+                    ProvideHdrHighlights(
+                        window,
+                        requested = settings.hdrHighlights && !isAodMode,
+                        coverArt = settings.hdrCoverArt,
+                        controlPeakGain = settings.hdrControlPeakGain,
+                    ) {
+                        btm.m.auraplayer.ui.ProvideAuraHaptics {
+                            RearPlayerScreen(
+                                model = model,
+                                isAodMode = isAodMode,
+                                onKeepScreenOn = ::setKeepScreenOn,
+                                onExit = ::finishAndRemoveTask,
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -21,7 +21,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.catalog.MusicPlatform
@@ -409,7 +408,7 @@ internal fun LibraryNameDialog(
     close: () -> Unit,
     confirm: () -> Unit,
 ) {
-    WindowDialog(show, title = title, titleTextAlign = TextAlign.Start, onDismissRequest = close) {
+    WindowDialog(show, title = title, onDismissRequest = close) {
         AuraTextField(name, { change(it.take(100)) }, Modifier.fillMaxWidth(), singleLine = true, label = tr("playlist_name", "歌单名称"))
         LibraryDialogButtons(close, confirm, enabled = name.isNotBlank())
     }
@@ -417,7 +416,7 @@ internal fun LibraryNameDialog(
 
 @Composable
 internal fun LibraryConfirmDialog(show: Boolean, title: String, summary: String?, close: () -> Unit, confirm: () -> Unit) {
-    WindowDialog(show, title = title, summary = summary, titleTextAlign = TextAlign.Start, summaryTextAlign = TextAlign.Start, onDismissRequest = close) {
+    WindowDialog(show, title = title, summary = summary, onDismissRequest = close) {
         LibraryDialogButtons(close, confirm)
     }
 }

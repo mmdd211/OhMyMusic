@@ -1,5 +1,19 @@
 package btm.m.auraplayer.ui
 
+import android.os.PersistableBundle
+import android.content.ClipDescription
+import ui.feice.mochi.basic.MochiSheetScaffold
+import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.theme.LocalContentColor
+import ui.feice.mochi.theme.MochiTheme
+import top.yukonga.miuix.kmp.icon.symbol.Copy
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.foundation.Image
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -8,20 +22,19 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.Text as MochiText
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -86,7 +99,7 @@ fun SwitchUserPage(model: AuraViewModel, padding: PaddingValues, isQq: Boolean =
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (accounts.isNotEmpty()) {
             item {
-                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
+                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
                     accounts.forEach { item ->
                         Row(
                             modifier = Modifier
@@ -117,7 +130,7 @@ fun SwitchUserPage(model: AuraViewModel, padding: PaddingValues, isQq: Boolean =
             }
         }
         item {
-            SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
+            SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
                 Preference(tr("add_account", "添加账号")) {
                     if (isQq) {
                         officialLoginLauncher.launch(OfficialLoginActivity.createIntent(context, clearCookies = true, provider = "qq"))
@@ -202,8 +215,6 @@ fun SwitchUserPage(model: AuraViewModel, padding: PaddingValues, isQq: Boolean =
         show = confirmDeleteAccount != null,
         title = tr("delete_account_confirm", "删除该账号？"),
         summary = deleteDialogAccount?.let { "${it.nickname} · ${it.userId}" },
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
         onDismissRequest = { confirmDeleteAccount = null },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -222,102 +233,88 @@ fun SwitchUserPage(model: AuraViewModel, padding: PaddingValues, isQq: Boolean =
         }
     }
 
-    WindowDialog(
+    val rawCookie = cookiesDialogAccount?.cookie.orEmpty()
+    val cookieLines = remember(rawCookie) { MultiAccountStateCodec.splitCookieLines(rawCookie) }
+    AuraMochiSheet(
         show = cookiesAccount != null,
-        title = tr("cookies_title", "Cookies"),
-        titleTextAlign = TextAlign.Start,
         onDismissRequest = { cookiesAccount = null },
+        initiallyExpanded = true,
     ) {
-        val cookieTarget = cookiesDialogAccount
-        val rawCookie = cookieTarget?.cookie.orEmpty()
-        val lines = remember(rawCookie) { MultiAccountStateCodec.splitCookieLines(rawCookie) }
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        AuraMochiSheetScaffold(
+            modifier = Modifier.fillMaxSize(),
+            header = {
+                val copyLabel = tr("copy_all", "全部复制")
+                AuraMochiSheetHeader(
+                    title = tr("cookies_title", "Cookies"),
+                    onClose = { cookiesAccount = null },
+                    onConfirm = null,
+                    trailingActions = {
+                        MochiBarIconButton(
+                            enabled = rawCookie.isNotBlank(),
+                            modifier = Modifier.semantics { contentDescription = copyLabel },
+                            onClick = {
+                                copyCookieText(context, "cookies", rawCookie)
+                                Toast.makeText(context, tr("copied_all_cookies", "已复制全部 Cookies"), Toast.LENGTH_SHORT).show()
+                            },
+                        ) {
+                            Image(
+                                MiuixIcons.Symbol.Copy.toImageVector(), null, Modifier.size(22.dp),
+                                colorFilter = ColorFilter.tint(LocalContentColor.current),
+                            )
+                        }
+                    },
+                )
+            },
         ) {
-            Text(
-                text = tr("long_press_copy_line", "长按任意一行可复制该条 Cookie"),
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                textAlign = TextAlign.Start,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 260.dp)
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (lines.isEmpty()) {
-                    Text(
-                        text = tr("no_cookies", "暂无 Cookies"),
-                        style = MiuixTheme.textStyles.body2,
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else {
-                    lines.forEach { line ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MiuixTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f))
+            cookiesDialogAccount?.let { target ->
+                MochiText(
+                    "${target.nickname} · ${target.userId}",
+                    style = MochiTheme.textStyles.titleMedium,
+                )
+            }
+            if (cookieLines.isEmpty()) {
+                MochiText(tr("no_cookies", "暂无 Cookies"), color = MochiTheme.colorScheme.onSurfaceVariant)
+            } else {
+                MochiText(
+                    tr("long_press_copy_line", "长按任意一行可复制该条 Cookie"),
+                    style = MochiTheme.textStyles.bodyMedium,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                )
+                AuraSheetListCard(animateHeight = false) {
+                    cookieLines.forEach { line ->
+                        MochiText(
+                            line,
+                            modifier = Modifier.fillMaxWidth()
                                 .combinedClickable(
                                     onClick = {},
+                                    onLongClickLabel = tr("copy", "复制"),
                                     onLongClick = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         copyCookieText(context, "cookie", line)
                                         Toast.makeText(context, tr("copied_cookie_line", "已复制该行 Cookie"), Toast.LENGTH_SHORT).show()
                                     },
-                                )
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            Text(
-                                text = line,
-                                style = MiuixTheme.textStyles.body2,
-                                textAlign = TextAlign.Start,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                                ).padding(horizontal = 16.dp, vertical = 12.dp),
+                            style = MochiTheme.textStyles.bodyMedium,
+                        )
                     }
-                }
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlassDialogButton(
-                    onClick = { cookiesAccount = null },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(tr("cancel", "取消"))
-                }
-                GlassDialogButton(
-                    onClick = {
-                        if (rawCookie.isNotBlank()) {
-                            copyCookieText(context, "cookies", rawCookie)
-                            Toast.makeText(context, tr("copied_all_cookies", "已复制全部 Cookies"), Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                    enabled = rawCookie.isNotBlank(),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text(tr("copy_all", "复制全部"))
                 }
             }
         }
     }
 
-    WindowDialog(
+    AuraInputSheet(
         show = showingAddPhone,
         title = tr("add_account", "添加账号"),
-        titleTextAlign = TextAlign.Start,
         onDismissRequest = { showingAddPhone = false },
+        onConfirm = {
+            model.login(phone, country, captcha) { showingAddPhone = false }
+            captcha = ""
+        },
+        confirmEnabled = !model.cloudBusy && phone.length >= 5 && captcha.length >= 4 &&
+            country.isNotBlank() && model.app.endpoint.isNotBlank(),
+        confirmLabel = tr("login", "登录"),
     ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            AuraTextField(
+            MochiFormField(
                 country,
                 { country = it.filter(Char::isDigit).take(4) },
                 label = tr("country_code", "国际区号"),
@@ -325,7 +322,7 @@ fun SwitchUserPage(model: AuraViewModel, padding: PaddingValues, isQq: Boolean =
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 modifier = Modifier.fillMaxWidth(),
             )
-            AuraTextField(
+            MochiFormField(
                 phone,
                 { phone = it.filter(Char::isDigit).take(20) },
                 label = tr("phone", "手机号"),
@@ -333,14 +330,15 @@ fun SwitchUserPage(model: AuraViewModel, padding: PaddingValues, isQq: Boolean =
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 modifier = Modifier.fillMaxWidth(),
             )
-            GlassDialogButton(
+            MochiButton(
                 onClick = { model.sendCaptcha(phone, country) },
                 modifier = Modifier.fillMaxWidth(),
                 enabled = model.smsRemaining == 0 && !model.cloudBusy && phone.length >= 5 && country.isNotBlank() && model.app.endpoint.isNotBlank(),
+                style = MochiButtonStyle.Tonal,
             ) {
-                Text(if (model.smsRemaining > 0) "${model.smsRemaining}s" else tr("send_captcha", "获取验证码"))
+                MochiText(if (model.smsRemaining > 0) "${model.smsRemaining}s" else tr("send_captcha", "获取验证码"))
             }
-            AuraTextField(
+            MochiFormField(
                 captcha,
                 { captcha = it.filter(Char::isDigit).take(8) },
                 label = tr("captcha", "验证码"),
@@ -348,29 +346,17 @@ fun SwitchUserPage(model: AuraViewModel, padding: PaddingValues, isQq: Boolean =
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlassDialogButton({ showingAddPhone = false }, Modifier.weight(1f)) {
-                    Text(tr("cancel", "取消"))
-                }
-                GlassDialogButton(
-                    onClick = {
-                        model.login(phone, country, captcha) {
-                            showingAddPhone = false
-                        }
-                        captcha = ""
-                    },
-                    modifier = Modifier.weight(1f),
-                    enabled = !model.cloudBusy && phone.length >= 5 && captcha.length >= 4 && country.isNotBlank() && model.app.endpoint.isNotBlank(),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text(if (model.cloudBusy) tr("connecting", "正在连接…") else tr("login", "登录"))
-                }
+            if (model.cloudBusy) {
+                MochiText(tr("connecting", "正在连接…"))
             }
-        }
     }
 }
 
 private fun copyCookieText(context: Context, label: String, text: String) {
     val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    manager.setPrimaryClip(ClipData.newPlainText(label, text))
+    val clip = ClipData.newPlainText(label, text)
+    clip.description.extras = PersistableBundle().apply {
+        putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+    }
+    manager.setPrimaryClip(clip)
 }

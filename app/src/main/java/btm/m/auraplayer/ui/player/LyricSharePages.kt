@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package btm.m.auraplayer.ui.player
 
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiSwitch
+import ui.feice.mochi.basic.Text as MochiText
+import ui.feice.mochi.theme.MochiTheme
 import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
@@ -143,12 +148,14 @@ internal fun LyricShareRoute(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val transition = LocalLyricShareTransition.current
-    val externalDraft = model.lyricShareDraft
+    // Each share page keeps its own input when another is opened from the bookmarks page.
+    val externalDraft = remember { model.lyricShareDraft }
+    val initialIndex = remember { model.lyricShareInitialIndex }
     val lines = externalDraft?.lines ?: model.lyrics
     var selected by rememberSaveable(externalDraft?.song?.key, externalDraft?.lines?.size) {
         mutableStateOf(
-            if (externalDraft != null) externalDraft.lines.indices.toSet()
-            else model.lyricShareInitialIndex.takeIf { it in lines.indices }?.let { setOf(it) } ?: emptySet(),
+            if (externalDraft?.startInPosterStudio == true) lines.indices.toSet()
+            else initialIndex.takeIf { it in lines.indices }?.let { setOf(it) } ?: emptySet(),
         )
     }
     val sharePrefs = remember(context) { LyricSharePreferences(context) }
@@ -163,7 +170,7 @@ internal fun LyricShareRoute(
         mutableStateOf(externalDraft?.startInPosterStudio == true)
     }
     DisposableEffect(Unit) {
-        onDispose { model.clearLyricShareDraft() }
+        onDispose { externalDraft?.let(model::clearLyricShareDraft) }
     }
     var templateId by rememberSaveable { mutableStateOf(LyricShareTemplateId.AURA_MESH) }
     val nowPlayingConfig by model.app.nowPlaying.state.collectAsState()
@@ -300,7 +307,7 @@ internal fun LyricShareRoute(
         song != null && selectedLinesSnapshot.isNotEmpty() &&
             model.lyricBookmarks.findMatching(song.key, selectedLinesSnapshot) != null
     }
-    var didInitialCenter by rememberSaveable(song?.key, model.lyricShareInitialIndex) { mutableStateOf(false) }
+    var didInitialCenter by rememberSaveable(song?.key, initialIndex) { mutableStateOf(false) }
     val lyricListState = rememberLazyListState()
     val artwork = song?.artwork.orEmpty()
     val coverBitmap by produceState<ImageBitmap?>(null, artwork, context) {
@@ -406,8 +413,8 @@ internal fun LyricShareRoute(
         },
         actions = {
             if (generated) {
-                GlassToolbarIconButton(MiuixIcons.Symbol.Remove1.toImageVector(), tr("export", "导出")) {
-                    if (busy || posterLayer.size.width <= 0 || posterLayer.size.height <= 0) return@GlassToolbarIconButton
+                MochiToolbarIconButton(MiuixIcons.Symbol.Remove1.toImageVector(), tr("export", "导出")) {
+                    if (busy || posterLayer.size.width <= 0 || posterLayer.size.height <= 0) return@MochiToolbarIconButton
                     scope.launch {
                         busy = true
                         try {
@@ -423,7 +430,7 @@ internal fun LyricShareRoute(
                     }
                 }
             } else if (onOpenBookmarks != null) {
-                GlassToolbarIconButton(
+                MochiToolbarIconButton(
                     MiuixIcons.Symbol.Bookmark.toImageVector(),
                     tr("lyric_bookmarks", "歌词收藏夹"),
                 ) {
@@ -434,8 +441,8 @@ internal fun LyricShareRoute(
         floatingToolbarPosition = ToolbarPosition.BottomCenter,
         floatingToolbar = {
             Box(
-                Modifier.fillMaxWidth().padding(end = 16.dp, bottom = 12.dp),
-                contentAlignment = Alignment.CenterEnd,
+                Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 AnimatedVisibility(
                     visible = !generated && selected.isNotEmpty(),
@@ -523,7 +530,7 @@ internal fun LyricShareRoute(
                 SelectLyricsStep(
                     lines = lines,
                     selected = selected,
-                    initialIndex = model.lyricShareInitialIndex,
+                    initialIndex = initialIndex,
                     listState = lyricListState,
                     didInitialCenter = didInitialCenter,
                     onInitialCentered = { didInitialCenter = true },
@@ -607,19 +614,37 @@ internal fun LyricShareRoute(
         }
     }
 
-    WindowDialog(
+    AuraInputSheet(
         show = customFontDialogOpen,
-        onDismissRequest = { if (!pickingFont) customFontDialogOpen = false },
+        title = tr("share_select_custom_font", "选择自定义字体"),
+        dismissEnabled = !pickingFont,
+        confirmEnabled = !pickingFont,
+        confirmLabel = tr("save", "保存"),
+        onDismissRequest = { customFontDialogOpen = false },
+        onConfirm = {
+            val selectedFile = draftFontFile
+            val selectedName = draftFontName
+            val selectedFamily = draftFontFamily
+            customFontTouched = true
+            customFontFamily = selectedFamily
+            customFontName = selectedName
+            customFontDialogOpen = false
+            scope.launch {
+                if (selectedFile != null && selectedName != null) {
+                    sharePrefs.saveCustomFont(selectedFile, selectedName)
+                    copyFontToDownloadsFolder(context, selectedFile, selectedName)
+                    scannedFonts = scanDownloadFonts(context)
+                } else if (selectedFamily == null) {
+                    sharePrefs.clearCustomFont()
+                }
+            }
+        },
     ) {
-        Column(
-            Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Box(
                 Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(MiuixTheme.colorScheme.surfaceContainer)
+                    .background(sheetCardColor(MochiTheme.colorScheme.surfaceContainer))
                     .padding(horizontal = 16.dp, vertical = 18.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -638,7 +663,7 @@ internal fun LyricShareRoute(
                 } else {
                     Text(
                         text = tr("share_no_font_imported", "未导入字体"),
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
                         fontSize = 14.sp,
                         textAlign = TextAlign.Start,
                     )
@@ -646,7 +671,7 @@ internal fun LyricShareRoute(
             }
             Text(
                 text = draftFontName ?: tr("share_tap_select_file", "点击下方的按钮选择文件"),
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = MochiTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -656,84 +681,64 @@ internal fun LyricShareRoute(
                     "share_custom_font_folder_hint",
                     "字体菜单会继续读取此前保存的字体。新导入的字体会复制到 Download/OhMyMusic/Fonts。",
                 ),
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = .85f),
+                color = MochiTheme.colorScheme.onSurfaceVariant.copy(alpha = .85f),
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlassDialogButton(
-                    onClick = { pickCustomFont.launch(arrayOf("*/*")) },
-                    modifier = Modifier.weight(1f),
+            AuraSheetListCard {
+                MochiSheetListRow(
+                    title = tr("select_file", "选择文件"),
+                    chevron = true,
                     enabled = !pickingFont,
-                ) {
-                    Text(tr("select_file", "选择文件"))
-                }
-                GlassDialogButton(
+                    onClick = { pickCustomFont.launch(arrayOf("*/*")) },
+                )
+                MochiSheetListRow(
+                    title = tr("share_clear_image", "清除"),
+                    enabled = !pickingFont && draftFontFamily != null,
                     onClick = {
                         draftFontFamily = null
                         draftFontName = null
                         draftFontFile = null
                     },
-                    modifier = Modifier.weight(1f),
-                    enabled = !pickingFont && draftFontFamily != null,
-                ) {
-                    Text(tr("share_clear_image", "清除"))
-                }
-            }
-            GlassDialogButton(
-                onClick = {
-                    val selectedFile = draftFontFile
-                    val selectedName = draftFontName
-                    val selectedFamily = draftFontFamily
-                    customFontTouched = true
-                    customFontFamily = selectedFamily
-                    customFontName = selectedName
-                    customFontDialogOpen = false
-                    scope.launch {
-                        if (selectedFile != null && selectedName != null) {
-                            sharePrefs.saveCustomFont(selectedFile, selectedName)
-                            copyFontToDownloadsFolder(context, selectedFile, selectedName)
-                            scannedFonts = scanDownloadFonts(context)
-                        } else if (selectedFamily == null) {
-                            sharePrefs.clearCustomFont()
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !pickingFont,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) {
-                Text(tr("save", "保存"))
-            }
-            GlassDialogButton(
-                onClick = { customFontDialogOpen = false },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !pickingFont,
-            ) {
-                Text(tr("cancel", "取消"))
+                )
             }
         }
     }
 
-    WindowDialog(
+    AuraInputSheet(
         show = customBgDialogOpen,
-        onDismissRequest = { if (!pickingBg) customBgDialogOpen = false },
+        title = tr("share_custom_background", "自定义背景"),
+        dismissEnabled = !pickingBg,
+        confirmEnabled = !pickingBg,
+        confirmLabel = tr("save", "保存"),
+        onDismissRequest = { customBgDialogOpen = false },
+        onConfirm = {
+            val nextBitmap = draftBgBitmap
+            val nextName = draftBgName
+            customBgTouched = true
+            customBgBitmap = nextBitmap
+            customBgName = nextName
+            customBgDialogOpen = false
+            scope.launch {
+                if (nextBitmap != null && nextName != null) {
+                    sharePrefs.saveCustomBackground(nextBitmap, nextName)
+                } else if (nextBitmap == null) {
+                    sharePrefs.clearCustomBackground()
+                }
+            }
+        },
     ) {
-        Column(
-            Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             val preview = draftBgBitmap
             val previewRatio = if (preview != null && preview.height > 0) {
                 (preview.width.toFloat() / preview.height.toFloat()).coerceIn(.6f, 1.5f)
             } else 1f
             Box(
-                Modifier.widthIn(max = 180.dp)
+                Modifier.align(Alignment.CenterHorizontally).widthIn(max = 240.dp)
                     .fillMaxWidth()
                     .aspectRatio(previewRatio)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(MiuixTheme.colorScheme.surfaceContainer),
+                    .background(sheetCardColor(MochiTheme.colorScheme.surfaceContainer)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (preview != null) {
@@ -746,7 +751,7 @@ internal fun LyricShareRoute(
                 } else {
                     Text(
                         text = tr("share_no_image_imported", "未导入图片"),
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(12.dp),
@@ -755,180 +760,106 @@ internal fun LyricShareRoute(
             }
             Text(
                 text = draftBgName ?: tr("share_tap_select_file", "点击下方的按钮选择文件"),
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                color = MochiTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlassDialogButton(
-                    onClick = { pickCustomBg.launch(arrayOf("image/*")) },
-                    modifier = Modifier.weight(1f),
+            AuraSheetListCard {
+                MochiSheetListRow(
+                    title = tr("select_file", "选择文件"),
+                    chevron = true,
                     enabled = !pickingBg,
-                ) {
-                    Text(tr("select_file", "选择文件"))
-                }
-                GlassDialogButton(
+                    onClick = { pickCustomBg.launch(arrayOf("image/*")) },
+                )
+                MochiSheetListRow(
+                    title = tr("share_clear_image", "清除"),
+                    enabled = !pickingBg && draftBgBitmap != null,
                     onClick = {
                         draftBgBitmap = null
                         draftBgName = null
                     },
-                    modifier = Modifier.weight(1f),
-                    enabled = !pickingBg && draftBgBitmap != null,
-                ) {
-                    Text(tr("share_clear_image", "清除"))
-                }
-            }
-            GlassDialogButton(
-                onClick = {
-                    val nextBitmap = draftBgBitmap
-                    val nextName = draftBgName
-                    customBgTouched = true
-                    customBgBitmap = nextBitmap
-                    customBgName = nextName
-                    customBgDialogOpen = false
-                    scope.launch {
-                        if (nextBitmap != null && nextName != null) {
-                            sharePrefs.saveCustomBackground(nextBitmap, nextName)
-                        } else if (nextBitmap == null) {
-                            sharePrefs.clearCustomBackground()
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !pickingBg,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) {
-                Text(tr("save", "保存"))
-            }
-            GlassDialogButton(
-                onClick = { customBgDialogOpen = false },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = !pickingBg,
-            ) {
-                Text(tr("cancel", "取消"))
+                )
             }
         }
     }
 
-    WindowDialog(
+    AuraActionSheet(
         show = exportDialogOpen,
-        onDismissRequest = { if (!busy) exportDialogOpen = false },
+        title = tr("lyric_toolbar_generate_image", "生成图片"),
+        showCloseButton = true,
+        initiallyExpanded = true,
+        dismissEnabled = !busy,
+        onDismissRequest = {
+            pendingSaveAsBitmap = null
+            exportDialogOpen = false
+        },
     ) {
-        Column(
-            Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             exportPreviewBitmap?.let { preview ->
-                val ratio = if (preview.height > 0) (preview.width.toFloat() / preview.height.toFloat()).coerceAtLeast(.2f) else .75f
-                val targetWidth = min(180f, 260f * ratio)
-                val targetHeight = targetWidth / ratio
-                Box(
-                    Modifier.size(targetWidth.dp, targetHeight.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MiuixTheme.colorScheme.surfaceContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Image(
-                        bitmap = preview,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                }
+                val ratio = (preview.width.toFloat() / preview.height.coerceAtLeast(1)).coerceAtLeast(.2f)
+                val width = min(240f, 320f * ratio)
+                Image(
+                    bitmap = preview,
+                    contentDescription = null,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                        .size(width.dp, (width / ratio).dp).clip(RoundedCornerShape(16.dp)),
+                    contentScale = ContentScale.Fit,
+                )
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlassDialogButton(
+            AuraSheetListCard {
+                MochiSheetListRow(
+                    title = tr("export", "导出"),
+                    chevron = true,
+                    enabled = !busy,
                     onClick = { performPosterExport(LyricExportAction.SAVE_AS) },
-                    modifier = Modifier.weight(1f),
+                )
+                MochiSheetListRow(
+                    title = tr("share", "分享"),
+                    chevron = true,
                     enabled = !busy,
-                ) {
-                    Text(tr("export", "导出"))
-                }
-                GlassDialogButton(
                     onClick = { performPosterExport(LyricExportAction.SHARE) },
-                    modifier = Modifier.weight(1f),
-                    enabled = !busy,
-                ) {
-                    Text(tr("share", "分享"))
-                }
+                )
             }
-            GlassDialogButton(
+            MochiButton(
                 onClick = { performPosterExport(LyricExportAction.SAVE_TO_GALLERY) },
-                modifier = Modifier.fillMaxWidth(),
                 enabled = !busy,
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) {
-                Text(tr("save", "保存"))
-            }
-            GlassDialogButton(
-                onClick = {
-                    pendingSaveAsBitmap = null
-                    exportDialogOpen = false
-                },
                 modifier = Modifier.fillMaxWidth(),
-                enabled = !busy,
-            ) {
-                Text(tr("cancel", "取消"))
-            }
+            ) { MochiText(tr("save", "保存")) }
         }
     }
 
-    WindowDialog(
+    var copyMode by remember(copyDialogOpen) { mutableStateOf(LyricCopyMode.ORIGINAL_ONLY) }
+    AuraActionSheet(
         show = copyDialogOpen,
         title = tr("lyric_copy_dialog_title", "复制歌词"),
-        summary = tr("lyric_copy_dialog_summary", "选择要复制到剪贴板的歌词内容"),
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
+        showCloseButton = true,
         onDismissRequest = { copyDialogOpen = false },
+        initiallyExpanded = true,
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(role = Role.Checkbox) { rememberCopyChoice = !rememberCopyChoice }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Start,
-            ) {
-                AuraCheckbox(
-                    checked = rememberCopyChoice,
-                    onCheckedChange = { rememberCopyChoice = !rememberCopyChoice },
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            AuraSheetListCard {
+                val copyModes = listOf(
+                    LyricCopyMode.ORIGINAL_ONLY to tr("lyric_copy_mode_original_only", "仅原文"),
+                    LyricCopyMode.ORIGINAL_AND_TRANSLATION to tr("lyric_copy_mode_original_translation", "原文与翻译"),
+                    LyricCopyMode.ORIGINAL_AND_PRONUNCIATION to tr("lyric_copy_mode_original_pronunciation", "原文与发音"),
+                    LyricCopyMode.ORIGINAL_PRONUNCIATION_AND_TRANSLATION to tr("lyric_copy_mode_original_pronunciation_translation", "原文与发音与翻译"),
+                    LyricCopyMode.PRONUNCIATION_AND_TRANSLATION to tr("lyric_copy_mode_pronunciation_translation", "发音与翻译"),
                 )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = tr("remember_choice", "记住选择"),
-                    color = MiuixTheme.colorScheme.onSurface,
-                    style = MiuixTheme.textStyles.body2,
-                )
-            }
-            val copyModes = listOf(
-                LyricCopyMode.ORIGINAL_ONLY to tr("lyric_copy_mode_original_only", "仅原文"),
-                LyricCopyMode.ORIGINAL_AND_TRANSLATION to tr("lyric_copy_mode_original_translation", "原文与翻译"),
-                LyricCopyMode.ORIGINAL_AND_PRONUNCIATION to tr("lyric_copy_mode_original_pronunciation", "原文与发音"),
-                LyricCopyMode.ORIGINAL_PRONUNCIATION_AND_TRANSLATION to tr("lyric_copy_mode_original_pronunciation_translation", "原文与发音与翻译"),
-                LyricCopyMode.PRONUNCIATION_AND_TRANSLATION to tr("lyric_copy_mode_pronunciation_translation", "发音与翻译"),
-            )
-            copyModes.forEach { (mode, label) ->
-                GlassDialogButton(
-                    onClick = { performLyricCopy(mode, saveChoice = rememberCopyChoice) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(label)
+                copyModes.forEach { (mode, label) ->
+                    MochiSheetListRow(title = label, checked = copyMode == mode, onClick = { copyMode = mode })
                 }
             }
-            GlassDialogButton(
-                onClick = { copyDialogOpen = false },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(tr("cancel", "取消"))
+            AuraSheetListCard {
+                MochiSheetListRow(
+                    title = tr("remember_choice", "记住选择"),
+                    trailing = { MochiSwitch(rememberCopyChoice, { rememberCopyChoice = it }) },
+                )
             }
+            MochiButton(
+                onClick = { performLyricCopy(copyMode, saveChoice = rememberCopyChoice) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { MochiText(tr("copy", "复制")) }
         }
     }
 }
@@ -1075,7 +1006,7 @@ private fun SelectLyricsStep(
                             translationY = (1f - enterProgress) * with(density) { 12.dp.toPx() }
                         }
                     },
-                    cornerRadius = 22.5.dp,
+                    cornerRadius = 26.dp,
                     insideMargin = PaddingValues(14.dp),
                 ) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -1138,7 +1069,7 @@ private fun SelectLyricsStep(
                                 scaleY = scale
                             }
                         },
-                    cornerRadius = 22.5.dp,
+                    cornerRadius = 26.dp,
                     insideMargin = PaddingValues(16.dp),
                 ) {
                     EmptyState(tr("lyrics_empty", "暂无歌词"))
@@ -1182,14 +1113,14 @@ private fun SelectLyricsStep(
                                     alpha = lyricShareSmoothStep(.10f, .72f, p)
                                 }
                             },
-                        cornerRadius = 22.5.dp,
+                        cornerRadius = 26.dp,
                         insideMargin = PaddingValues(0.dp),
                     ) {
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxWidth()
                                 .heightIn(max = cardMaxHeight)
-                                .clip(RoundedCornerShape(22.5.dp)),
+                                .clip(RoundedCornerShape(26.dp)),
                             contentPadding = PaddingValues(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
@@ -1343,7 +1274,7 @@ private fun SharePosterStep(
     val previewBackdrop = rememberLayerBackdrop { drawContent() }
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item(key = "posterPreview") {
-            SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(12.dp)) {
+            SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(12.dp)) {
                 Box(Modifier.fillMaxWidth()) {
                     Box(
                         Modifier.fillMaxWidth()

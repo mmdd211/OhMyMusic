@@ -50,9 +50,11 @@ internal fun InteractiveToolbarGlass(
         Modifier.drawAppGlassBackdrop(
             backdrop = backdrop, shape = { shape },
             effects = {
-                vibrancy(); blur(blurRadius.toPx())
-                lens((16.dp + 4.dp * drag.pressProgress).toPx(),
+                vibrancy()
+                materialBlur(blurRadius.toPx(), it)
+                materialLens((16.dp + 4.dp * drag.pressProgress).toPx(),
                     (32.dp + 8.dp * drag.pressProgress).toPx() * opticalStrength * refractionScale,
+                    it,
                     depthEffect = true,
                     chromaticAberration = opticalStrength >= .75f && refractionScale >= .75f)
             },
@@ -64,7 +66,7 @@ internal fun InteractiveToolbarGlass(
                 val velocity = abs(drag.velocity.coerceIn(-1f, 1f))
                 scaleX *= 1f + velocity * .12f; scaleY /= 1f + velocity * .08f
                 translationX = drag.value * 5.dp.toPx()
-            }, onDrawSurface = { drawRect(tint) },
+            }, onDrawSurface = { drawRect(tint.withMaterialOpacity(it)) },
         )
     }
     Box(modifier.then(highlight.gestureModifier).then(drag.modifier)

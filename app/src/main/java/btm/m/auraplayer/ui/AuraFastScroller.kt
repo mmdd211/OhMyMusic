@@ -361,7 +361,7 @@ internal fun LocalSongsFastScroller(
                             }
                             if (forceHaptic || label != lastSectionLabel) {
                                 lastSectionLabel = label
-                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                view.performAuraHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             }
                             val targetItem = if (fraction <= 0.004f) {
                                 0

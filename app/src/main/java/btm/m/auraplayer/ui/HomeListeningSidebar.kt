@@ -9,7 +9,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
 import androidx.compose.animation.core.spring
@@ -523,6 +522,7 @@ internal fun HomeListeningSidebarOverlay(
                 drawRect(drawerBaseColor)
                 drawContent()
             }
+            val periodBackdrop = if (useMiuixBlur) rememberKyantBackdropFromMiuix(headerProgressiveBackdrop) else null
             var pinnedHeaderHeightPx by remember { mutableIntStateOf(0) }
             val pinnedHeaderHeightDp = if (pinnedHeaderHeightPx > 0) {
                 with(density) { pinnedHeaderHeightPx.toDp() }
@@ -547,7 +547,7 @@ internal fun HomeListeningSidebarOverlay(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (useMiuixBlur && headerBlurProgress > 0.001f) {
+                        if (useMiuixBlur) {
                             Modifier.miuixLayerBackdrop(headerProgressiveBackdrop)
                         } else {
                             Modifier
@@ -683,7 +683,7 @@ internal fun HomeListeningSidebarOverlay(
                 }
             }
 
-            // Pinned top bar: Title + Settings & Collapse + Period TabRow with MIUIX progressive blur on scroll.
+            // The pinned header samples the drawer content as it scrolls underneath.
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -737,9 +737,13 @@ internal fun HomeListeningSidebarOverlay(
                         },
                         onGeneratePoster = { posterSheetOpen = true },
                     )
-                    SidebarPeriodTabRow(
-                        selected = selectedPeriod,
-                        onSelect = { selectedPeriodKey = it.key },
+                    val periods = ArchivePeriod.entries
+                    AuraSegmentedControl(
+                        tabs = periods.map { archivePeriodLabel(it) },
+                        selected = periods.indexOf(selectedPeriod),
+                        modifier = Modifier.fillMaxWidth(),
+                        backdrop = periodBackdrop,
+                        onSelected = { selectedPeriodKey = periods[it].key },
                     )
                 }
             }
@@ -750,7 +754,6 @@ internal fun HomeListeningSidebarOverlay(
                 cloudDisabled = settings.cloudDisabled,
                 avatarUri = avatarUri,
                 rawDisplayName = displayName,
-                backdrop = backdrop,
                 onDismiss = { posterSheetOpen = false },
             )
         }
@@ -846,84 +849,6 @@ private fun SidebarHeader(
                 modifier = Modifier.size(17.dp),
                 colorFilter = ColorFilter.tint(scheme.onSurface),
             )
-        }
-    }
-}
-
-@Composable
-private fun SidebarPeriodTabRow(
-    selected: ArchivePeriod,
-    onSelect: (ArchivePeriod) -> Unit,
-) {
-    val scheme = MiuixTheme.colorScheme
-    val isDark = scheme.surface.luminance() < 0.5f
-    val useNeutralHyperTab = LocalAppUiStyle.current == AppUiStyle.HYPER && !LocalAuraColorStyle.current.isDynamicEnabled
-    val trackBg = scheme.surfaceContainer.copy(alpha = if (isDark) 0.55f else 0.72f)
-    val trackBorder = scheme.outline.copy(alpha = if (isDark) 0.25f else 0.16f)
-    val activeBg = when {
-        useNeutralHyperTab -> scheme.onSurface.copy(alpha = 0.10f)
-        isDark -> scheme.secondaryContainer.copy(alpha = 0.88f)
-        else -> scheme.primary.copy(alpha = 0.16f)
-    }
-    val activeText = when {
-        useNeutralHyperTab -> scheme.onSurface
-        isDark -> scheme.onSecondaryContainer
-        else -> scheme.primary
-    }
-    val periods = ArchivePeriod.entries
-    val selectedIndex = periods.indexOf(selected).coerceAtLeast(0)
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(CircleShape)
-            .background(trackBg)
-            .border(1.dp, trackBorder, CircleShape)
-            .padding(4.dp),
-    ) {
-        val gap = 4.dp
-        val tabWidth = ((maxWidth - gap * (periods.size - 1)) / periods.size).coerceAtLeast(0.dp)
-        val indicatorOffset by animateDpAsState(
-            targetValue = (tabWidth + gap) * selectedIndex,
-            animationSpec = spring(dampingRatio = 0.82f, stiffness = 420f),
-            label = "sidebarPeriodPillOffset",
-        )
-        Box(
-            modifier = Modifier
-                .width(tabWidth)
-                .height(31.dp)
-                .graphicsLayer { translationX = indicatorOffset.toPx() }
-                .clip(CircleShape)
-                .background(activeBg),
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(gap),
-        ) {
-            periods.forEach { period ->
-                val isSelected = period == selected
-                val textColor by animateColorAsState(
-                    targetValue = if (isSelected) activeText else scheme.onSurfaceVariantSummary,
-                    animationSpec = tween(180),
-                    label = "sidebarPeriodTabText",
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(31.dp)
-                        .clip(CircleShape)
-                        .clickable { onSelect(period) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = archivePeriodLabel(period),
-                        fontSize = 12.5.sp,
-                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                        color = textColor,
-                        maxLines = 1,
-                    )
-                }
-            }
         }
     }
 }

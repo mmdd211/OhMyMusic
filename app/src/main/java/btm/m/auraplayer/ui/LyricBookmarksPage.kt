@@ -25,6 +25,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -37,20 +38,22 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,17 +71,19 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -136,6 +141,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiChipGroup
+import ui.feice.mochi.basic.MochiTextField
+import ui.feice.mochi.basic.Text as MochiText
+import ui.feice.mochi.theme.MochiTheme
 
 private enum class LyricBookmarkFilter {
     ALL,
@@ -396,10 +408,10 @@ internal fun LyricBookmarksPage(
         onBack = {
             if (selectionMode) exitSelection() else back()
         },
+        toolbarActionsInset = if (allBookmarks.isNotEmpty()) MochiToolbarGroupTitleInset else 64.dp,
         actions = {
-            val backdrop = LocalToolbarBackdrop.current
-            if (allBookmarks.isNotEmpty()) {
-                GlassToolbarIconButton(
+            val searchAction = if (allBookmarks.isNotEmpty()) {
+                ToolbarAction(
                     MiuixIcons.Symbol.Search.toImageVector(),
                     tr("search", "搜索"),
                 ) {
@@ -410,54 +422,54 @@ internal fun LyricBookmarksPage(
                         searchExpanded = true
                     }
                 }
-            }
+            } else null
             val menuItems = buildList {
                 add(
-                    DropdownItem(
-                        text = tr("lyric_bookmarks_sort_newest", "最近收藏"),
-                        selected = sort == LyricBookmarkSort.NEWEST,
+                    ToolbarMenuItem(
+                        label = tr("lyric_bookmarks_sort_newest", "最近收藏"),
+                        checked = sort == LyricBookmarkSort.NEWEST,
                         onClick = { sort = LyricBookmarkSort.NEWEST },
                     ),
                 )
                 add(
-                    DropdownItem(
-                        text = tr("lyric_bookmarks_sort_oldest", "最早收藏"),
-                        selected = sort == LyricBookmarkSort.OLDEST,
+                    ToolbarMenuItem(
+                        label = tr("lyric_bookmarks_sort_oldest", "最早收藏"),
+                        checked = sort == LyricBookmarkSort.OLDEST,
                         onClick = { sort = LyricBookmarkSort.OLDEST },
                     ),
                 )
                 add(
-                    DropdownItem(
-                        text = tr("lyric_bookmarks_sort_song", "按歌曲排序"),
-                        selected = sort == LyricBookmarkSort.SONG,
+                    ToolbarMenuItem(
+                        label = tr("lyric_bookmarks_sort_song", "按歌曲排序"),
+                        checked = sort == LyricBookmarkSort.SONG,
                         onClick = { sort = LyricBookmarkSort.SONG },
                     ),
                 )
                 add(
-                    DropdownItem(
-                        text = tr("lyric_bookmarks_sort_artist", "按歌手排序"),
-                        selected = sort == LyricBookmarkSort.ARTIST,
+                    ToolbarMenuItem(
+                        label = tr("lyric_bookmarks_sort_artist", "按歌手排序"),
+                        checked = sort == LyricBookmarkSort.ARTIST,
                         onClick = { sort = LyricBookmarkSort.ARTIST },
                     ),
                 )
                 add(
-                    DropdownItem(
-                        text = tr("show_translation", "显示翻译"),
-                        selected = showTranslation,
+                    ToolbarMenuItem(
+                        label = tr("show_translation", "显示翻译"),
+                        checked = showTranslation,
                         onClick = { showTranslation = !showTranslation },
                     ),
                 )
                 add(
-                    DropdownItem(
-                        text = tr("show_pronunciation", "显示发音"),
-                        selected = showPronunciation,
+                    ToolbarMenuItem(
+                        label = tr("show_pronunciation", "显示发音"),
+                        checked = showPronunciation,
                         onClick = { showPronunciation = !showPronunciation },
                     ),
                 )
                 if (allBookmarks.isNotEmpty()) {
                     add(
-                        DropdownItem(
-                            text = if (selectionMode) tr("lyric_bookmarks_exit_manage", "退出批量管理")
+                        ToolbarMenuItem(
+                            label = if (selectionMode) tr("lyric_bookmarks_exit_manage", "退出批量管理")
                             else tr("batch_manage", "批量管理"),
                             onClick = {
                                 if (selectionMode) exitSelection()
@@ -469,16 +481,16 @@ internal fun LyricBookmarksPage(
                         ),
                     )
                     add(
-                        DropdownItem(
-                            text = tr("lyric_bookmarks_export_json", "导出备份 (JSON)"),
+                        ToolbarMenuItem(
+                            label = tr("lyric_bookmarks_export_json", "导出备份 (JSON)"),
                             onClick = {
                                 exportJsonLauncher.launch("AuraLyricsBackup-${timestampSlug()}.json")
                             },
                         ),
                     )
                     add(
-                        DropdownItem(
-                            text = tr("lyric_bookmarks_export_txt", "导出全部为文本"),
+                        ToolbarMenuItem(
+                            label = tr("lyric_bookmarks_export_txt", "导出全部为文本"),
                             onClick = {
                                 exportTextLauncher.launch("AuraLyrics-${timestampSlug()}.txt")
                             },
@@ -486,24 +498,18 @@ internal fun LyricBookmarksPage(
                     )
                 }
                 add(
-                    DropdownItem(
-                        text = tr("lyric_bookmarks_import_json", "导入备份 (JSON)"),
+                    ToolbarMenuItem(
+                        label = tr("lyric_bookmarks_import_json", "导入备份 (JSON)"),
                         onClick = {
                             importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                         },
                     ),
                 )
             }
-            GlassIconDropdownMenu(
-                entry = DropdownEntry(items = menuItems),
-                backdrop = backdrop,
-                trigger = { onClick, _ ->
-                    GlassToolbarIconButton(
-                        MiuixIcons.Symbol.More.toImageVector(),
-                        tr("more", "更多"),
-                        onClick = onClick,
-                    )
-                },
+            MochiToolbarMenu(
+                actions = menuItems,
+                companion = searchAction,
+                icon = MiuixIcons.Symbol.More.toImageVector(),
             )
         },
         header = {
@@ -676,62 +682,64 @@ internal fun LyricBookmarksPage(
                     }
                 }
                 item("filter_chips") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        BookmarkFilterPill(
-                            label = tr("all", "全部") + " (${allBookmarks.size})",
-                            selected = effectiveFolderId == null && filter == LyricBookmarkFilter.ALL,
-                            onClick = {
-                                activeFolderId = null
-                                filter = LyricBookmarkFilter.ALL
-                            },
-                        )
-                        if (pinnedCount > 0) {
-                            BookmarkFilterPill(
-                                label = tr("lyric_bookmarks_filter_pinned", "已置顶") + " ($pinnedCount)",
-                                selected = effectiveFolderId == null && filter == LyricBookmarkFilter.PINNED,
+                    AuraMochiTheme {
+                        MochiChipGroup(
+                            modifier = Modifier.fillMaxWidth().selectableGroup(),
+                            contentPadding = PaddingValues(0.dp),
+                            bleed = pageMargin,
+                        ) {
+                            MochiChip(
+                                label = tr("all", "全部") + " (${allBookmarks.size})",
+                                selected = effectiveFolderId == null && filter == LyricBookmarkFilter.ALL,
                                 onClick = {
                                     activeFolderId = null
-                                    filter = LyricBookmarkFilter.PINNED
+                                    filter = LyricBookmarkFilter.ALL
                                 },
                             )
-                        }
-                        if (notedCount > 0) {
-                            BookmarkFilterPill(
-                                label = tr("lyric_bookmarks_filter_noted", "有笔记") + " ($notedCount)",
-                                selected = effectiveFolderId == null && filter == LyricBookmarkFilter.WITH_NOTE,
+                            if (pinnedCount > 0) {
+                                MochiChip(
+                                    label = tr("lyric_bookmarks_filter_pinned", "已置顶") + " ($pinnedCount)",
+                                    selected = effectiveFolderId == null && filter == LyricBookmarkFilter.PINNED,
+                                    onClick = {
+                                        activeFolderId = null
+                                        filter = LyricBookmarkFilter.PINNED
+                                    },
+                                )
+                            }
+                            if (notedCount > 0) {
+                                MochiChip(
+                                    label = tr("lyric_bookmarks_filter_noted", "有笔记") + " ($notedCount)",
+                                    selected = effectiveFolderId == null && filter == LyricBookmarkFilter.WITH_NOTE,
+                                    onClick = {
+                                        activeFolderId = null
+                                        filter = LyricBookmarkFilter.WITH_NOTE
+                                    },
+                                )
+                            }
+                            folders.forEach { folder ->
+                                key(folder.id) {
+                                    val count = folderCounts[folder.id] ?: 0
+                                    BookmarkFolderChip(
+                                        label = "${folder.name} ($count)",
+                                        selected = effectiveFolderId == folder.id,
+                                        onClick = { activeFolderId = folder.id },
+                                        onManage = {
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            managingFolder = folder
+                                            renameFolderDraft = folder.name
+                                        },
+                                    )
+                                }
+                            }
+                            BookmarkCreateFolderPill(
+                                label = tr("lyric_bookmark_folder_create_action", "创建…"),
                                 onClick = {
-                                    activeFolderId = null
-                                    filter = LyricBookmarkFilter.WITH_NOTE
+                                    createFolderForBookmarkId = null
+                                    createFolderNameDraft = ""
+                                    createFolderDialogOpen = true
                                 },
                             )
                         }
-                        folders.forEach { folder ->
-                            val count = folderCounts[folder.id] ?: 0
-                            BookmarkFilterPill(
-                                label = "${folder.name} ($count)",
-                                selected = effectiveFolderId == folder.id,
-                                onClick = { activeFolderId = folder.id },
-                                onLongClick = {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    managingFolder = folder
-                                    renameFolderDraft = folder.name
-                                },
-                            )
-                        }
-                        BookmarkCreateFolderPill(
-                            label = tr("lyric_bookmark_folder_create_action", "创建…"),
-                            onClick = {
-                                createFolderForBookmarkId = null
-                                createFolderNameDraft = ""
-                                createFolderDialogOpen = true
-                            },
-                        )
                     }
                 }
                 if (displayedBookmarks.isEmpty()) {
@@ -806,265 +814,110 @@ internal fun LyricBookmarksPage(
         }
     }
 
-    // Edit personal note dialog
     val noteTarget = editingNoteTarget
-    WindowDialog(
+    AuraInputSheet(
         show = noteTarget != null,
         title = tr("lyric_bookmark_note_title", "歌词笔记"),
         summary = noteTarget?.songTitle?.takeIf { it.isNotBlank() },
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
         onDismissRequest = { editingNoteTarget = null },
+        onConfirm = {
+            noteTarget?.let { target ->
+                model.lyricBookmarks.updateNote(target.id, editingNoteDraft)
+                if (spotlightBookmark?.id == target.id) {
+                    spotlightBookmark = target.copy(note = editingNoteDraft.trim())
+                }
+            }
+            editingNoteTarget = null
+        },
+        confirmLabel = tr("save", "保存"),
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MiuixTheme.colorScheme.surfaceContainer)
-                    .padding(14.dp),
-            ) {
-                BasicTextField(
-                    value = editingNoteDraft,
-                    onValueChange = { if (it.length <= 280) editingNoteDraft = it },
-                    textStyle = MiuixTheme.textStyles.body1.copy(
-                        color = MiuixTheme.colorScheme.onSurface,
-                        lineHeight = 22.sp,
-                    ),
-                    cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-                    minLines = 3,
-                    maxLines = 6,
-                    modifier = Modifier.fillMaxWidth(),
-                    decorationBox = { inner ->
-                        Box {
-                            if (editingNoteDraft.isEmpty()) {
-                                Text(
-                                    text = tr("lyric_bookmark_note_hint", "记录此刻的心情、回忆或听感…"),
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = .75f),
-                                    style = MiuixTheme.textStyles.body1,
-                                )
-                            }
-                            inner()
-                        }
-                    },
-                )
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassDialogButton(
-                    onClick = { editingNoteTarget = null },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(tr("cancel", "取消"))
-                }
-                GlassDialogButton(
-                    onClick = {
-                        noteTarget?.let { target ->
-                            model.lyricBookmarks.updateNote(target.id, editingNoteDraft)
-                            if (spotlightBookmark?.id == target.id) {
-                                spotlightBookmark = target.copy(note = editingNoteDraft.trim())
-                            }
-                        }
-                        editingNoteTarget = null
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text(tr("save", "保存"))
-                }
-            }
-        }
+        MochiTextField(
+            value = editingNoteDraft,
+            onValueChange = { if (it.length <= 280) editingNoteDraft = it },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
+            placeholder = tr("lyric_bookmark_note_hint", "记录此刻的心情、回忆或听感…"),
+            singleLine = false,
+            clearButton = false,
+        )
     }
 
-    // Quote Spotlight / Preview Dialog
     val spotlight = spotlightBookmark
-    WindowDialog(
+    AuraActionSheet(
         show = spotlight != null,
+        title = tr("lyric_bookmarks", "歌词收藏"),
+        showCloseButton = true,
+        initiallyExpanded = true,
         onDismissRequest = { spotlightBookmark = null },
     ) {
         if (spotlight != null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(MiuixTheme.colorScheme.primary.copy(alpha = .13f))
-                            .clickable {
-                                playFromBookmark(spotlight)
-                                spotlightBookmark = null
-                            }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Image(
-                            MiuixIcons.Symbol.Play.toImageVector(),
-                            null,
-                            Modifier.size(13.dp),
-                            colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.primary),
-                        )
-                        Text(
-                            text = formatBookmarkTime(spotlight.startTimeMs),
-                            color = MiuixTheme.colorScheme.primary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    if (allBookmarks.size > 1) {
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-                                .clickable {
-                                    val pool = allBookmarks.filter { it.id != spotlight.id }
-                                    spotlightBookmark = pool.randomOrNull() ?: spotlight
-                                }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Image(
-                                MiuixIcons.Symbol.Refresh.toImageVector(),
-                                null,
-                                Modifier.size(13.dp),
-                                colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.onSurfaceVariantSummary),
-                            )
-                            Text(
-                                text = tr("lyric_bookmark_next_random", "换一句"),
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
-                    }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                AuraSheetListCard {
+                    MochiSheetListRow(
+                        title = spotlight.songTitle.ifBlank { tr("unknown_title", "未命名歌曲") },
+                        subtitle = spotlight.songArtist.takeIf(String::isNotBlank),
+                        value = formatBookmarkTime(spotlight.startTimeMs),
+                        leading = {
+                            Artwork(spotlight.songArtwork, Modifier.size(44.dp), cornerRadius = ListArtworkCornerRadius)
+                        },
+                        leadingSize = 44.dp,
+                    )
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(
-                                    MiuixTheme.colorScheme.primary.copy(alpha = .10f),
-                                    MiuixTheme.colorScheme.surfaceContainer,
-                                ),
-                            ),
-                        )
-                        .padding(horizontal = 18.dp, vertical = 18.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AuraSheetListCard(animateHeight = false) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         spotlight.lines.forEach { line ->
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = line.text,
-                                    color = MiuixTheme.colorScheme.onSurface,
-                                    fontSize = 17.5.sp,
-                                    lineHeight = 25.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                if (showPronunciation && !line.roma.isNullOrBlank()) {
-                                    Text(
-                                        text = line.roma,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = .8f),
-                                        fontSize = 12.sp,
-                                    )
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                MochiText(line.text, style = MochiTheme.textStyles.titleMedium)
+                                if (showPronunciation) {
+                                    line.roma?.takeIf(String::isNotBlank)?.let {
+                                        MochiText(it, style = MochiTheme.textStyles.footnote, color = MochiTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
-                                if (showTranslation && !line.translation.isNullOrBlank()) {
-                                    Text(
-                                        text = line.translation,
-                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                        fontSize = 13.5.sp,
-                                        lineHeight = 19.sp,
-                                    )
+                                if (showTranslation) {
+                                    line.translation?.takeIf(String::isNotBlank)?.let {
+                                        MochiText(it, style = MochiTheme.textStyles.bodyMedium, color = MochiTheme.colorScheme.onSurfaceVariant)
+                                    }
                                 }
                             }
                         }
                         if (spotlight.note.isNotBlank()) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = spotlight.note,
-                                color = MiuixTheme.colorScheme.primary,
-                                fontSize = 12.5.sp,
-                                fontStyle = FontStyle.Italic,
-                                lineHeight = 18.sp,
+                            MochiText(
+                                spotlight.note,
+                                style = MochiTheme.textStyles.bodyMedium.copy(fontStyle = FontStyle.Italic),
+                                color = MochiTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Artwork(spotlight.songArtwork, Modifier.size(40.dp), cornerRadius = 10.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = spotlight.songTitle.ifBlank { tr("unknown_title", "未命名歌曲") },
-                            color = MiuixTheme.colorScheme.onSurface,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                AuraSheetListCard {
+                    if (allBookmarks.size > 1) {
+                        MochiSheetListRow(
+                            title = tr("lyric_bookmark_next_random", "换一句"),
+                            onClick = {
+                                spotlightBookmark = allBookmarks.filter { it.id != spotlight.id }.randomOrNull() ?: spotlight
+                            },
                         )
-                        if (spotlight.songArtist.isNotBlank()) {
-                            Text(
-                                text = spotlight.songArtist,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
                     }
+                    MochiSheetListRow(title = tr("copy", "复制"), onClick = {
+                        copyBookmark(spotlight, withAttribution = true)
+                        spotlightBookmark = null
+                    })
+                    MochiSheetListRow(title = tr("lyric_toolbar_generate_image", "生成图片"), chevron = true, onClick = {
+                        spotlightBookmark = null
+                        shareImageFromBookmark(spotlight)
+                    })
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassDialogButton(
-                        onClick = {
-                            copyBookmark(spotlight, withAttribution = true)
-                            spotlightBookmark = null
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(tr("copy", "复制"))
-                    }
-                    GlassDialogButton(
-                        onClick = {
-                            val target = spotlight
-                            spotlightBookmark = null
-                            shareImageFromBookmark(target)
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(tr("lyric_toolbar_generate_image", "生成图片"))
-                    }
-                }
-                GlassDialogButton(
+                MochiButton(
                     onClick = {
                         playFromBookmark(spotlight)
                         spotlightBookmark = null
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text(tr("lyric_bookmark_play_at_time", "直达进度播放"))
-                }
+                ) { MochiText(tr("lyric_bookmark_play_at_time", "直达进度播放")) }
             }
         }
     }
 
-    // Create folder dialog
-    WindowDialog(
+    AuraInputSheet(
         show = createFolderDialogOpen,
         title = tr("lyric_bookmark_folder_create_title", "创建分类文件夹"),
         summary = if (createFolderForBookmarkId != null) {
@@ -1072,9 +925,28 @@ internal fun LyricBookmarksPage(
         } else {
             tr("lyric_bookmark_folder_create_summary", "用分类文件夹整理不同心境或主题的收藏歌词")
         },
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
         onDismissRequest = { createFolderDialogOpen = false },
+        onConfirm = {
+            val created = model.lyricBookmarks.createFolder(
+                name = createFolderNameDraft,
+                initialBookmarkId = createFolderForBookmarkId,
+            )
+            if (created != null) {
+                Toast.makeText(
+                    context,
+                    if (createFolderForBookmarkId != null) {
+                        tr("lyric_bookmark_folder_created_added", "已创建并加入「%s」").format(created.name)
+                    } else {
+                        tr("lyric_bookmark_folder_created", "已创建文件夹「%s」").format(created.name)
+                    },
+                    Toast.LENGTH_SHORT,
+                ).show()
+                createFolderDialogOpen = false
+                createFolderForBookmarkId = null
+            }
+        },
+        confirmEnabled = createFolderNameDraft.trim().isNotEmpty(),
+        confirmLabel = tr("create", "创建"),
     ) {
         val presets = remember(I18n.language) {
             listOf(
@@ -1086,165 +958,57 @@ internal fun LyricBookmarksPage(
                 tr("lyric_bookmark_folder_preset_rain", "雨天"),
             )
         }
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        MochiTextField(
+            value = createFolderNameDraft,
+            onValueChange = { if (it.length <= 24) createFolderNameDraft = it.replace("\n", "") },
+            placeholder = tr("lyric_bookmark_folder_name_hint", "输入文件夹名称…"),
+            clearButton = false,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MiuixTheme.colorScheme.surfaceContainer)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-            ) {
-                BasicTextField(
-                    value = createFolderNameDraft,
-                    onValueChange = { if (it.length <= 24) createFolderNameDraft = it.replace("\n", "") },
-                    singleLine = true,
-                    textStyle = MiuixTheme.textStyles.body1.copy(color = MiuixTheme.colorScheme.onSurface),
-                    cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth(),
-                    decorationBox = { inner ->
-                        Box {
-                            if (createFolderNameDraft.isEmpty()) {
-                                Text(
-                                    text = tr("lyric_bookmark_folder_name_hint", "输入文件夹名称…"),
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = .75f),
-                                    style = MiuixTheme.textStyles.body1,
-                                )
-                            }
-                            inner()
-                        }
-                    },
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                presets.forEach { preset ->
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-                            .clickable { createFolderNameDraft = preset }
-                            .padding(horizontal = 11.dp, vertical = 5.dp),
-                    ) {
-                        Text(
-                            text = preset,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassDialogButton(
-                    onClick = { createFolderDialogOpen = false },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(tr("cancel", "取消"))
-                }
-                GlassDialogButton(
-                    onClick = {
-                        val created = model.lyricBookmarks.createFolder(
-                            name = createFolderNameDraft,
-                            initialBookmarkId = createFolderForBookmarkId,
-                        )
-                        if (created != null) {
-                            Toast.makeText(
-                                context,
-                                if (createFolderForBookmarkId != null) {
-                                    tr("lyric_bookmark_folder_created_added", "已创建并加入「%s」").format(created.name)
-                                } else {
-                                    tr("lyric_bookmark_folder_created", "已创建文件夹「%s」").format(created.name)
-                                },
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                            createFolderDialogOpen = false
-                            createFolderForBookmarkId = null
-                        }
-                    },
-                    enabled = createFolderNameDraft.trim().isNotEmpty(),
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text(tr("create", "创建"))
-                }
+            presets.forEach { preset ->
+                MochiChip(preset, selected = createFolderNameDraft == preset, onClick = { createFolderNameDraft = preset })
             }
         }
     }
 
-    // Manage folder (rename / delete) dialog
     val folderTarget = managingFolder
-    WindowDialog(
+    AuraInputSheet(
         show = folderTarget != null,
         title = tr("lyric_bookmark_folder_manage_title", "管理文件夹"),
         summary = tr("lyric_bookmark_folder_manage_summary", "重命名或删除此分类（删除文件夹不会移除其中的收藏歌词）"),
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
         onDismissRequest = { managingFolder = null },
+        onConfirm = {
+            if (folderTarget != null) {
+                if (model.lyricBookmarks.renameFolder(folderTarget.id, renameFolderDraft)) {
+                    managingFolder = null
+                } else {
+                    Toast.makeText(context, tr("lyric_bookmark_folder_name_exists", "已存在同名文件夹"), Toast.LENGTH_SHORT).show()
+                }
+            }
+        },
+        confirmEnabled = renameFolderDraft.trim().isNotEmpty(),
+        confirmLabel = tr("save", "保存"),
     ) {
         if (folderTarget != null) {
-            Column(
+            MochiTextField(
+                value = renameFolderDraft,
+                onValueChange = { if (it.length <= 24) renameFolderDraft = it.replace("\n", "") },
+                clearButton = false,
+            )
+            MochiButton(
+                onClick = {
+                    if (activeFolderId == folderTarget.id) activeFolderId = null
+                    model.lyricBookmarks.deleteFolder(folderTarget.id)
+                    managingFolder = null
+                    Toast.makeText(context, tr("lyric_bookmark_folder_deleted", "已删除文件夹"), Toast.LENGTH_SHORT).show()
+                },
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                style = MochiButtonStyle.Tonal,
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MiuixTheme.colorScheme.surfaceContainer)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                ) {
-                    BasicTextField(
-                        value = renameFolderDraft,
-                        onValueChange = { if (it.length <= 24) renameFolderDraft = it.replace("\n", "") },
-                        singleLine = true,
-                        textStyle = MiuixTheme.textStyles.body1.copy(color = MiuixTheme.colorScheme.onSurface),
-                        cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassDialogButton(
-                        onClick = {
-                            if (activeFolderId == folderTarget.id) activeFolderId = null
-                            model.lyricBookmarks.deleteFolder(folderTarget.id)
-                            managingFolder = null
-                            Toast.makeText(
-                                context,
-                                tr("lyric_bookmark_folder_deleted", "已删除文件夹"),
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        },
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(tr("delete", "删除"), color = Color(0xFFD32F2F))
-                    }
-                    GlassDialogButton(
-                        onClick = {
-                            val ok = model.lyricBookmarks.renameFolder(folderTarget.id, renameFolderDraft)
-                            if (ok) {
-                                managingFolder = null
-                            } else {
-                                Toast.makeText(
-                                    context,
-                                    tr("lyric_bookmark_folder_name_exists", "已存在同名文件夹"),
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        },
-                        enabled = renameFolderDraft.trim().isNotEmpty(),
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) {
-                        Text(tr("save", "保存"))
-                    }
-                }
+                MochiText(tr("delete", "删除"), color = MochiTheme.colorScheme.error)
             }
         }
     }
@@ -1255,8 +1019,6 @@ internal fun LyricBookmarksPage(
         show = deleteTarget != null,
         title = tr("lyric_bookmark_delete_title", "移除歌词收藏"),
         summary = tr("lyric_bookmark_delete_summary", "确定要从歌词收藏夹中移除这条歌词吗？"),
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
         onDismissRequest = { pendingDeleteSingle = null },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1284,8 +1046,6 @@ internal fun LyricBookmarksPage(
         show = confirmBatchDelete,
         title = tr("lyric_bookmark_batch_delete_title", "移除所选收藏"),
         summary = tr("lyric_bookmark_batch_delete_summary", "确定要移除已选中的 %d 条歌词收藏吗？").format(selectedIds.size),
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
         onDismissRequest = { confirmBatchDelete = false },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1320,7 +1080,7 @@ private fun LyricBookmarkHeroStrip(
     val surfaceContainer = MiuixTheme.colorScheme.surfaceContainer
     SeamlessCard(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 22.5.dp,
+        cornerRadius = 26.dp,
         insideMargin = PaddingValues(0.dp),
     ) {
         Row(
@@ -1395,45 +1155,46 @@ private fun LyricBookmarkHeroStrip(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun BookmarkFilterPill(
+private fun BookmarkFolderChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
+    onManage: () -> Unit,
 ) {
-    val bg by animateColorAsState(
-        targetValue = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.surfaceContainer,
-        animationSpec = tween(180),
-        label = "bookmarkFilterBg",
-    )
-    val fg by animateColorAsState(
-        targetValue = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        animationSpec = tween(180),
-        label = "bookmarkFilterFg",
-    )
-    val clickModifier = if (onLongClick != null) {
-        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
-    } else {
-        Modifier.clickable(role = Role.Tab, onClick = onClick)
-    }
-    Box(
+    val manageLabel = tr("lyric_bookmark_folder_manage_title", "管理文件夹")
+    val manage by rememberUpdatedState(onManage)
+    var longPressed by remember { mutableStateOf(false) }
+    MochiChip(
+        label = label,
+        selected = selected,
+        onClick = { if (!longPressed) onClick() },
         modifier = Modifier
-            .clip(CircleShape)
-            .background(bg)
-            .then(clickModifier)
-            .padding(horizontal = 13.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            color = fg,
-            fontSize = 12.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-        )
-    }
+            .semantics {
+                onLongClick(label = manageLabel) {
+                    manage()
+                    true
+                }
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                    // Mochi claims the down event in Main. Observe later events for long press.
+                    awaitPointerEvent(PointerEventPass.Final)
+                    awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                    longPressed = true
+                    try {
+                        manage()
+                        // Mochi handles release in Main, so clear the flag after that pass.
+                        while (awaitPointerEvent(PointerEventPass.Final).changes.any { it.pressed }) {
+                            // Wait for all pointers to leave the chip.
+                        }
+                    } finally {
+                        longPressed = false
+                    }
+                }
+            },
+    )
 }
 
 @Composable
@@ -1579,7 +1340,7 @@ private fun LyricBookmarkCard(
         LyricBookmarkStyle.POLAROID -> 16.dp
         LyricBookmarkStyle.POSTCARD -> 14.dp
         LyricBookmarkStyle.MAGAZINE -> 18.dp
-        else -> 22.5.dp
+        else -> 26.dp
     }
     val cardShape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val miuixHighlight = remember(isDark) {

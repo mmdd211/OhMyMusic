@@ -45,6 +45,7 @@ import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.R
 import btm.m.auraplayer.auramix.AuraMixVisualTransition
 import btm.m.auraplayer.data.Song
+import btm.m.auraplayer.data.hdrCoverLabel
 import btm.m.auraplayer.lyrics.scaleSpatialParallaxTilt
 import btm.m.auraplayer.playback.CoverAnimation
 import btm.m.auraplayer.playback.CoverTheme
@@ -61,6 +62,9 @@ import coil3.request.ImageRequest
 import coil3.size.Precision
 import com.kyant.backdrop.Backdrop
 import btm.m.auraplayer.ui.drawAppGlassBackdrop
+import btm.m.auraplayer.ui.materialBlur
+import btm.m.auraplayer.ui.materialLens
+import btm.m.auraplayer.ui.withMaterialOpacity
 import com.kyant.backdrop.effects.blur as backdropBlur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
@@ -243,11 +247,11 @@ internal fun Modifier.playerDockGlassSurface(
             shape = { shape },
             effects = {
                 vibrancy()
-                backdropBlur(blurRadius.toPx())
-                lens(lensWidth.toPx(), lensEdge.toPx(), chromaticAberration = true)
+                materialBlur(blurRadius.toPx(), it)
+                materialLens(lensWidth.toPx(), lensEdge.toPx(), it, chromaticAberration = true)
             },
             highlight = { Highlight.Default.copy(alpha = 0.58f) },
-            onDrawSurface = { drawRect(dockSurfaceTint) },
+            onDrawSurface = { drawRect(dockSurfaceTint.withMaterialOpacity(it)) },
         )
     } else {
         val solidTint = oneUi?.card ?: expressive?.surfaceContainer ?: menuTint
@@ -1346,6 +1350,8 @@ internal fun PlayerCoverflowStage(
                             animation = if (isActiveTrack) appearance.coverAnimation else CoverAnimation.DEFAULT,
                             animate = isActiveTrack && active,
                             transitionKey = track.key,
+                            hdrEligible = isActiveTrack,
+                            hdrLabel = track.hdrCoverLabel(),
                             mixVisual = if (isActiveTrack) mixVisual else null,
                             placeholderTint = activeInk.copy(alpha = 0.3f),
                             spatialState = if (isActiveTrack) spatialCoverState else SpatialCoverResolveState.Idle,

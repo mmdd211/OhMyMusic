@@ -472,3 +472,10 @@ Playback 597 · wy
 - 以 `7342f5d` 构建，显示版本为 1.0.2，内部版本号由 `1020039` 递增为 `1020040`。459 项 Android 单测、Debug 与 Release 构建通过。
 - 核对 `OhMyMusic-1.0.2-arm64.apk` 只包含 ARM64，最低 Android 13，包含 OhMyMusic 的 GitHub Releases 更新地址。原发行证书、v2 签名和 16 KiB ZIP 对齐通过。
 - 从公开下载地址重新下载并核对，SHA-256 为 `ABBF661A90650B79E6151B8D4849998386DD1D25F76D2B3A3660C1DBA6FEEA46`，与本机签名包一致。清理旧附件后复核该发布只有一个上传附件，即同名 APK。 [GitHub 发布页](https://github.com/mmdd211/OhMyMusic/releases/tag/1.0.2)
+
+## 同步 AuraPlayer ec0b257
+
+- 在 PowerShell 7 使用 JDK 23、Android SDK 37.2 与 Gradle Wrapper 执行 `.\gradlew.bat --offline --console=plain --continue :app:testDebugUnitTest :app:assembleDebug`。465 项 Android 单测通过，失败、错误和跳过均为 0。`node --test .github/scripts/issue-triage.test.cjs` 的 17 项通过。
+- 首页横幅用例以编码器补齐默认样式后的配置核对往返序列化，同时验证自定义高度和旧配置。测试继续覆盖聚合启动偏好、独立曲库、LX 播放策略、QQ 分页与 GitHub Releases 更新解析。
+- `app/build/outputs/apk/debug/app-debug.apk` 通过 v2 签名及 ZIP 16 KiB 对齐核验。包名 `btm.m.ohmymusic`、版本名 `1.0.2`、versionCode `1020040`、最低 API 33，仅 `arm64-v8a`。核对了 LX Service 的隔离标记、两种启动图标入口、文件提供器和包内资源。SHA-256 为 `23046CFE6A59863BE34FC5D70B6C7D4E77FD6A313F2B7DCDB2F56D45A51462C1`。
+- ADB 和无线调试发现均未列出设备。系统歌词通知、蓝牙与 ColorOS 输出、图标切换、工坊服务及日常播放仍待真机复验。Android Gradle Plugin 9.2.1 对 SDK 37.2 报兼容性提示，构建完成。

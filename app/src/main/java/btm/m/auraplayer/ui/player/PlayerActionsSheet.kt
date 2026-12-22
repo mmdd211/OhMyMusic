@@ -1,21 +1,16 @@
 package btm.m.auraplayer.ui.player
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.catalog.CatalogEntry
@@ -26,7 +21,8 @@ import btm.m.auraplayer.AuraApplication
 import btm.m.auraplayer.data.creditedArtists
 import btm.m.auraplayer.data.isQq
 import btm.m.auraplayer.data.netease
-import btm.m.auraplayer.lyrics.LyricSize
+import btm.m.auraplayer.data.workshopPluginId
+import btm.m.auraplayer.lyrics.*
 import btm.m.auraplayer.playback.*
 import btm.m.auraplayer.ui.*
 import top.yukonga.miuix.kmp.basic.*
@@ -42,16 +38,17 @@ import top.yukonga.miuix.kmp.icon.symbol.SearchDevice
 import top.yukonga.miuix.kmp.icon.symbol.Timer
 import top.yukonga.miuix.kmp.icon.symbol.VolumeUp
 import top.yukonga.miuix.kmp.symbol.toImageVector
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-import top.yukonga.miuix.kmp.preference.ArrowPreference
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.Text as MochiText
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 internal fun PlayerActionsSheet(
     model: AuraViewModel,
     show: Boolean,
-    menuBackdrop: com.kyant.backdrop.Backdrop,
-    lyricSizeInMoreSheet: Boolean,
+    appearance: NowPlayingConfig,
     dismiss: () -> Unit,
     openPage: (String) -> Unit,
     closePlayer: () -> Unit,
@@ -72,87 +69,39 @@ internal fun PlayerActionsSheet(
     LaunchedEffect(show, song.key) { if (show && song.cloud) model.refreshQualities() }
     LaunchedEffect(show) { onBusy(show); if (!show) audioInfoOpen = false }
     DisposableEffect(Unit) { onDispose { onBusy(false) } }
-    val foreground = sheetForeground()
-    val titleColors = BasicComponentColors(foreground, foreground.copy(alpha = .35f))
-    val summaryColors = BasicComponentColors(foreground.copy(alpha = .68f), foreground.copy(alpha = .3f))
-    @Composable fun leading(icon: ImageVector) { Image(icon, null, Modifier.padding(end = 14.dp).size(24.dp), colorFilter = ColorFilter.tint(foreground)) }
-    val isOneUi = effectiveExpressive == null && LocalAppUiStyle.current == AppUiStyle.ONE
-    @Composable fun action(icon: ImageVector, title: String, summary: String? = null, enabled: Boolean = true,
-                            position: SheetItemPosition = SheetItemPosition.SINGLE, click: () -> Unit) {
-        if (effectiveExpressive != null || isOneUi) {
-            SheetActionRow(icon, title, summary, enabled, expressive = effectiveExpressive, position = position, onClick = click)
-        } else {
-            ArrowPreference(title, summary = summary, titleColor = titleColors, summaryColor = summaryColors,
-                startAction = { leading(icon) }, insideMargin = PaddingValues(horizontal = 20.dp, vertical = 12.dp), enabled = enabled, onClick = click)
-        }
-    }
-    @Composable fun divider() {
-        when {
-            isOneUi -> HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 5.dp), thickness = 0.75.dp, color = Color(rememberActiveOneUiPalette().divider))
-            effectiveExpressive == null -> HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 5.dp), color = foreground.copy(alpha = .13f))
-            else -> Spacer(Modifier.height(10.dp))
-        }
-    }
-    val sheetModifier = if (effectiveExpressive != null) {
-        val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-        Modifier.clip(sheetShape).background(effectiveExpressive.surfaceContainerLow, sheetShape)
-    } else {
-        Modifier.neutralSheetMaterial(menuBackdrop)
-    }
-    OverlayBottomSheet(show = show, onDismissRequest = dismiss, backgroundColor = Color.Transparent,
-        modifier = sheetModifier,
-        insideMargin = DpSize(0.dp, 0.dp),
-        dragHandleColor = effectiveExpressive?.dragHandleColor ?: foreground.copy(alpha = .45f)) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 12.dp)) {
-            if (effectiveExpressive != null) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(effectiveExpressive.surfaceContainerHigh)
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Artwork(song.artwork, Modifier.size(56.dp), cornerRadius = 16.dp)
-                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                        Text(song.title, color = effectiveExpressive.onSurface, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(listOf(song.artist, song.album).filter { it.isNotBlank() }.joinToString(" · "),
-                            color = effectiveExpressive.secondaryInk, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            } else {
-                Row(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Artwork(song.artwork, Modifier.size(58.dp), cornerRadius = ListArtworkCornerRadius)
-                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                        Text(song.title, color = foreground, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(listOf(song.artist, song.album).filter { it.isNotBlank() }.joinToString(" · "),
-                            color = foreground.copy(alpha = .7f), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            divider()
-            val group1Modifier = if (effectiveExpressive != null) Modifier.fillMaxWidth().padding(horizontal = 16.dp) else Modifier.fillMaxWidth()
-            Column(group1Modifier, verticalArrangement = Arrangement.spacedBy(if (effectiveExpressive != null) 2.dp else 0.dp)) {
-                if (song.cloud) {
-                    LxPlaybackPreference(model, song, menuBackdrop, effectiveExpressive)
+    AuraActionSheet(
+        show = show,
+        onDismissRequest = dismiss,
+        dismissEnabled = !audioInfoOpen && !model.downloadBusy,
+        initiallyExpanded = true,
+        contentPadding = PaddingValues(top = 20.dp, bottom = 12.dp),
+        spaceShortContent = true,
+        containerColor = effectiveExpressive?.surfaceContainerLow ?: Color.Unspecified,
+        enableDropdownNavigation = true,
+        compactControls = true,
+    ) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SheetSongHeader(song, effectiveExpressive)
+            SheetActionCard(effectiveExpressive) {
+                LxPlaybackPreference(model, song, effectiveExpressive)
+                if (song.cloud && song.workshopPluginId == null) {
                     if (song.netease) {
-                        SongDownloadPreference(model, song, show, menuBackdrop, expressive = effectiveExpressive, position = SheetItemPosition.TOP)
+                        SongDownloadPreference(model, song, show, expressive = effectiveExpressive)
                     }
                     val current = model.streamInfo?.let { stream -> levels.firstOrNull { it.quality.level == stream.level } }
                         ?: levels.firstOrNull { it.quality == model.quality }
                     val summary = current?.let { cloudQualityText(it, model.streamInfo?.takeIf { s -> s.level == it.quality.level }, model.audioFormat, song.isQq) }
                         ?: model.streamInfo?.let { stream -> StreamQuality.entries.firstOrNull { it.level == stream.level }?.let { cloudQualityText(CloudQuality(it, AudioDetails()), stream, model.audioFormat, song.isQq) } }
                         ?: if (model.qualityLoading) tr("loading", "加载中…") else qualityName(model.quality, song.isQq)
-                    SheetDropdown(MiuixIcons.Symbol.AppRecording.toImageVector(), tr("select_quality", "选择音质"), summary, menuBackdrop,
+                    SheetDropdown(MiuixIcons.Symbol.AppRecording.toImageVector(), tr("select_quality", "选择音质"), summary,
                         DropdownEntry(buildList {
                             if (model.qualityError) add(DropdownItem(tr("quality_retry", "获取音质失败，点击重试"), onClick = model::refreshQualities))
                             addAll(qualityDropdownItems(levels, current?.quality ?: model.quality, { cloudQualityText(it, isQq = song.isQq) }) { model.selectQuality(it.quality) })
                             if (isEmpty()) add(DropdownItem(if (model.qualityLoading) tr("loading", "加载中…") else tr("quality_unavailable", "此歌曲暂无可用音质"), enabled = false))
-                        }), expressive = effectiveExpressive, position = if (song.netease) SheetItemPosition.MIDDLE else SheetItemPosition.TOP)
+                        }), expressive = effectiveExpressive)
                 }
-                action(MiuixIcons.Symbol.VolumeUp.toImageVector(), tr("audio_effects", "音效"), presetName(effectsState.current),
-                    position = if (song.cloud) SheetItemPosition.BOTTOM else SheetItemPosition.SINGLE) { dismiss(); closePlayer(); openPage("audio_effects") }
+                SheetActionRow(MiuixIcons.Symbol.VolumeUp.toImageVector(), tr("audio_effects", "音效"), presetName(effectsState.current),
+                    expressive = effectiveExpressive) { dismiss(); closePlayer(); openPage("audio_effects") }
             }
             fun openCollectionFromSheet(launch: () -> Unit) {
                 dismiss()
@@ -164,38 +113,44 @@ internal fun PlayerActionsSheet(
                     openPage("collection:$afterId")
                 }
             }
-            divider()
-            Column(group1Modifier, verticalArrangement = Arrangement.spacedBy(if (effectiveExpressive != null) 2.dp else 0.dp)) {
-                val directory = (song.standaloneCatalog || song.isQq) && model.cloudEnabled
-                val albumEntry = song.catalogEntry(CatalogKind.ALBUM).takeIf { directory }
-                val artistEntry = song.catalogEntry(CatalogKind.ARTIST).takeIf { directory }
-                fun openCatalog(entry: CatalogEntry) {
-                    dismiss()
-                    closePlayer()
-                    openPage(entry.route())
+            val showDirectory = (song.standaloneCatalog || song.isQq) && model.cloudEnabled
+            val albumEntry = song.catalogEntry(CatalogKind.ALBUM).takeIf { showDirectory }
+            val artistEntry = song.catalogEntry(CatalogKind.ARTIST).takeIf { showDirectory }
+            fun openCatalog(entry: CatalogEntry) {
+                dismiss()
+                closePlayer()
+                openPage(entry.route())
+            }
+            SheetActionCard(effectiveExpressive) {
+                SheetActionRow(
+                    MiuixIcons.Symbol.Album2.toImageVector(), tr("album", "专辑"), song.album,
+                    enabled = albumEntry != null || !song.cloud || song.albumId > 0,
+                    expressive = effectiveExpressive,
+                ) {
+                    if (albumEntry != null) openCatalog(albumEntry)
+                    else openCollectionFromSheet { model.openSongAlbum(song) }
                 }
-                action(MiuixIcons.Symbol.Album2.toImageVector(), tr("album", "专辑"), song.album, albumEntry != null || !song.cloud || song.albumId > 0,
-                    position = SheetItemPosition.TOP) {
-                    if (albumEntry != null) openCatalog(albumEntry) else openCollectionFromSheet { model.openSongAlbum(song) }
-                }
-                val artistPos = SheetItemPosition.MIDDLE
                 if (artistEntry != null) {
-                    action(MiuixIcons.Symbol.ContactsCircle.toImageVector(), tr("artist", "艺术家"), artistEntry.title, position = artistPos) { openCatalog(artistEntry) }
+                    SheetActionRow(
+                        MiuixIcons.Symbol.ContactsCircle.toImageVector(), tr("artist", "艺术家"), artistEntry.title,
+                        expressive = effectiveExpressive,
+                    ) { openCatalog(artistEntry) }
                 } else if (artists.size > 1) {
-                    SheetDropdown(MiuixIcons.Symbol.ContactsCircle.toImageVector(), tr("artist", "艺术家"), song.artist, menuBackdrop,
+                    SheetDropdown(MiuixIcons.Symbol.ContactsCircle.toImageVector(), tr("artist", "艺术家"), song.artist,
                         DropdownEntry(artists.map { artist ->
                             DropdownItem(artist.name, enabled = !song.cloud || artist.id > 0,
                                 icon = { modifier -> Artwork(artist.artwork, modifier.size(30.dp), circular = true) },
                                 onClick = { openCollectionFromSheet { model.openSongArtist(song, artist) } })
-                        }), expressive = effectiveExpressive, position = artistPos)
-                } else action(MiuixIcons.Symbol.ContactsCircle.toImageVector(), tr("artist", "艺术家"), song.artist, !song.cloud || song.artistId > 0, position = artistPos) {
+                        }), expressive = effectiveExpressive)
+                } else SheetActionRow(MiuixIcons.Symbol.ContactsCircle.toImageVector(), tr("artist", "艺术家"), song.artist, !song.cloud || song.artistId > 0,
+                    expressive = effectiveExpressive) {
                     openCollectionFromSheet { model.openSongArtist(song) }
                 }
                 if (song.cloud) {
-                    action(
+                    SheetActionRow(
                         MiuixIcons.Symbol.Merge.toImageVector(),
                         tr("production_team", "制作团队"),
-                        position = SheetItemPosition.BOTTOM,
+                        expressive = effectiveExpressive,
                     ) {
                         model.rememberSongForCredits(song)
                         dismiss()
@@ -203,16 +158,19 @@ internal fun PlayerActionsSheet(
                         openPage(songCreditsRoute(song))
                     }
                 } else {
-                    action(MiuixIcons.Symbol.File.toImageVector(), tr("tag_editor", "标签编辑器"), position = SheetItemPosition.MIDDLE) {
-                        dismiss(); closePlayer(); openPage(tagEditorRoute(song))
+                    if (song.workshopPluginId == null) {
+                        SheetActionRow(MiuixIcons.Symbol.File.toImageVector(), tr("tag_editor", "标签编辑器"),
+                            expressive = effectiveExpressive) {
+                            dismiss(); closePlayer(); openPage(tagEditorRoute(song))
+                        }
                     }
-                    action(MiuixIcons.Symbol.Info.toImageVector(), tr("audio_info", "音频信息"), position = SheetItemPosition.BOTTOM) {
+                    SheetActionRow(MiuixIcons.Symbol.Info.toImageVector(), tr("audio_info", "音频信息"),
+                        expressive = effectiveExpressive) {
                         audioInfoOpen = true
                     }
                 }
             }
-            divider()
-            Column(group1Modifier, verticalArrangement = Arrangement.spacedBy(if (effectiveExpressive != null) 2.dp else 0.dp)) {
+            SheetActionCard(effectiveExpressive) {
                 val timerEnd = model.sleepTimerEnd
                 val timerRunning = model.sleepRemaining > 0
                 val albumEnd = tr("sleep_timer_album_end", "当前专辑播完")
@@ -225,7 +183,6 @@ internal fun PlayerActionsSheet(
                         SleepTimerEnd.QUEUE -> queueEnd
                         null -> if (timerRunning) timerText(model.sleepRemaining) else tr("timer_off", "未开启")
                     },
-                    backdrop = menuBackdrop,
                     entry = DropdownEntry(buildList {
                         add(DropdownItem(tr("cancel_timer", "取消定时关闭"),
                             selected = !timerRunning && timerEnd == null, onClick = { model.setSleepTimer(0) }))
@@ -240,42 +197,194 @@ internal fun PlayerActionsSheet(
                         }
                     }),
                     expressive = effectiveExpressive,
-                    position = SheetItemPosition.TOP,
                 )
-                val speeds = listOf(.5f, .75f, 1f, 1.5f, 2f, 3f)
-                SheetDropdown(MiuixIcons.Symbol.SearchDevice.toImageVector(), tr("playback_speed", "倍速播放"), speedText(model.playbackSpeed), menuBackdrop,
-                    DropdownEntry(speeds.map { speed -> DropdownItem(speedText(speed), selected = speed == model.playbackSpeed, onClick = { model.changePlaybackSpeed(speed) }) }),
+                SheetMultiplierPage(
+                    icon = MiuixIcons.Symbol.SearchDevice.toImageVector(),
+                    title = tr("playback_speed", "倍速播放"),
+                    summary = if (model.usesCustomPlaybackSpeed) multiplierText(model.playbackSpeed) else speedText(model.playbackSpeed),
                     expressive = effectiveExpressive,
-                    position = if (lyricSizeInMoreSheet) SheetItemPosition.MIDDLE else SheetItemPosition.BOTTOM)
-                if (lyricSizeInMoreSheet) {
-                    SheetDropdown(
+                ) {
+                    AuraSheetListCard {
+                        for (speed in PLAYBACK_SPEED_PRESETS) {
+                            MochiSheetListRow(
+                                title = speedText(speed),
+                                checked = !model.usesCustomPlaybackSpeed && speed == model.playbackSpeed,
+                                onClick = { model.changePlaybackSpeed(speed, custom = false) },
+                            )
+                        }
+                        MochiSheetListRow(
+                            title = tr("custom", "自定义"),
+                            checked = model.usesCustomPlaybackSpeed,
+                            onClick = model::selectCustomPlaybackSpeed,
+                        )
+                    }
+                    BlurAnimatedVisibility(model.usesCustomPlaybackSpeed, label = "custom-playback-speed") {
+                        var draft by remember(model.playbackSpeed) { mutableFloatStateOf(model.playbackSpeed) }
+                        SheetMultiplierCard(
+                            title = tr("playback_speed", "倍速播放"),
+                            value = draft,
+                            range = PLAYBACK_SPEED_RANGE,
+                            defaultValue = DEFAULT_PLAYBACK_SPEED,
+                            onChange = { draft = it },
+                            onChangeFinished = { model.changePlaybackSpeed(draft, custom = true) },
+                            onReset = { model.changePlaybackSpeed(DEFAULT_PLAYBACK_SPEED, custom = true) },
+                        )
+                    }
+                }
+                if (appearance.lyricSizeInMoreSheet) {
+                    SheetMultiplierPage(
                         icon = MiuixIcons.Symbol.EditSubtitle.toImageVector(),
                         title = tr("lyrics_size", "歌词大小"),
-                        summary = lyricSizeLabel(model.lyricSize),
-                        backdrop = menuBackdrop,
-                        entry = DropdownEntry(LyricSize.entries.map { size ->
-                            DropdownItem(
-                                lyricSizeLabel(size),
-                                selected = size == model.lyricSize,
-                                onClick = { model.changeLyricSize(size) },
-                            )
-                        }),
+                        summary = if (model.usesCustomLyricScale) multiplierText(model.customLyricScale) else lyricSizeLabel(model.lyricSize),
                         expressive = effectiveExpressive,
-                        position = SheetItemPosition.BOTTOM,
-                    )
+                    ) {
+                        SheetLyricSizePreview(model.playerLyricScale, appearance, effectiveExpressive)
+                        AuraSheetListCard {
+                            for (size in LyricSize.entries) {
+                                MochiSheetListRow(
+                                    title = lyricSizeLabel(size),
+                                    checked = !model.usesCustomLyricScale && size == model.lyricSize,
+                                    onClick = { model.changeLyricSize(size) },
+                                )
+                            }
+                            MochiSheetListRow(
+                                title = tr("custom", "自定义"),
+                                checked = model.usesCustomLyricScale,
+                                onClick = { model.changeCustomLyricScale(model.customLyricScale) },
+                            )
+                        }
+                        BlurAnimatedVisibility(model.usesCustomLyricScale, label = "custom-lyric-size") {
+                            SheetMultiplierCard(
+                                title = tr("lyrics_size", "歌词大小"),
+                                value = model.customLyricScale,
+                                range = CUSTOM_LYRIC_SCALE_RANGE,
+                                defaultValue = DEFAULT_CUSTOM_LYRIC_SCALE,
+                                onChange = model::changeCustomLyricScale,
+                                onChangeFinished = {},
+                                onReset = { model.changeCustomLyricScale(DEFAULT_CUSTOM_LYRIC_SCALE) },
+                            )
+                        }
+                    }
                 }
+                MochiSheetListRow(
+                    title = tr("view_lyrics", "查看歌词"),
+                    leading = { ui.feice.mochi.icons.MochiIonicon("reader", style = ui.feice.mochi.icons.MochiIconStyle.Filled, tint = ui.feice.mochi.theme.MochiTheme.colorScheme.onSurface) },
+                    onClick = {
+                        model.rememberSongForLyrics(song)
+                        dismiss()
+                        closePlayer()
+                        openPage(btm.m.auraplayer.ui.lyricReaderRoute(song))
+                    },
+                )
             }
         }
     }
     if (!song.cloud) {
         AudioInfoDialog(
             song = song,
-            show = audioInfoOpen,
+            show = show && audioInfoOpen,
             playingFormat = model.audioFormat.takeIf { model.current?.key == song.key },
             onDismissRequest = { audioInfoOpen = false },
         )
     }
 
+}
+
+@Composable
+private fun SheetMultiplierPage(
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    expressive: PlayerExpressiveColors?,
+    content: @Composable () -> Unit,
+) {
+    MochiSheetPageLink(
+        title = title,
+        enabled = true,
+        anchor = { onClick, enabled ->
+            SheetActionRow(icon, title, summary, enabled = enabled, expressive = expressive, onClick = onClick)
+        },
+    ) { content() }
+}
+
+@Composable
+private fun SheetMultiplierCard(
+    title: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    defaultValue: Float,
+    onChange: (Float) -> Unit,
+    onChangeFinished: () -> Unit,
+    onReset: () -> Unit,
+) {
+    AuraSheetListCard {
+        Column(Modifier.fillMaxWidth().padding(bottom = 14.dp)) {
+            EditableSliderPreference(
+                title = title,
+                value = value,
+                valueText = multiplierText(value),
+                valueRange = range,
+                steps = 0,
+                defaultValue = defaultValue,
+                onValueChange = { onChange((it * 100f).roundToInt() / 100f) },
+                onValueChangeFinished = onChangeFinished,
+            )
+            MochiButton(
+                onClick = onReset,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                style = MochiButtonStyle.Tonal,
+            ) { MochiText(tr("恢复默认数值", "恢复默认数值")) }
+        }
+    }
+}
+
+@Composable
+private fun SheetLyricSizePreview(
+    scale: Float,
+    appearance: NowPlayingConfig,
+    expressive: PlayerExpressiveColors?,
+) {
+    val previewScale = scale * .8f
+    val mainScale = previewScale * lyricScaleMultiplier(appearance.mainLyricScalePercent)
+    val secondaryScale = previewScale * lyricScaleMultiplier(appearance.bgLyricScalePercent)
+    val foreground = expressive?.onSurface ?: sheetForeground()
+    val spec = lyricThemeSpec(appearance.lyricTheme)
+    AuraSheetListCard {
+        Column(
+            Modifier.fillMaxWidth()
+                .height(168.dp)
+                .verticalScroll(rememberScrollState())
+                .horizontalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp, androidx.compose.ui.Alignment.CenterVertically),
+        ) {
+            if (mainScale > 0f) {
+                MochiText(
+                    tr("lyric_size_preview_original", "「こんな歌あったね」って\n出会いを数えられるように"),
+                    color = foreground,
+                    style = TextStyle(
+                        fontSize = (PLAYER_MAIN_LYRIC_SP * mainScale).sp,
+                        lineHeight = (PLAYER_MAIN_LYRIC_SP * mainScale * 1.2f).sp,
+                        fontWeight = FontWeight(spec.mainWeight),
+                    ),
+                )
+            }
+            if (secondaryScale > 0f) {
+                val size = PLAYER_SECONDARY_LYRIC_SP * secondaryScale
+                val pronunciation = tr("lyric_size_preview_pronunciation", "“Konna uta atta ne” tte,\ndeai o kazoerareru yō ni")
+                val translation = tr("lyric_size_preview_translation", "愿我们能说着「有过这样一首歌呢」\n细数每一次相遇")
+                MochiText(
+                    text = "$pronunciation\n$translation",
+                    color = foreground.copy(alpha = .75f),
+                    style = TextStyle(
+                        fontSize = size.sp,
+                        lineHeight = (size * 1.25f).sp,
+                        fontWeight = FontWeight(spec.subWeight),
+                    ),
+                )
+            }
+        }
+    }
 }
 
 internal fun qualityDropdownItems(
@@ -310,3 +419,4 @@ internal fun cloudDownloadText(value: CloudQuality, song: btm.m.auraplayer.data.
 }
 private fun timerText(ms: Long) = "${(ms + 999) / 60_000}:${((ms + 999) / 1000 % 60).toString().padStart(2, '0')}"
 private fun speedText(speed: Float) = speed.toString().removeSuffix(".0") + "×"
+private fun multiplierText(value: Float) = String.format(Locale.US, "%.2f×", value)

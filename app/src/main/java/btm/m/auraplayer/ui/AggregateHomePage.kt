@@ -165,7 +165,7 @@ private fun AggregateRecentTracks(model: AuraViewModel, padding: PaddingValues, 
     val songsByKey = remember(playable) { playable.toMap() }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(Modifier.padding(padding)) {
-            CloudHomeHeader(tr("recently_played", "最近播放"), arrow = true, onClick = openHistory)
+            HomeSectionHeader(tr("recently_played", "最近播放"), arrow = true, onClick = openHistory)
         }
         if (tracks.isNotEmpty()) {
             val columns = tracks.chunked(minOf(3, (tracks.size + 1) / 2))
@@ -257,7 +257,7 @@ private fun AggregateHomeSection(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.padding(padding)) {
-            CloudHomeHeader(section.title(), arrow = true) { open(section.route) }
+            HomeSectionHeader(section.title(), arrow = true) { open(section.route) }
         }
         content()
     }

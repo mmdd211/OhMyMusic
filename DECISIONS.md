@@ -64,3 +64,8 @@
 
 - 从 `origin/main` 的 `96b1eca` 开始，在维护分支合并 `upstream/main` 的 `5e0261e`。应用版本为 `1.0.2`，versionCode 为 `1020039`。依赖同步至上游版本，编译 SDK 为 37.2。
 - 超级岛歌词采用系统通知和 Lyricon Provider。应用内的开源声明保留上游及新增依赖的归属。
+
+## 同步 AuraPlayer ec0b257
+
+- 维护分支基于 `origin/main` 的 `613957f`，先合入已用于 OhMyMusic 1.0.2 安装包的 GitHub Releases 应用内更新，再合入上游 `ec0b257`。调试包继续使用应用版本 `1.0.2`、versionCode `1020040` 和 `btm.m.ohmymusic`。
+- 超级岛歌词延续系统通知方案，接入 Android 实时通知和 Lyricon。启动图标的浅色与深色预览使用 OhMyMusic 本身的图片。

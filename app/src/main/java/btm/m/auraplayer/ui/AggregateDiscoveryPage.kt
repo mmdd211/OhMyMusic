@@ -134,7 +134,7 @@ internal fun AggregateDiscoveryPage(
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         items(featured, key = CatalogEntry::key) { AggregateDiscoveryListItem(it, open) }
         if (featured.isNotEmpty() && entries.isNotEmpty()) item("recommendations-heading") {
-            CloudHomeHeader(AggregateDiscoverySection.RECOMMENDED.title())
+            HomeSectionHeader(AggregateDiscoverySection.RECOMMENDED.title())
         }
         items(entries, key = CatalogEntry::key) { AggregateDiscoveryListItem(it, open) }
         aggregateDiscoveryStatus(state, platforms, showLoading = true)

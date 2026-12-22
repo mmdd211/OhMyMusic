@@ -558,6 +558,7 @@ internal fun ProvideAuraAppTheme(
         LocalAdvancedMaterialEnabled provides !settings.disableAdvancedMaterial,
         LocalAppGlassMaterial provides settings.appGlassMaterial,
         LocalLiquidGlassVersion provides settings.liquidGlassVersion,
+        LocalGlobalMaterialParameters provides rememberGlobalMaterialParameters(),
         LocalAdaptIrregularCovers provides settings.adaptIrregularCovers,
         LocalAuraColorStyle provides colorStyle,
     ) {
@@ -869,6 +870,7 @@ internal fun MaterialExpressiveSwitch(
 ) {
     val scheme = rememberActiveExpressiveScheme()
     val alpha = if (enabled) 1f else .38f
+    val hdrPeakGain = if (enabled && checked) LocalHdrControlPeakGain.current else 1f
     val trackColor by animateColorAsState(
         targetValue = if (checked) scheme.primary else scheme.surfaceContainerHighest,
         animationSpec = m3ExpressiveEffectsSpring(),
@@ -905,7 +907,7 @@ internal fun MaterialExpressiveSwitch(
             .size(trackWidth, trackHeight)
             .alpha(alpha)
             .clip(CircleShape)
-            .background(trackColor)
+            .background(trackColor.hdrHighlight(hdrPeakGain))
             .then(
                 if (checked) Modifier else Modifier.border(2.dp, borderColor, CircleShape)
             ),
@@ -920,7 +922,7 @@ internal fun MaterialExpressiveSwitch(
                 .offset { androidx.compose.ui.unit.IntOffset(offsetPx.roundToInt(), 0) }
                 .size(thumbSize)
                 .clip(CircleShape)
-                .background(thumbColor),
+                .background(thumbColor.hdrHighlight(hdrPeakGain)),
             contentAlignment = Alignment.Center,
         ) {
             if (checked) {
@@ -1302,7 +1304,7 @@ internal fun MaterialExpressiveNavigationBar(
                 val target = targetValue.roundToInt().coerceIn(0, tabCount - 1)
                 animateToValue(target.toFloat())
                 if (target != latestSelected) {
-                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                     latestTabs[target].onClick()
                 }
             },
@@ -1322,7 +1324,7 @@ internal fun MaterialExpressiveNavigationBar(
                     val target = (pos.x / slot).toInt().coerceIn(0, tabCount - 1)
                     animateToValue(target.toFloat())
                     if (target != latestSelected) {
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                         latestTabs[target].onClick()
                     }
                 }
@@ -1397,7 +1399,7 @@ internal fun MaterialExpressiveNavigationBar(
                         .fillMaxHeight()
                         .clickable(interactionSource = null, indication = null, role = Role.Tab) {
                             if (index != latestSelected) {
-                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                                 dragAnimation.animateToValue(index.toFloat())
                                 latestTabs[index].onClick()
                             }

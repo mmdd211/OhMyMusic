@@ -59,6 +59,7 @@ import androidx.compose.ui.zIndex
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.R
 import btm.m.auraplayer.auramix.AuraMixVisualTransition
+import btm.m.auraplayer.data.hdrCoverLabel
 import btm.m.auraplayer.data.Song
 import btm.m.auraplayer.lyrics.scaleSpatialParallaxTilt
 import btm.m.auraplayer.playback.CoverAnimation
@@ -983,6 +984,8 @@ internal fun PlayerTiledStage(
                         animation = appearance.coverAnimation,
                         animate = false,
                         transitionKey = song.key,
+                        hdrEligible = heroOverlayVisible,
+                        hdrLabel = song.hdrCoverLabel(),
                         mixVisual = mixVisual,
                         placeholderTint = activeInk.copy(alpha = 0.3f),
                         showPlaceholderBackground = false,

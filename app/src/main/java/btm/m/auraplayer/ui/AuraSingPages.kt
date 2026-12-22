@@ -1,5 +1,9 @@
 package btm.m.auraplayer.ui
 
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.Text as MochiText
+import ui.feice.mochi.theme.MochiTheme
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -9,9 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,7 +23,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -404,7 +405,7 @@ fun AuraSingDownloadsPage(padding: PaddingValues) {
 
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(16.dp)) {
+            SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(16.dp)) {
                 Text(
                     tr(
                         "aura_sing_downloads_intro",
@@ -436,7 +437,7 @@ fun AuraSingDownloadsPage(padding: PaddingValues) {
                     onDelete = { pendingDelete = title to runtimeResource },
                 )
             } else {
-                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(16.dp)) {
+                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(16.dp)) {
                     Text(
                         tr("spatial_runtime_unsupported_abi", "当前设备架构不支持（仅适配 arm64-v8a）。"),
                         style = MiuixTheme.textStyles.body2,
@@ -496,8 +497,6 @@ fun AuraSingDownloadsPage(padding: PaddingValues) {
             title = tr("confirm_delete", "确认删除"),
             summary = tr("aura_sing_delete_model_confirm", "确定删除 %s 吗？删除后需要重新下载才能继续使用 人声与伴奏分离。")
                 .format(name),
-            titleTextAlign = TextAlign.Start,
-            summaryTextAlign = TextAlign.Start,
             onDismissRequest = { pendingDelete = null },
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -581,7 +580,7 @@ fun AuraSingCachePage(padding: PaddingValues) {
 
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(16.dp)) {
+            SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(16.dp)) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         tr("aura_sing_cache_overview", "已缓存 %d 首分离音轨 · 共占用 %s")
@@ -616,7 +615,7 @@ fun AuraSingCachePage(padding: PaddingValues) {
         }
         if (entries.isEmpty()) {
             item {
-                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(24.dp)) {
+                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(24.dp)) {
                     Text(
                         tr(
                             "aura_sing_cache_empty",
@@ -633,9 +632,9 @@ fun AuraSingCachePage(padding: PaddingValues) {
                 SeamlessCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.5.dp))
+                        .clip(RoundedCornerShape(26.dp))
                         .clickable { selectedEntry = entry },
-                    cornerRadius = 22.5.dp,
+                    cornerRadius = 26.dp,
                     insideMargin = PaddingValues(16.dp),
                 ) {
                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -671,54 +670,51 @@ fun AuraSingCachePage(padding: PaddingValues) {
 
     selectedEntry?.let { entry ->
         val modelLabel = AuraSingModel.byId(entry.modelId).let { tr(it.labelKey, it.fallbackLabel) }
-        WindowDialog(
+        AuraActionSheet(
             show = true,
             title = entry.title.ifBlank { tr("aura_sing_cache_item_title", "分离音轨详情") },
-            summary = listOfNotNull(
-                entry.artist.takeIf { it.isNotBlank() },
-                modelLabel,
-            ).joinToString(" · "),
-            titleTextAlign = TextAlign.Start,
-            summaryTextAlign = TextAlign.Start,
+            showCloseButton = true,
             onDismissRequest = { selectedEntry = null },
         ) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    tr(
-                        "aura_sing_cache_entry_stems",
-                        "人声音轨：%s · 伴奏音轨：%s\n采样率：44.1 kHz 立体声",
-                    ).format(
-                        formatSpatialBytes(entry.vocalsBytes),
-                        formatSpatialBytes(entry.instrumentalBytes),
-                    ),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                val details = listOfNotNull(entry.artist.takeIf { it.isNotBlank() }, modelLabel)
+                MochiText(
+                    details.joinToString("\n"),
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    style = MochiTheme.textStyles.bodyMedium,
                 )
-                GlassDialogButton(
+                AuraSheetListCard {
+                    MochiSheetListRow(
+                        title = tr("aura_sing_export_stem_vocal", "人声音轨 (Vocal · WAV)"),
+                        subtitle = formatSpatialBytes(entry.vocalsBytes),
+                    )
+                    MochiSheetListRow(
+                        title = tr("aura_sing_export_stem_inst", "伴奏音轨 (Instrumental · WAV)"),
+                        subtitle = formatSpatialBytes(entry.instrumentalBytes),
+                    )
+                    MochiSheetListRow(
+                        title = tr("audio_info_sample_rate", "采样率"),
+                        value = tr("aura_sing_stereo_sample_rate", "44.1 kHz 立体声"),
+                    )
+                }
+                MochiButton(
                     onClick = {
                         exportDialogInitialEntryIds = setOf(entry.id)
                         selectedEntry = null
                     },
                     enabled = !exporting,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text(tr("aura_sing_export_entry_action", "导出分离音频"))
-                }
-                GlassDialogButton(
-                    onClick = {
-                        pendingDeleteEntry = entry
-                        selectedEntry = null
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(tr("delete", "删除"))
-                }
-                GlassDialogButton(
-                    onClick = { selectedEntry = null },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(tr("cancel", "取消"))
+                ) { MochiText(tr("aura_sing_export_entry_action", "导出分离音频")) }
+                AuraSheetListCard {
+                    MochiSheetListRow(
+                        title = tr("delete", "删除"),
+                        destructive = true,
+                        onClick = {
+                            pendingDeleteEntry = entry
+                            selectedEntry = null
+                        },
+                    )
                 }
             }
         }
@@ -732,8 +728,6 @@ fun AuraSingCachePage(padding: PaddingValues) {
                 "aura_sing_delete_cache_confirm",
                 "确定删除「%s」的伴奏与人声分离缓存（%s）吗？",
             ).format(entry.title.ifBlank { entry.songKey }, formatSpatialBytes(entry.totalBytes)),
-            titleTextAlign = TextAlign.Start,
-            summaryTextAlign = TextAlign.Start,
             onDismissRequest = { pendingDeleteEntry = null },
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -764,8 +758,6 @@ fun AuraSingCachePage(padding: PaddingValues) {
                 "aura_sing_clear_all_confirm",
                 "确定清空全部 %d 首歌曲的伴奏与人声分离缓存（%s）吗？",
             ).format(entries.size, formatSpatialBytes(totalBytes)),
-            titleTextAlign = TextAlign.Start,
-            summaryTextAlign = TextAlign.Start,
             onDismissRequest = { confirmClearAll = false },
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -842,107 +834,85 @@ private fun SingMultiSelectExportDialog(
         }
     }
 
-    WindowDialog(
-        show = true,
-        onDismissRequest = { if (!busy) onDismiss() },
-    ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(
-                tr("aura_sing_export_dialog_title", "选择导出的分离音频"),
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Start,
-                style = MiuixTheme.textStyles.title3,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                when {
-                    selectedTargets.isEmpty() ->
-                        tr("aura_sing_export_none_selected", "请至少选择一种音轨与一首歌曲")
-                    selectedTargets.size == 1 ->
-                        tr("aura_sing_export_single_summary", "将导出 1 个 WAV 无损音频文件（%s）")
+    val title = tr("aura_sing_export_dialog_title", "选择导出的分离音频")
+    val exportLabel = if (selectedTargets.size <= 1) {
+        tr("aura_sing_export_wav_btn", "导出 WAV")
+    } else {
+        tr("aura_sing_export_zip_btn", "打包导出 (%d)").format(selectedTargets.size)
+    }
+    AuraMochiSheet(show = true, onDismissRequest = onDismiss, dismissEnabled = !busy, initiallyExpanded = true) {
+        AuraMochiSheetHeader(
+            title = title,
+            onClose = onDismiss,
+            onConfirm = { if (!busy && selectedTargets.isNotEmpty()) onConfirmExport(selectedTargets) },
+            confirmLabel = exportLabel,
+            closeEnabled = !busy,
+            confirmEnabled = !busy && selectedTargets.isNotEmpty(),
+        )
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp).withSheetBottomInset(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item {
+                MochiText(
+                    when (selectedTargets.size) {
+                        0 -> tr("aura_sing_export_none_selected", "请至少选择一种音轨与一首歌曲")
+                        1 -> tr("aura_sing_export_single_summary", "将导出 1 个 WAV 无损音频文件（%s）")
                             .format(formatSpatialBytes(estimatedBytes))
-                    else ->
-                        tr("aura_sing_export_zip_summary", "已选 %d 个音轨文件（%s），将打包导出为 ZIP")
+                        else -> tr("aura_sing_export_zip_summary", "已选 %d 个音轨文件（%s），将打包导出为 ZIP")
                             .format(selectedTargets.size, formatSpatialBytes(estimatedBytes))
-                },
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Start,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-
-            Spacer(Modifier.height(2.dp))
-            Text(
-                tr("aura_sing_export_stems_section", "音轨组合"),
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = FontWeight.SemiBold,
-                color = MiuixTheme.colorScheme.primary,
-            )
-            SingMultiSelectCheckboxRow(
-                title = tr("aura_sing_export_stem_vocal", "人声音轨 (Vocal · WAV)"),
-                subtitle = null,
-                checked = AuraSingExportStem.VOCALS in selectedStems,
-                enabled = !busy,
-            ) {
-                selectedStems = if (AuraSingExportStem.VOCALS in selectedStems) {
-                    selectedStems - AuraSingExportStem.VOCALS
-                } else {
-                    selectedStems + AuraSingExportStem.VOCALS
+                    },
+                    style = MochiTheme.textStyles.bodyMedium,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+            }
+            item {
+                AuraSheetListCard {
+                    for ((stem, label) in listOf(
+                        AuraSingExportStem.VOCALS to tr("aura_sing_export_stem_vocal", "人声音轨 (Vocal · WAV)"),
+                        AuraSingExportStem.INSTRUMENTAL to tr("aura_sing_export_stem_inst", "伴奏音轨 (Instrumental · WAV)"),
+                    )) {
+                        val checked = stem in selectedStems
+                        MochiSheetListRow(title = label, checked = checked, enabled = !busy, onClick = {
+                            selectedStems = if (checked) selectedStems - stem else selectedStems + stem
+                        })
+                    }
                 }
             }
-            SingMultiSelectCheckboxRow(
-                title = tr("aura_sing_export_stem_inst", "伴奏音轨 (Instrumental · WAV)"),
-                subtitle = null,
-                checked = AuraSingExportStem.INSTRUMENTAL in selectedStems,
-                enabled = !busy,
-            ) {
-                selectedStems = if (AuraSingExportStem.INSTRUMENTAL in selectedStems) {
-                    selectedStems - AuraSingExportStem.INSTRUMENTAL
-                } else {
-                    selectedStems + AuraSingExportStem.INSTRUMENTAL
-                }
-            }
-
             if (entries.size > 1) {
-                Spacer(Modifier.height(2.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        tr("aura_sing_export_songs_section", "缓存歌曲（%d/%d）")
-                            .format(selectedEntryIds.size, entries.size),
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MiuixTheme.colorScheme.primary,
-                    )
+                item {
                     val allSelected = selectedEntryIds.size == entries.size
-                    Text(
-                        if (allSelected) tr("aura_sing_deselect_all", "取消全选")
-                        else tr("aura_sing_select_all", "全选"),
-                        style = MiuixTheme.textStyles.footnote1,
-                        fontWeight = FontWeight.Medium,
-                        color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = !busy) {
-                                selectedEntryIds = if (allSelected) emptySet() else entries.map { it.id }.toSet()
-                            }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        MochiText(
+                            tr("aura_sing_export_songs_section", "缓存歌曲（%d/%d）")
+                                .format(selectedEntryIds.size, entries.size),
+                            modifier = Modifier.weight(1f),
+                            style = MochiTheme.textStyles.bodyMedium,
+                        )
+                        MochiButton(
+                            onClick = { selectedEntryIds = if (allSelected) emptySet() else entries.map { it.id }.toSet() },
+                            enabled = !busy,
+                            style = MochiButtonStyle.Tonal,
+                        ) {
+                            MochiText(
+                                if (allSelected) tr("aura_sing_deselect_all", "取消全选")
+                                else tr("aura_sing_select_all", "全选"),
+                            )
+                        }
+                    }
                 }
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 210.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    entries.forEach { entry ->
-                        val checked = entry.id in selectedEntryIds
-                        val stemBytes = (if (AuraSingExportStem.VOCALS in selectedStems) entry.vocalsBytes else 0L) +
-                            (if (AuraSingExportStem.INSTRUMENTAL in selectedStems) entry.instrumentalBytes else 0L)
-                        SingMultiSelectCheckboxRow(
+                items(entries, key = { it.id }) { entry ->
+                    val checked = entry.id in selectedEntryIds
+                    val stemBytes = (if (AuraSingExportStem.VOCALS in selectedStems) entry.vocalsBytes else 0L) +
+                        (if (AuraSingExportStem.INSTRUMENTAL in selectedStems) entry.instrumentalBytes else 0L)
+                    AuraSheetListCard(animateHeight = false) {
+                        MochiSheetListRow(
                             title = entry.title.ifBlank { entry.songKey },
                             subtitle = listOfNotNull(
                                 entry.artist.takeIf { it.isNotBlank() },
@@ -951,86 +921,12 @@ private fun SingMultiSelectExportDialog(
                             ).joinToString(" · "),
                             checked = checked,
                             enabled = !busy,
-                        ) {
-                            selectedEntryIds = if (checked) {
-                                selectedEntryIds - entry.id
-                            } else {
-                                selectedEntryIds + entry.id
-                            }
-                        }
+                            onClick = {
+                                selectedEntryIds = if (checked) selectedEntryIds - entry.id else selectedEntryIds + entry.id
+                            },
+                        )
                     }
                 }
-            }
-
-            Spacer(Modifier.height(6.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassDialogButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.weight(1f),
-                    enabled = !busy,
-                ) {
-                    Text(tr("cancel", "取消"))
-                }
-                GlassDialogButton(
-                    onClick = { onConfirmExport(selectedTargets) },
-                    modifier = Modifier.weight(1f),
-                    enabled = !busy && selectedTargets.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text(
-                        if (selectedTargets.size <= 1) {
-                            tr("aura_sing_export_wav_btn", "导出 WAV")
-                        } else {
-                            tr("aura_sing_export_zip_btn", "打包导出 (%d)").format(selectedTargets.size)
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SingMultiSelectCheckboxRow(
-    title: String,
-    subtitle: String?,
-    checked: Boolean,
-    enabled: Boolean,
-    onToggle: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled, role = Role.Checkbox, onClick = onToggle)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AuraCheckbox(
-            checked = checked,
-            enabled = enabled,
-            onCheckedChange = { if (enabled) onToggle() },
-        )
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(start = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                title,
-                style = MiuixTheme.textStyles.body1,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    subtitle,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
     }

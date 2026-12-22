@@ -64,11 +64,11 @@ internal fun Modifier.glassMenuSurface(backdrop: Backdrop?, shape: Shape): Modif
         backdrop = backdrop, shape = { shape },
         effects = {
             vibrancy()
-            blur(blurRadius.toPx())
-            lens(lensHeight.toPx(), lensAmount.toPx(), chromaticAberration = chromatic)
+            materialBlur(blurRadius.toPx(), it)
+            materialLens(lensHeight.toPx(), lensAmount.toPx(), it, chromaticAberration = chromatic)
         },
         highlight = { Highlight.Default.copy(alpha = highlightAlpha) },
         shadow = { Shadow.Default.copy(radius = 12.dp, color = if (light) Color.Gray else Color.Black, alpha = .35f) },
-        innerShadow = null, onDrawSurface = { drawRect(overlay) }, thick = true,
+innerShadow = null, onDrawSurface = { drawRect(overlay.withMaterialOpacity(it)) }, thick = true,
     )
 }

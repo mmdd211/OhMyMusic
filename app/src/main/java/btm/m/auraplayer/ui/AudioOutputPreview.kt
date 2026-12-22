@@ -38,8 +38,8 @@ internal fun AudioOutputPreview(waveform: OutputWaveform, isActive: Boolean) {
     }
     val color = MiuixTheme.colorScheme.primary
     val description = tr("audio_live_output", "实时音频输出")
-    // Concentric corners: outer card 22.5 dp, inset 12 dp, inner radius 10.5 dp.
-    Column(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(10.5.dp))
+    // Concentric corners: outer card 26 dp, inset 12 dp, inner radius 14 dp.
+    Column(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(14.dp))
         .background(color.copy(alpha = .065f)).padding(horizontal = 16.dp, vertical = 14.dp)) {
         Text(description, style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         Canvas(Modifier.fillMaxWidth().padding(top = 16.dp).height(100.dp).semantics { contentDescription = description }) {

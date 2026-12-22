@@ -25,6 +25,7 @@ import btm.m.auraplayer.data.Appearance
 import btm.m.auraplayer.data.CutoutRingConfig
 import btm.m.auraplayer.data.CutoutRingContent
 import btm.m.auraplayer.data.DesktopWidgetConfig
+import btm.m.auraplayer.data.DeviceProfile
 import btm.m.auraplayer.lyrics.LlmTranslationConfig
 import btm.m.auraplayer.ui.navigation.NavigationMaterialSettings
 import btm.m.auraplayer.ui.navigation.NavigationStyle
@@ -128,8 +129,7 @@ internal enum class SettingsSearchCategory {
 }
 
 internal enum class InlineSettingKey {
-    APP_GLASS_MATERIAL,
-    LIQUID_GLASS_VERSION,
+    SETTINGS_ICON_FAMILY,
     SETTINGS_ICON_STYLE,
     NAVIGATION_STYLE,
     NAV_VERTICAL_OFFSET,
@@ -233,8 +233,10 @@ internal fun buildSettingsSearchEntries(
     val lyricLibraryTitle = tr("lyric_library", "歌词库")
     val audioTitle = tr("audio_settings", "音频")
     val cutoutRingTitle = tr("cutout_ring", "挖孔光环")
+    val workshopTitle = tr("aura_workshop", "Aura 工坊")
     val rearScreenTitle = tr("rear_screen", "背屏")
     val aboutTitle = tr("about", "关于")
+    val otherTitle = tr("other", "其他")
     val softwareUpdateTitle = tr("software_update", "软件更新")
     val floatingLyricsTitle = tr("floating_lyrics_title", "悬浮歌词")
 
@@ -379,11 +381,46 @@ internal fun buildSettingsSearchEntries(
                     category = SettingsSearchCategory.APPEARANCE,
                     title = tr("liquid_glass_version", "Liquid Glass 版本"),
                     summary = settings.liquidGlassVersion.number.toString(),
-                    path = listOf(appearance),
+                    path = listOf(appearance, tr("app_glass_material", "材质")),
                     target = SettingsSearchTarget.Route("appearance_settings"),
                 ),
             )
         }
+        add(
+            SettingsSearchEntry(
+                id = "global_material",
+                category = SettingsSearchCategory.APPEARANCE,
+                title = tr("global_material_title", "全局材质参数调整"),
+                summary = glassMaterialSummary,
+                path = listOf(appearance, tr("appearance_theme_and_material", "主题与材质")),
+                keywords = listOf("glass", "blur", "refraction", "通透度", "模糊", "折射"),
+                target = SettingsSearchTarget.Route("global_material"),
+            ),
+        )
+        add(
+            SettingsSearchEntry(
+                id = "app_icon_color_mode",
+                category = SettingsSearchCategory.APPEARANCE,
+                title = tr("app_icon_color_mode", "应用图标颜色模式"),
+                path = listOf(appearance, tr("appearance_theme_and_material", "主题与材质")),
+                keywords = listOf(
+                    tr("app_icon_color_mode_light", "浅色图标"),
+                    tr("app_icon_color_mode_dark", "深色图标"),
+                    "launcher", "桌面",
+                ),
+                target = SettingsSearchTarget.Route("appearance_settings"),
+            ),
+        )
+        add(
+            SettingsSearchEntry(
+                id = "settings_icon_family",
+                category = SettingsSearchCategory.APPEARANCE,
+                title = tr("settings_icon_family", "设置首页图标风格"),
+                path = listOf(appearance, tr("appearance_theme_and_material", "主题与材质")),
+                keywords = listOf("HyperOS", "iOS", "MIUIX", "Mochi", "图标", "icon"),
+                target = SettingsSearchTarget.Route("appearance_settings"),
+            ),
+        )
         add(
             SettingsSearchEntry(
                 id = "settings_icon_style",
@@ -509,6 +546,52 @@ internal fun buildSettingsSearchEntries(
                 target = SettingsSearchTarget.Route("appearance_settings"),
             ),
         )
+
+        add(
+            SettingsSearchEntry(
+                id = "hdr_highlights",
+                category = SettingsSearchCategory.APPEARANCE,
+                title = tr("hdr_highlights", "HDR 高亮效果"),
+                summary = tr("hdr_highlights_summary", "在支持 HDR 的屏幕上增强界面的局部高光"),
+                path = listOf(appearance, tr("appearance_gestures_and_display", "手势与显示")),
+                keywords = listOf("HDR", "brightness", "高光", "亮度"),
+                target = SettingsSearchTarget.Route("appearance_settings"),
+            ),
+        )
+        if (settings.hdrHighlights) {
+            add(
+                SettingsSearchEntry(
+                    id = "hdr_cover_art",
+                    category = SettingsSearchCategory.APPEARANCE,
+                    title = tr("hdr_cover_art", "为歌曲封面添加 HDR 效果"),
+                    path = listOf(appearance, tr("appearance_gestures_and_display", "手势与显示")),
+                    keywords = listOf("HDR", "cover", "artwork", "封面", "增益"),
+                    target = SettingsSearchTarget.Route("appearance_settings"),
+                ),
+            )
+            add(
+                SettingsSearchEntry(
+                    id = "hdr_control_peak_gain",
+                    category = SettingsSearchCategory.APPEARANCE,
+                    title = tr("hdr_control_peak_gain", "界面控件 HDR 峰值增益"),
+                    path = listOf(appearance, tr("appearance_gestures_and_display", "手势与显示")),
+                    keywords = listOf("HDR", "peak", "gain", "增益", "峰值"),
+                    target = SettingsSearchTarget.Route("appearance_settings"),
+                ),
+            )
+        }
+        if (settings.hdrCoverArtEnabled) {
+            add(
+                SettingsSearchEntry(
+                    id = "hdr_cover_database",
+                    category = SettingsSearchCategory.APPEARANCE,
+                    title = tr("hdr_cover_database", "HDR 封面数据库"),
+                    path = listOf(appearance, tr("appearance_gestures_and_display", "手势与显示")),
+                    keywords = listOf("HDR", "cover", "cache", "封面", "缓存"),
+                    target = SettingsSearchTarget.Route("appearance_settings"),
+                ),
+            )
+        }
 
         // --- Features ---
         add(
@@ -667,14 +750,15 @@ internal fun buildSettingsSearchEntries(
             SettingsSearchEntry(
                 id = "select_language",
                 category = SettingsSearchCategory.APPEARANCE,
-                title = tr("select_language", "选择语言"),
+                title = tr("select_language", "语言"),
                 path = listOf(appearance),
                 keywords = listOf(
                     appearance,
                     tr("appearance_gestures_and_display", "手势与显示"),
                     tr("chinese", "简体中文"),
                     tr("english", "English"),
-                    "language", "locale", "i18n", "语言", "英文", "中文",
+                    tr("japanese", "日本語"),
+                    "language", "locale", "i18n", "语言", "英文", "中文", "日语", "japanese",
                 ),
                 target = SettingsSearchTarget.Route("appearance_settings"),
             ),
@@ -701,7 +785,7 @@ internal fun buildSettingsSearchEntries(
                     tr("player_prefer_embedded_lyrics", "优先显示音频内置歌词"),
                     llmTitle,
                     floatingLyricsTitle,
-                    tr("island_lyrics_title", "超级岛歌词"),
+                    islandLyricsTitle(),
                     tr("player_lyric_copy_mode", "歌词复制方式"),
                     "lyrics", "lrc", "ttml", "歌词库", "歌词",
                 ),
@@ -737,6 +821,16 @@ internal fun buildSettingsSearchEntries(
                 summary = tr("player_prefer_embedded_lyrics_summary", "本地歌曲包含内置歌词时优先显示，关闭后将优先匹配网络歌词"),
                 path = listOf(lyricsTitle),
                 keywords = listOf(playback, lyricsTitle, "embedded", "local", "内置歌词"),
+                target = SettingsSearchTarget.Route("lyrics_settings"),
+            ),
+        )
+        add(
+            SettingsSearchEntry(
+                id = "lyric_reader_background_style",
+                category = SettingsSearchCategory.PLAYBACK,
+                title = tr("lyric_reader_background_style", "查看歌词界面背景样式"),
+                path = listOf(lyricsTitle, tr("lyrics_group_source_library", "来源与歌词库")),
+                keywords = listOf(lyricsTitle, "background", "aurora", "blur", "背景", "颜色"),
                 target = SettingsSearchTarget.Route("lyrics_settings"),
             ),
         )
@@ -850,6 +944,11 @@ internal fun buildSettingsSearchEntries(
                     tr("player_glass_effect", "玻璃效果"),
                     tr("player_blur_amount", "模糊程度"),
                     tr("player_special_effect", "特殊效果"),
+                    tr("player_effect_weather", "天气"),
+                    tr("weather_rules", "分时样式"), tr("weather_source", "天气数据源"),
+                    tr("weather_place", "天气地点"), tr("weather_live", "实况"), "Open-Meteo",
+                    tr("player_weather_sleet", "雨夹雪"),
+                    tr("player_effect_rain", "降雨"), tr("player_effect_snow", "降雪"),
                     tr("player_lyrics_awake", "显示歌词时屏幕常亮"),
                     tr("player_lyrics_immersive", "歌词自动沉浸"),
                     tr("experimental_features", "实验性功能"),
@@ -877,6 +976,17 @@ internal fun buildSettingsSearchEntries(
         )
         add(
             SettingsSearchEntry(
+                id = "bluetooth_lyrics",
+                category = SettingsSearchCategory.PLAYBACK,
+                title = tr("bluetooth_lyrics", "蓝牙歌词"),
+                summary = tr("bluetooth_lyrics_summary", "在支持的蓝牙车机或音响上，通过歌曲标题栏同步显示当前歌词"),
+                path = listOf(lyricsTitle, tr("lyrics_group_external_lyrics", "桌面与系统歌词")),
+                keywords = listOf(playback, lyricsTitle, "bluetooth", "avrcp", "蓝牙", "车机"),
+                target = SettingsSearchTarget.Route("lyrics_settings"),
+            ),
+        )
+        add(
+            SettingsSearchEntry(
                 id = "floating_lyrics_material",
                 category = SettingsSearchCategory.PLAYBACK,
                 title = tr("floating_lyrics_material_title", "悬浮歌词背景材质"),
@@ -895,13 +1005,14 @@ internal fun buildSettingsSearchEntries(
             SettingsSearchEntry(
                 id = "island_lyrics",
                 category = SettingsSearchCategory.PLAYBACK,
-                title = tr("island_lyrics_title", "超级岛歌词"),
+                title = islandLyricsTitle(),
                 path = listOf(lyricsTitle),
                 keywords = listOf(
                     playback,
                     lyricsTitle,
-                    "hyper island", "island", "lyricon", "灵动岛", "通知栏歌词",
-                ),
+                    tr("island_lyrics_provider_live_update", "Android 实时通知（Live Updates）"),
+                    "island", "灵动岛", "通知栏歌词",
+                ) + if (DeviceProfile.isHyperOs) listOf("hyper island", "lyricon") else emptyList(),
                 target = SettingsSearchTarget.Route("island_lyrics"),
             ),
         )
@@ -985,6 +1096,25 @@ internal fun buildSettingsSearchEntries(
                 target = SettingsSearchTarget.Route("cutout_ring"),
             ),
         )
+        add(
+            SettingsSearchEntry(
+                id = "aura_workshop",
+                category = SettingsSearchCategory.DEVICE_EXTENSIONS,
+                title = workshopTitle,
+                summary = tr("workshop_settings_summary", "插件市场、第三方音源、音效预设与主题扩展"),
+                keywords = listOf(
+                    tr("workshop_tab_local", "本地"),
+                    tr("workshop_tab_cloud", "云端仓库"),
+                    tr("workshop_cat_source", "音源导入"),
+                    tr("workshop_cat_theme", "界面主题"),
+                    tr("workshop_cat_audio", "音效调校"),
+                    tr("workshop_cat_lyrics", "歌词视觉"),
+                    tr("workshop_cat_language", "语言扩展"),
+                    "workshop", "plugin", "market", "插件", "工坊", "音源", "仓库",
+                ),
+                target = SettingsSearchTarget.Route("aura_workshop"),
+            ),
+        )
         if (rearScreenSupported) {
             add(
                 SettingsSearchEntry(
@@ -1026,11 +1156,60 @@ internal fun buildSettingsSearchEntries(
         )
         add(
             SettingsSearchEntry(
+                id = "other_settings",
+                category = SettingsSearchCategory.INFORMATION,
+                title = otherTitle,
+                target = SettingsSearchTarget.Route("other_settings"),
+            ),
+        )
+        add(
+            SettingsSearchEntry(
                 id = "performance_monitor",
                 category = SettingsSearchCategory.INFORMATION,
                 title = tr("performance_monitor", "性能监控"),
+                path = listOf(otherTitle),
                 keywords = listOf(information, "fps", "memory", "cpu", "performance", "帧率", "内存", "监控"),
                 target = SettingsSearchTarget.Route("performance_monitor"),
+            ),
+        )
+        add(
+            SettingsSearchEntry(
+                id = "app_logs",
+                category = SettingsSearchCategory.INFORMATION,
+                title = tr("app_logs", "运行日志"),
+                path = listOf(otherTitle, tr("other_general", "常规")),
+                keywords = listOf(information, "log", "logs", "logcat", "crash", "zip", "export", "日志", "崩溃", "导出", "ログ"),
+                target = SettingsSearchTarget.Route("app_logs"),
+            ),
+        )
+        add(
+            SettingsSearchEntry(
+                id = "haptic_strength",
+                category = SettingsSearchCategory.INFORMATION,
+                title = tr("haptic_strength", "触感强度"),
+                path = listOf(otherTitle, tr("other_general", "常规")),
+                keywords = listOf("振动", "震动", "haptic", "vibration", "振動"),
+                target = SettingsSearchTarget.Route("other_settings"),
+            ),
+        )
+        add(
+            SettingsSearchEntry(
+                id = "interface_elements",
+                category = SettingsSearchCategory.INFORMATION,
+                title = tr("interface_elements", "界面元素"),
+                path = listOf(otherTitle),
+                keywords = listOf("组件", "控件", "预览", "components", "preview", "コンポーネント"),
+                target = SettingsSearchTarget.Route("interface_elements"),
+            ),
+        )
+        add(
+            SettingsSearchEntry(
+                id = "icon_catalog",
+                category = SettingsSearchCategory.INFORMATION,
+                title = tr("icon_catalog", "图标"),
+                path = listOf(otherTitle),
+                keywords = listOf("Mochi", "Ionicons", "MIUIX", "icons", "アイコン"),
+                target = SettingsSearchTarget.Route("icon_catalog"),
             ),
         )
         add(

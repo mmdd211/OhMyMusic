@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.data.CloudCacheCategory
@@ -34,8 +33,7 @@ internal fun CloudCachePreference(model: AuraViewModel) {
     }
     WindowDialog(visible, title = tr("clear_cache", "清理缓存"),
         summary = tr("cache_total", "当前缓存总大小") + "：" + (sizes?.values?.sum()?.let(::size) ?: tr("cache_calculating", "正在计算…")),
-        titleTextAlign = TextAlign.Start, summaryTextAlign = TextAlign.Start,
-        onDismissRequest = { if (!clearing) visible = false }) {
+        dismissEnabled = !clearing, onDismissRequest = { visible = false }) {
         Column {
             CloudCacheCategory.entries.forEach { category ->
                 val label = when (category) {

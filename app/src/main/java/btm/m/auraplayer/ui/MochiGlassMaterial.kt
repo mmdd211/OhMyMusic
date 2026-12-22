@@ -16,11 +16,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
@@ -39,26 +41,51 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import btm.m.auraplayer.ui.navigation.NavigationMaterial
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.BackdropEffectScope
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.drawPlainBackdrop
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.RoundedRectangularShape
-import top.yukonga.miuix.kmp.blur.Backdrop as MiuixBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import ui.feice.mochi.effect.glass.MochiBackdrop
+import ui.feice.mochi.effect.glass.mochiBackdropSource
+import ui.feice.mochi.effect.glass.rememberMochiBackdrop
 import ui.feice.mochi.effect.glass.engine.LiquidFrame
 import ui.feice.mochi.effect.glass.engine.LiquidLook
 import ui.feice.mochi.effect.glass.engine.LiquidShape
 import ui.feice.mochi.effect.glass.engine.liquidNode
 import ui.feice.mochi.effect.glass.engine.liquidRecipe
 import ui.feice.mochi.theme.MochiGlassStyle
+import top.yukonga.miuix.kmp.blur.Backdrop as MiuixBackdrop
 import kotlin.math.ceil
+
+internal fun liquidNavigationSurfaceTint(dark: Boolean): Color =
+    (if (dark) Color(0xFF121212) else Color(0xFFFAFAFA)).copy(alpha = .4f)
+
+@Composable
+internal fun rememberMochiNavigationBackdrop(
+    backdrop: Backdrop,
+    blurPercent: Int,
+    width: Dp,
+    height: Dp,
+    modifier: Modifier,
+): MochiBackdrop {
+    val source = rememberMochiBackdrop(background = MiuixTheme.colorScheme.surface)
+    Box(
+        modifier.navigationBackdropSample(
+            backdrop, blurPercent, width, height, Modifier.mochiBackdropSource(source),
+        )
+    )
+    return source
+}
 
 @Composable
 internal fun NavigationBlurredBackdrop(
@@ -70,62 +97,95 @@ internal fun NavigationBlurredBackdrop(
 ): Backdrop {
     if (blurPercent <= 0) return backdrop
     val blurredPage = rememberLayerBackdrop()
+    Box(
+        modifier.navigationBackdropSample(
+            backdrop, blurPercent, width, height, Modifier.layerBackdrop(blurredPage),
+        )
+    )
+    return blurredPage
+}
+
+@Composable
+private fun Modifier.navigationBackdropSample(
+    backdrop: Backdrop,
+    blurPercent: Int,
+    width: Dp,
+    height: Dp,
+    capture: Modifier,
+): Modifier {
     // Leave space for the V27 lens to sample beyond the surface bounds.
     val samplePadding = height + 8.dp
-    Box(
-        modifier.size(width, height)
-            .wrapContentSize(unbounded = true)
-            .requiredSize(width + samplePadding * 2, height + samplePadding * 2)
-            .alpha(0f)
-            .layerBackdrop(blurredPage)
-            .textureBlur(
+    return size(width, height)
+        .wrapContentSize(unbounded = true)
+        .requiredSize(width + samplePadding * 2, height + samplePadding * 2)
+        .alpha(0f)
+        .then(capture)
+        .then(
+            if (blurPercent <= 0) Modifier.drawPlainBackdrop(backdrop, shape = { RectangleShape }, effects = {})
+            else Modifier.textureBlur(
                 backdrop = rememberMiuixBackdropSource(backdrop),
                 shape = RectangleShape,
                 blurRadius = 4.2f * blurPercent / 100f,
                 noiseCoefficient = 0f,
-            ),
-    )
-    return blurredPage
+            )
+        )
 }
 
 @Composable
 internal fun Modifier.drawLiquidGlassBackdrop(
     backdrop: Backdrop,
     shape: () -> Shape,
-    effects: BackdropEffectScope.() -> Unit,
+    effects: BackdropEffectScope.(NavigationMaterial) -> Unit,
     highlight: (() -> Highlight?)? = { Highlight.Default },
     shadow: (() -> Shadow?)? = { Shadow.Default },
     innerShadow: (() -> InnerShadow?)? = null,
     layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
     exportedBackdrop: LayerBackdrop? = null,
     exportedMochiLayer: GraphicsLayer? = null,
-    onDrawSurface: (DrawScope.() -> Unit)? = null,
+    onDrawSurface: (DrawScope.(NavigationMaterial) -> Unit)? = null,
     foregroundBackdrop: Backdrop? = null,
     useMochi: Boolean = true,
     thick: Boolean = false,
     glassAlpha: Float = 1f,
     followAppGlassMaterial: Boolean = true,
+    mochiTint: Color? = null,
+    parameters: NavigationMaterial = if (followAppGlassMaterial) globalMaterialParameters() else DefaultGlobalMaterialParameters,
+    shadowMaterial: NavigationMaterial = parameters,
 ): Modifier {
+    val surface: (DrawScope.() -> Unit)? = onDrawSurface?.let { draw -> { draw(parameters) } }
+    val materialHighlight = highlight?.let { draw ->
+        { draw()?.let { it.copy(alpha = parameters.light(it.alpha)) } }
+    }
     if (followAppGlassMaterial && usesSoftGlass()) {
         return softGlassSurface(
             backdrop, shape(), thick = thick, alpha = glassAlpha, highlight = highlight != null,
-            shadow = shadow, layerBlock = layerBlock, onDrawSurface = onDrawSurface,
+            shadow = shadow, layerBlock = layerBlock, onDrawSurface = surface, navigationMaterial = parameters,
         )
     }
     if (useMochi && usesMochiGlass(followAppGlassMaterial)) {
-        return mochiGlassBackdrop(
-            backdrop, shape(), thick = thick, alpha = glassAlpha,
-            shadowAlpha = { shadow?.invoke()?.alpha ?: 0f },
-            layerBlock = layerBlock, onDrawSurface = onDrawSurface,
+        val glass = mochiGlassBackdrop(
+            backdrop, shape(), thick = thick, alpha = glassAlpha, tint = mochiTint,
+            shadow = shadow,
+            layerBlock = layerBlock, onDrawSurface = surface,
             exportedBackdrop = exportedBackdrop, exportedLayer = exportedMochiLayer,
             foregroundBackdrop = foregroundBackdrop,
+            parameters = parameters,
+            shadowMaterial = shadowMaterial,
         )
+        return if (materialHighlight == null) glass else glass.hdrGlassHighlight(shape) { materialHighlight()?.alpha ?: 0f }
     }
-    return drawBackdrop(
-        backdrop = backdrop, shape = shape, effects = effects, highlight = highlight, shadow = shadow,
-        innerShadow = innerShadow, layerBlock = layerBlock, exportedBackdrop = exportedBackdrop,
-        onDrawSurface = onDrawSurface,
+    val materialShadow = shadow?.takeIf { shadowMaterial.shadowOpacity > 0 }?.let { draw ->
+        { draw()?.withMaterialShadow(shadowMaterial) }
+    }
+    val materialInnerShadow = innerShadow?.takeIf { shadowMaterial.shadowOpacity > 0 }?.let { draw ->
+        { draw()?.withMaterialShadow(shadowMaterial) }
+    }
+    val glass = drawBackdrop(
+        backdrop = backdrop, shape = shape, effects = { effects(parameters) }, highlight = materialHighlight, shadow = materialShadow,
+        innerShadow = materialInnerShadow, layerBlock = layerBlock, exportedBackdrop = exportedBackdrop,
+        onDrawSurface = surface,
     )
+    return if (materialHighlight == null) glass else glass.hdrGlassHighlight(shape) { materialHighlight()?.alpha ?: 0f }
 }
 
 /** Mochi 0.3.0 exposes its renderer through Box-based components. Its draw node also
@@ -139,25 +199,32 @@ internal fun Modifier.mochiGlassBackdrop(
     alpha: Float = 1f,
     tint: Color? = null,
     dark: Boolean = MiuixTheme.colorScheme.surface.luminance() < .5f,
-    shadowAlpha: () -> Float = { 0f },
+    shadow: (() -> Shadow?)? = null,
     layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
     onDrawSurface: (DrawScope.() -> Unit)? = null,
     exportedBackdrop: LayerBackdrop? = null,
     exportedLayer: GraphicsLayer? = null,
     foregroundBackdrop: Backdrop? = null,
+    parameters: NavigationMaterial = globalMaterialParameters(),
+    shadowMaterial: NavigationMaterial = parameters,
 ): Modifier {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
     val style = if (thick) MochiGlassStyle.Thick else MochiGlassStyle.Regular
-    val look = remember(thick, dark, tint) {
-        LiquidLook(style, dark, tint, adaptive = false)
+    val customShadow = if (shadowMaterial.hasCustomShadowGeometry) {
+        shadow?.invoke()?.withMaterialShadow(shadowMaterial)
+    } else null
+    val look = remember(thick, dark, tint, parameters.opacity) {
+        LiquidLook(style, dark, tint?.withMaterialOpacity(parameters), adaptive = false)
     }
     val foreground = rememberGraphicsLayer()
     val foregroundCoordinates = if (foregroundBackdrop != null) {
         remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
     } else null
-    val source = remember(backdrop, layerBlock) {
-        if (layerBlock == null) backdrop else object : Backdrop {
+    // The V27 renderer owns its lens. Sample a blurred recording when the app blur is customized.
+    val blurLayer = if (parameters.blur > 100) rememberGraphicsLayer() else null
+    val source = remember(backdrop, layerBlock, blurLayer, parameters.blur) {
+        if (layerBlock == null && blurLayer == null) backdrop else object : Backdrop {
             private val surfaceTransform = layerBlock
 
             override val isCoordinatesDependent: Boolean get() = backdrop.isCoordinatesDependent
@@ -167,7 +234,17 @@ internal fun Modifier.mochiGlassBackdrop(
                 coordinates: LayoutCoordinates?,
                 layerBlock: (GraphicsLayerScope.() -> Unit)?,
             ) {
-                with(backdrop) { drawBackdrop(density, coordinates, layerBlock ?: surfaceTransform) }
+                val transform = layerBlock ?: surfaceTransform
+                if (blurLayer == null || size.width < 1f || size.height < 1f) {
+                    with(backdrop) { drawBackdrop(density, coordinates, transform) }
+                    return
+                }
+                val radius = (parameters.blur - 100) * density.density * .042f
+                blurLayer.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
+                blurLayer.record(density, layoutDirection, IntSize(ceil(size.width).toInt(), ceil(size.height).toInt())) {
+                    with(backdrop) { drawBackdrop(density, coordinates, transform) }
+                }
+                drawLayer(blurLayer)
             }
         }
     }
@@ -176,6 +253,7 @@ internal fun Modifier.mochiGlassBackdrop(
     return this
         .then(if (layerBlock == null) Modifier else Modifier.graphicsLayer(layerBlock))
         .then(capture)
+        .then(if (customShadow == null) Modifier else Modifier.materialDropShadow(shape, customShadow))
         .then(if (foregroundCoordinates != null) {
             Modifier.onGloballyPositioned { foregroundCoordinates.value = it }
         } else Modifier)
@@ -251,8 +329,9 @@ internal fun Modifier.mochiGlassBackdrop(
                     ),
                 ),
                 press = null,
-                alpha = alpha,
-                shadow = shadowAlpha(),
+                alpha = alpha * (.55f + parameters.blur.coerceAtMost(100) * .0045f),
+                shadow = if (shadowMaterial.hasCustomShadowGeometry) 0f
+                    else (shadow?.invoke()?.alpha ?: 0f) * (shadowMaterial.shadowOpacity / 100f),
             )
         }, onAdapt = {})
         .drawWithContent {

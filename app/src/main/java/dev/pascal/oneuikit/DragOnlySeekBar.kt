@@ -11,6 +11,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.HapticFeedbackConstants
+import btm.m.auraplayer.ui.performAuraHapticFeedback
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.SeekBar
@@ -183,7 +184,7 @@ class DragOnlySeekBar(context: Context) : SeekBar(context, null, 0) {
         val snapped = if (step <= 1) clamped else ((clamped + step / 2) / step) * step
         if (snapped == progress) return
         progress = snapped.coerceIn(0, max)
-        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        this.performAuraHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         onLive?.invoke(this.progress)
     }
 }

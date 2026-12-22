@@ -19,9 +19,12 @@ import btm.m.auraplayer.ui.rememberAuraExpressiveScheme
 import btm.m.auraplayer.ui.rememberModuleNavigationMaterial
 import btm.m.auraplayer.ui.miuixHyperGlassSurface
 import btm.m.auraplayer.ui.drawLiquidGlassBackdrop
+import btm.m.auraplayer.ui.liquidNavigationSurfaceTint
+import btm.m.auraplayer.ui.materialElevationShadow
 import btm.m.auraplayer.ui.navigation.NavigationStyle
 import btm.m.auraplayer.ui.navigation.withNavigationHighlight
 import btm.m.auraplayer.ui.softGlassSurface
+import btm.m.auraplayer.ui.usesMochiGlass
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
@@ -43,11 +46,15 @@ internal fun Modifier.miniPlayerMaterial(
     expansion: Float = 0f,
     settledBaseColor: Color? = null,
     navigationBackdrop: MiuixBackdrop? = null,
+    colorTransitionEnd: Float = 1f,
 ): Modifier {
     val dark = MiuixTheme.colorScheme.surface.luminance() < .5f
     val progress = expansion.coerceIn(0f, 1f)
     val navigation = NavigationStyle.fromPreference(style)
-    fun morphColor(miniColor: Color): Color = settledBaseColor?.let { lerp(miniColor, it, progress) } ?: miniColor
+    fun morphColor(miniColor: Color): Color {
+        val colorProgress = (progress / colorTransitionEnd).coerceIn(0f, 1f)
+        return settledBaseColor?.let { lerp(miniColor, it, colorProgress) } ?: miniColor
+    }
     if (style == NavigationStyle.SOFT_GLASS.preferenceValue) {
         val container = MiuixTheme.colorScheme.surfaceContainer
         val base = morphColor(container)
@@ -124,20 +131,21 @@ internal fun Modifier.miniPlayerMaterial(
     if (!LocalAdvancedMaterialEnabled.current) {
         val fade = (1f - expansion).coerceIn(0f, 1f)
         val solidContainer = if (dark) Color(0xFF242424) else Color(0xFFF5F5F5)
+        val material = rememberModuleNavigationMaterial(style)
         return this
-            .shadow(
+            .materialElevationShadow(
                 elevation = (6 * fade).dp,
                 shape = shape,
-                clip = false,
-                ambientColor = Color.Black.copy(alpha = .35f * fade),
-                spotColor = Color.Black.copy(alpha = .35f * fade),
+                color = Color.Black.copy(alpha = .35f * fade),
+                material = material,
             )
             .background(morphColor(solidContainer), shape)
     }
     // Keep interpolating the backing color after the glass effects have faded out.
     val liquid = style == "liquid_glass"
     val harmony = style == "harmony_os_floating"
-    val tint = if (liquid) (if (dark) Color(0xFF121212) else Color(0xFFFAFAFA)).copy(alpha = .4f)
+    val mochi = liquid && usesMochiGlass(followAppGlassMaterial = false)
+    val tint = if (liquid) liquidNavigationSurfaceTint(dark)
         else if (dark) Color.Black.copy(alpha = if (harmony) .36f else .30f)
         else Color(0xFFF5F5F5).copy(alpha = if (harmony) .48f else .42f)
     val base = morphColor(tint.copy(alpha = 1f))
@@ -149,7 +157,8 @@ internal fun Modifier.miniPlayerMaterial(
     val lensFade = (1f - progress / .12f).coerceIn(0f, 1f)
     val backingAlpha = if (settledBaseColor != null) (progress / .24f).coerceIn(0f, 1f) else 0f
     val material = rememberModuleNavigationMaterial(style)
-    return drawLiquidGlassBackdrop(backdrop = backdrop, shape = { shape }, followAppGlassMaterial = false,
+    val surfaceTint = tint.copy(alpha = material.alpha(tint.alpha))
+    return drawLiquidGlassBackdrop(backdrop = backdrop, shape = { shape }, followAppGlassMaterial = false, shadowMaterial = material,
         useMochi = navigation.followsLiquidGlassVersion, effects = {
         vibrancy()
         blur(playerMiniBlurRadius(style, material.blur).toPx())
@@ -171,13 +180,14 @@ internal fun Modifier.miniPlayerMaterial(
             }
         }
     }, highlight = if (glassFade > .01f) ({
-        Highlight.Default.copy(alpha = material.light((if (dark) .78f else .96f) * if (harmony) .72f else 1f) * glassFade)
+        val strength = if (mochi) Highlight.Default.alpha else (if (dark) .78f else .96f) * if (harmony) .72f else 1f
+        Highlight.Default.copy(alpha = material.light(strength) * glassFade)
     }) else null,
         shadow = if (glassFade > .01f) ({
             Shadow.Default.copy(radius = 6.dp, alpha = .35f * glassFade)
         }) else null,
         onDrawSurface = {
-            if (glassFade > .001f) drawRect(tint.copy(alpha = material.alpha(tint.alpha) * glassFade))
+            if (!mochi && glassFade > .001f) drawRect(surfaceTint.copy(alpha = surfaceTint.alpha * glassFade))
             if (settledBaseColor != null && backingAlpha > .001f) drawRect(base.copy(alpha = backingAlpha))
-        }, glassAlpha = glassFade)
+        }, glassAlpha = glassFade, mochiTint = if (mochi) surfaceTint else null)
 }

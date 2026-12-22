@@ -469,8 +469,8 @@ private fun OobeWelcomePage(next: () -> Unit) {
                             shape = { CircleShape },
                             effects = {
                                 vibrancy()
-                                blur(TOOLBAR_GLASS_BLUR_RADIUS.toPx())
-                                toolbarGlassLens(drag.pressProgress)
+                                materialBlur(TOOLBAR_GLASS_BLUR_RADIUS.toPx(), it)
+                                toolbarGlassLens(drag.pressProgress, it)
                             },
                             highlight = { toolbarGlassHighlight(drag.pressProgress) },
                             shadow = { Shadow.Default.copy(radius = 5.dp, color = Color.Black, alpha = .24f) },
@@ -483,7 +483,7 @@ private fun OobeWelcomePage(next: () -> Unit) {
                                 scaleY /= 1f + velocity * .08f
                                 translationX = drag.value * 5.dp.toPx()
                             },
-                            onDrawSurface = { drawCircle(brandAccent.copy(alpha = .92f)) },
+                            onDrawSurface = { drawCircle(brandAccent.copy(alpha = it.alpha(.92f))) },
                         )
                     } else {
                         Modifier
@@ -625,7 +625,7 @@ private fun OobePreparationPage(
             item {
                 val neteaseAccount = model.account
                 val qqAccount = model.qqAccount
-                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
+                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
                     Preference(
                         title = tr("oobe_netease_login", "网易云音乐登录"),
                         summary = when {
@@ -670,7 +670,7 @@ private fun OobeStatusCard(
         Modifier
             .fillMaxWidth()
             .then(if (summary == null) Modifier.height(64.dp) else Modifier),
-        cornerRadius = 22.5.dp,
+        cornerRadius = 26.dp,
         insideMargin = PaddingValues(0.dp),
     ) {
         Row(
@@ -721,21 +721,8 @@ private fun OobeStatusCard(
 
 @Composable
 private fun OobeLanguageCard(model: AuraViewModel) {
-    val current = model.settings.value.language
-    val values = listOf("zh", "en", "ja")
-    val labels = listOf(tr("chinese", "简体中文"), tr("english", "English"), "日本語")
-    val selected = values.indexOf(current).coerceAtLeast(0)
-    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
-        GlassDropdownPreference(
-            title = tr("select_language", "选择语言"),
-            items = labels,
-            selectedIndex = selected,
-            backdrop = LocalToolbarBackdrop.current,
-        ) { index ->
-            val nextLang = values[index]
-            model.updateSettings { it.copy(language = nextLang) }
-            I18n.language = nextLang
-        }
+    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
+        AppLanguagePreference(model)
     }
 }
 
@@ -765,7 +752,7 @@ private fun OobeAgreementsPage(
         ) {
             item { OobeSectionTitle(tr("oobe_agreements_title", "协议与声明")) }
             item {
-                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
+                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
                     Preference(tr("user_agreement", "用户协议")) { open(OobeLegalPage.AGREEMENT) }
                     Preference(tr("disclaimer", "免责声明")) { open(OobeLegalPage.DISCLAIMER) }
                     Preference(tr("privacy", "隐私政策")) { open(OobeLegalPage.PRIVACY) }

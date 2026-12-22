@@ -65,6 +65,7 @@ internal fun findCachedArtworkMemoryEntry(
     var bestAlbum: CachedArtworkMemoryEntry? = null
     var bestAlbumArea = -1
     for (key in cache.keys) {
+        if (key.isPlayerHdrCover()) continue
         val keyUri = key.key
         val exact = keyUri == artwork
         val albumMatch = !exact && targetAlbumArt != null &&

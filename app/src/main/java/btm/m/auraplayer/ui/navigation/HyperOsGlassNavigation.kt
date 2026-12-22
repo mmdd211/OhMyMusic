@@ -2,7 +2,9 @@
 package btm.m.auraplayer.ui.navigation
 
 import android.view.HapticFeedbackConstants
+import btm.m.auraplayer.ui.performAuraHapticFeedback
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -16,9 +18,11 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.ui.auraTabImageVector
+import btm.m.auraplayer.ui.hdrGlassHighlight
 import btm.m.auraplayer.ui.rememberModuleNavigationMaterial
 import btm.m.auraplayer.ui.tr
 import btm.m.auraplayer.ui.translucentHyperGlass
+import btm.m.auraplayer.ui.withMaterialShadow
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
@@ -73,17 +77,19 @@ internal fun HyperOsGlassNavigation(
         items = items,
         selectedIndex = selectedIndex,
         onSelect = {
-            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+            view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
             onSelect(it)
         },
         backdrop = backdrop,
-        modifier = modifier,
+        modifier = modifier.hdrGlassHighlight({ CircleShape }) {
+            if (backdrop == null) 0f else recipe.light(1f)
+        },
         defaultWindowInsetsPadding = false,
         height = height,
         material = GlassNavigationBarDefaults.material().translucentHyperGlass(recipe),
         stroke = GlassNavigationBarDefaults.stroke().withNavigationHighlight(recipe),
         selectedColor = accent,
-        shadow = GlassShadows.Float.takeIf { backdrop != null },
+        shadow = GlassShadows.Float.takeIf { backdrop != null }?.withMaterialShadow(recipe),
     )
 }
 
@@ -106,13 +112,14 @@ internal fun HyperOsGlassSearchButton(
     GlassIconButton(
         onClick = {
             if (enabled) {
-                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                 onClick()
             }
         },
         modifier = modifier
             .graphicsLayer { alpha = motionAlpha }
             .blur(motionBlur, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+            .hdrGlassHighlight({ CircleShape }) { if (backdrop == null) 0f else recipe.light(1f) }
             .then(if (enabled) Modifier else Modifier.clearAndSetSemantics {}),
         inheritTopBarMaterial = false,
         backdrop = backdrop,
@@ -120,7 +127,7 @@ internal fun HyperOsGlassSearchButton(
         size = size,
         fill = MiuixTheme.colorScheme.surfaceContainer,
         stroke = GlassNavigationBarDefaults.stroke().takeIf { backdrop != null }?.withNavigationHighlight(recipe),
-        shadow = GlassShadows.Float.takeIf { backdrop != null },
+        shadow = GlassShadows.Float.takeIf { backdrop != null }?.withMaterialShadow(recipe),
     ) {
         val closing = closeProgress >= .5f
         Icon(

@@ -1,5 +1,8 @@
 package btm.m.auraplayer.ui
 
+import ui.feice.mochi.basic.MochiTextField
+import ui.feice.mochi.basic.Text as MochiText
+import ui.feice.mochi.theme.MochiTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -529,7 +532,7 @@ private fun LazyListScope.songRows(
 
 @Composable
 internal fun PermissionCard(onClick: () -> Unit) {
-    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(18.dp)) {
+    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(18.dp)) {
         Text(tr("permission_title", "让 OhMyMusic 找到你的音乐"), fontWeight = FontWeight.Bold)
         Text(tr("permission_summary", "授权读取音频后，歌曲、专辑和艺术家会自动出现在这里"), style = MiuixTheme.textStyles.body2,
             modifier = Modifier.padding(vertical = 10.dp), color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
@@ -712,7 +715,7 @@ fun SongsPage(
                     }
                 }
             } else {
-                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
+                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
                     Column {
                         Preference(tr("albums", "专辑"), onClick = { onOpenSecondary(0) })
                         Preference(tr("artists", "艺术家"), onClick = { onOpenSecondary(1) })
@@ -1008,7 +1011,7 @@ internal fun PlaylistHeaderSearchBar(
                 .weight(1f)
                 .height(CouiSearchBarDefaults.surfaceHeight)
                 .clip(shape)
-                .playlistHeaderSearchSurface(shape)
+                .headerSearchSurface(shape)
                 .then(highlight.gestureModifier)
                 .then(highlight.modifier)
                 .clickable(interactionSource = null, indication = null) {
@@ -1086,7 +1089,7 @@ internal fun PlaylistHeaderSearchBar(
                     modifier = Modifier
                         .height(CouiSearchBarDefaults.surfaceHeight)
                         .clip(shape)
-                        .playlistHeaderSearchSurface(shape)
+                        .headerSearchSurface(shape)
                         .clickable {
                             focusManager.clearFocus()
                             keyboard?.hide()
@@ -1110,7 +1113,7 @@ internal fun PlaylistHeaderSearchBar(
 }
 
 @Composable
-private fun Modifier.playlistHeaderSearchSurface(shape: Capsule): Modifier {
+internal fun Modifier.headerSearchSurface(shape: Capsule): Modifier {
     val backdrop = LocalToolbarBackdrop.current
     val scheme = MiuixTheme.colorScheme
     val dark = scheme.surface.luminance() < .5f
@@ -1136,10 +1139,11 @@ private fun Modifier.playlistHeaderSearchSurface(shape: Capsule): Modifier {
         shape = { shape },
         effects = {
             vibrancy()
-            blur((if (colorStyle) 14.dp else 4.dp).toPx())
-            lens(
+            materialBlur((if (colorStyle) 14.dp else 4.dp).toPx(), it)
+            materialLens(
                 10.dp.toPx(),
                 (if (colorStyle) 0.dp else 24.dp).toPx(),
+                it,
                 depthEffect = true,
                 chromaticAberration = !colorStyle,
             )
@@ -1152,7 +1156,7 @@ private fun Modifier.playlistHeaderSearchSurface(shape: Capsule): Modifier {
                 alpha = .14f + collapsed() * .18f,
             )
         },
-        onDrawSurface = { drawRect(surfaceTint.copy(alpha = tintAlpha)) },
+        onDrawSurface = { drawRect(surfaceTint.copy(alpha = it.alpha(tintAlpha))) },
     )
 }
 
@@ -1164,7 +1168,7 @@ internal fun resolvePlaylistCoverUri(
     if (collection.artwork.isNotBlank()) return collection.artwork
     val localPlaylist = model.history.playlists().find { "playlist:${it.id}" == collection.key }
     val tracks = if (localPlaylist != null) {
-        model.songs.filter { it.key in localPlaylist.songKeys }
+        model.localPlaylistTracks(localPlaylist)
     } else {
         cloud?.songs ?: collection.songs
     }
@@ -1458,12 +1462,13 @@ internal fun CollectionPage(
 ) {
     val revision = model.history.revision
     val localPlaylist = remember(collection.key, revision) { model.history.playlists().find { "playlist:${it.id}" == collection.key } }
+    val workshopState by model.app.workshop.state.collectAsState()
     val visibleByKey = remember(model.songs) { model.songs.associateBy { it.key } }
-    val rawTracks = remember(localPlaylist, model.songs, cloud?.songs, collection.songs, visibleByKey) {
+    val rawTracks = remember(localPlaylist, model.songs, cloud?.songs, collection.songs, visibleByKey, workshopState.installed) {
         if (localPlaylist != null) {
-            localPlaylist.songKeys.mapNotNull(visibleByKey::get).distinctBy { it.key }
+            model.localPlaylistTracks(localPlaylist)
         } else {
-            (cloud?.songs ?: collection.songs.filter { it.cloud || it.key in visibleByKey }).distinctBy { it.key }
+            (cloud?.songs ?: collection.songs.filter { it.cloud || it.workshopPluginId != null || it.key in visibleByKey }).distinctBy { it.key }
         }
     }
     val tracks = remember(rawTracks, sortOrder) { sortOrder.applyToPlaylist(rawTracks) }
@@ -2126,7 +2131,7 @@ private fun RankSongRow(
 fun LocalPlaylistsPage(model: AuraViewModel, padding: PaddingValues) {
     val revision = model.history.revision
     val playlists = remember(revision) { model.history.playlists() }
-    val songByKey = remember(model.songs) { model.songs.associateBy { it.key } }
+    val workshopState by model.app.workshop.state.collectAsState()
     var creating by remember { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
     var editing by remember { mutableStateOf<LocalPlaylist?>(null) }
@@ -2134,8 +2139,8 @@ fun LocalPlaylistsPage(model: AuraViewModel, padding: PaddingValues) {
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
         run {
             items(playlists, key = { it.id }) { playlist ->
-                val tracks = playlist.songKeys.mapNotNull(songByKey::get)
-                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp) {
+                val tracks = remember(playlist, model.songs, workshopState.installed) { model.localPlaylistTracks(playlist) }
+                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp) {
                     Row(Modifier.fillMaxWidth().clickable { model.openCollection(MusicCollection("playlist:${playlist.id}", playlist.name, "", tracks)) }
                         .padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Artwork(tracks.firstOrNull()?.artwork.orEmpty(), Modifier.size(50.dp), cornerRadius = ListArtworkCornerRadius)
@@ -2151,24 +2156,34 @@ fun LocalPlaylistsPage(model: AuraViewModel, padding: PaddingValues) {
                 }
             }
             item("create_playlist") {
-                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
+                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
                     Preference(tr("new_playlist", "新建歌单")) { creating = true; name = "" }
                 }
             }
         }
     }
-    WindowDialog(creating, title = tr("new_playlist", "新建歌单"), onDismissRequest = { creating = false }) {
-        AuraTextField(name, { name = it }, label = tr("playlist_name", "歌单名称"), singleLine = true, modifier = Modifier.fillMaxWidth())
-        GlassDialogButton({
+    AuraInputSheet(
+        show = creating,
+        title = tr("new_playlist", "新建歌单"),
+        onDismissRequest = { creating = false },
+        onConfirm = {
             model.history.savePlaylists(playlists + LocalPlaylist(UUID.randomUUID().toString(), name.trim(), emptyList()))
             creating = false
-        }, Modifier.fillMaxWidth().padding(top = 16.dp), enabled = name.isNotBlank(), colors = ButtonDefaults.buttonColorsPrimary()) { Text(tr("create", "创建")) }
+        },
+        confirmEnabled = name.isNotBlank(),
+        confirmLabel = tr("create", "创建"),
+    ) {
+        MochiFormField(name, { name = it }, label = tr("playlist_name", "歌单名称"), singleLine = true)
     }
-    WindowDialog(deletion != null, title = tr("delete_playlist", "删除歌单？"), summary = tr("delete_playlist_summary", "只会删除歌单，不会删除音乐文件"), onDismissRequest = { deletion = null }) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            GlassDialogButton({ deletion = null }, Modifier.weight(1f)) { Text(tr("cancel", "取消")) }
-            GlassDialogButton({ model.history.savePlaylists(playlists.filterNot { it.id == deletion?.id }); deletion = null }, Modifier.weight(1f)) { Text(tr("delete", "删除")) }
-        }
+    AuraConfirmationDialog(
+        show = deletion != null,
+        title = tr("delete_playlist", "删除歌单？"),
+        summary = tr("delete_playlist_summary", "只会删除歌单，不会删除音乐文件"),
+        confirmLabel = tr("delete", "删除"),
+        destructive = true,
+        onDismissRequest = { deletion = null },
+    ) {
+        model.history.savePlaylists(playlists.filterNot { it.id == deletion?.id })
     }
     editing?.let { PlaylistSongPicker(model, it) { editing = null } }
 }
@@ -2178,36 +2193,86 @@ internal fun CloudPagingFooter(loading: Boolean, failed: Boolean, load: () -> Un
     CloudPagingFooter(loading, failed, "", load)
 
 @Composable
-internal fun CloudPagingFooter(loading: Boolean, failed: Boolean, detail: String, load: () -> Unit) {
+internal fun CloudPagingFooter(
+    loading: Boolean,
+    failed: Boolean,
+    detail: String,
+    load: () -> Unit,
+) {
     if (!loading && !failed) LaunchedEffect(Unit) { load() }
     Box(Modifier.fillMaxWidth().padding(vertical = 16.dp), contentAlignment = Alignment.Center) {
-        if (failed) GlassDialogButton(load) { Text(tr("cloud_load_retry", "加载失败，点击重试")) }
-        else Text(
-            if (detail.isBlank()) tr("loading", "正在加载…") else "${tr("loading", "正在加载…")} $detail",
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
+        val loadingText = if (detail.isBlank()) tr("loading", "正在加载…") else "${tr("loading", "正在加载…")} $detail"
+        if (failed) {
+            GlassDialogButton(load) { Text(tr("cloud_load_retry", "加载失败，点击重试")) }
+        } else {
+            Text(loadingText, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        }
     }
 }
 
 @Composable
 private fun PlaylistSongPicker(model: AuraViewModel, playlist: LocalPlaylist, dismiss: () -> Unit) {
     var selected by remember(playlist.id) { mutableStateOf(playlist.songKeys.toSet()) }
-    WindowDialog(true, title = tr("add_songs", "添加歌曲"), onDismissRequest = dismiss) {
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
-            items(model.songs, key = { it.key }) { song ->
-                BasicComponent(title = song.title, summary = song.artist, onClick = { selected = if (song.key in selected) selected - song.key else selected + song.key },
-                    endActions = { AuraCheckbox(checked = song.key in selected, onCheckedChange = { selected = if (song.key in selected) selected - song.key else selected + song.key }) })
+    var query by rememberSaveable(playlist.id) { mutableStateOf("") }
+    val songs = model.songs
+    val filtered = remember(songs, query) { filterPlaylistSongs(songs, query) }
+    val save = {
+        model.history.savePlaylists(model.history.playlists().map {
+            if (it.id == playlist.id) {
+                val retained = it.songKeys.filter { key -> key in selected }
+                val added = selected - retained.toSet()
+                it.copy(songKeys = retained + added)
+            } else it
+        })
+        dismiss()
+    }
+    AuraMochiSheet(show = true, onDismissRequest = dismiss, initiallyExpanded = true) {
+        AuraMochiSheetHeader(
+            title = tr("add_songs", "添加歌曲"),
+            onClose = dismiss,
+            onConfirm = save,
+            confirmLabel = tr("save", "保存"),
+        )
+        MochiTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = tr("playlist_picker_search_hint", "搜索歌曲、歌手或专辑"),
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        )
+        MochiText(
+            tr("playlist_picker_selected_count", "已选 %d 首").format(selected.size),
+            style = MochiTheme.textStyles.bodyMedium,
+            color = MochiTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        )
+        LazyColumn(
+            Modifier.fillMaxWidth().weight(1f),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp).withSheetBottomInset(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (filtered.isEmpty()) {
+                item {
+                    MochiText(
+                        tr("no_songs", "暂无歌曲"),
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+            items(filtered, key = { it.key }) { song ->
+                val checked = song.key in selected
+                AuraSheetListCard(animateHeight = false) {
+                    MochiSheetListRow(
+                        title = song.title.ifBlank { tr("unknown_title", "未命名歌曲") },
+                        subtitle = song.artist.takeIf(String::isNotBlank),
+                        checked = checked,
+                        leading = { Artwork(song.artwork, Modifier.size(36.dp), cornerRadius = ListArtworkCornerRadius) },
+                        leadingSize = 36.dp,
+                        onClick = { selected = if (checked) selected - song.key else selected + song.key },
+                    )
+                }
             }
         }
-        GlassDialogButton({
-            model.history.savePlaylists(model.history.playlists().map {
-                if (it.id == playlist.id) {
-                    val retained = it.songKeys.filter { key -> key in selected }
-                    val added = selected.filterNot { key -> key in retained }
-                    it.copy(songKeys = retained + added)
-                } else it
-            })
-            dismiss()
-        }, Modifier.fillMaxWidth().padding(top = 12.dp), colors = ButtonDefaults.buttonColorsPrimary()) { Text(tr("save", "保存")) }
     }
 }

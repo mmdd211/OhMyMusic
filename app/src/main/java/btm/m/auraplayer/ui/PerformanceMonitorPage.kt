@@ -763,7 +763,7 @@ private fun PerformanceOverviewCard(
 
     SeamlessCard(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 22.5.dp,
+        cornerRadius = 26.dp,
         insideMargin = PaddingValues(16.dp),
     ) {
         Row(

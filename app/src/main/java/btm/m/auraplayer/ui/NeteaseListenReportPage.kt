@@ -172,7 +172,7 @@ internal fun NeteaseListenReportPage(
     if (user == null) {
         LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item("login_prompt") {
-                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
+                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
                     Preference(
                         tr("login_required", "请先登录网易云音乐"),
                         tr("listening_report_login_hint", "登录后即可查看日 / 周 / 月 / 年合并听歌报告"),
@@ -355,7 +355,7 @@ private fun ReportPlaceholderCard(
     title: String,
     subtitle: String,
 ) {
-    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(24.dp)) {
+    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(24.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ReportPeriodDateHeader(
                 period = period,
@@ -437,7 +437,7 @@ private fun ReportHeroCard(
     val washBottom = primary.copy(alpha = if (isDark) 0.03f else 0.015f)
     val hairline = onSurface.copy(alpha = if (isDark) 0.10f else 0.08f)
 
-    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
+    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -620,7 +620,7 @@ private fun ReportTopTrackCard(
 
     SeamlessCard(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 22.5.dp,
+        cornerRadius = 26.dp,
         insideMargin = PaddingValues(16.dp),
         showIndication = true,
         onClick = onPlay,
@@ -687,7 +687,7 @@ private fun ReportRhythmCard(report: NeteaseListenReportData) {
     val isDark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val maxCount = report.rhythmBuckets.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
 
-    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(18.dp)) {
+    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(18.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -832,7 +832,7 @@ private fun ReportTopSongsCard(
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val maxCount = songs.firstOrNull()?.playCount?.coerceAtLeast(1) ?: 1
 
-    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(vertical = 16.dp, horizontal = 16.dp)) {
+    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(vertical = 16.dp, horizontal = 16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 text = tr("report_top_songs", "高频单曲"),
@@ -923,7 +923,7 @@ private fun ReportTopArtistsCard(
     val onSurface = MiuixTheme.colorScheme.onSurface
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
 
-    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(18.dp)) {
+    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(18.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 text = tr("report_top_artists", "偏爱艺术家"),
@@ -1012,7 +1012,7 @@ private fun ReportSyncFooterCard(
     val primary = MiuixTheme.colorScheme.primary
     val muted = MiuixTheme.colorScheme.onSurfaceVariantSummary
 
-    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(horizontal = 18.dp, vertical = 14.dp)) {
+    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(horizontal = 18.dp, vertical = 14.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

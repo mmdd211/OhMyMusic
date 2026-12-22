@@ -201,7 +201,7 @@ internal fun HomeOrderPage(
     val cardRadius = when (LocalAppUiStyle.current) {
         AppUiStyle.ONE -> OneUiCardRadius
         AppUiStyle.MATERIAL -> 22.dp
-        AppUiStyle.HYPER -> 22.5.dp
+        AppUiStyle.HYPER -> 26.dp
     }
     val cardShape = RoundedCornerShape(cardRadius)
     val surfaceBg = MiuixTheme.colorScheme.surface
@@ -321,7 +321,7 @@ internal fun HomeOrderPage(
                                         onDragCancel = { finishDrag(entry.id) },
                                     )
                                 },
-                            cornerRadius = 22.5.dp,
+                            cornerRadius = 26.dp,
                             insideMargin = PaddingValues(0.dp),
                         ) {
                             HomeOrderCardRow(
@@ -414,9 +414,9 @@ internal fun HomeOrderPage(
                     shape = { cardShape },
                     effects = {
                         vibrancy()
-                        backdropBlur(22.dp.toPx())
+                        materialBlur(22.dp.toPx(), it)
                     },
-                    onDrawSurface = { drawRect(glassTint) },
+                    onDrawSurface = { drawRect(glassTint.withMaterialOpacity(it)) },
                 )
             } else {
                 Modifier.background(glassTint, cardShape)
@@ -436,7 +436,7 @@ internal fun HomeOrderPage(
                     .clip(cardShape)
                     .then(blurSurfaceModifier)
                     .border(0.75.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = if (dark) 0.14f else 0.08f), cardShape),
-                cornerRadius = 22.5.dp,
+                cornerRadius = 26.dp,
                 insideMargin = PaddingValues(0.dp),
                 colors = CardDefaults.defaultColors(color = Color.Transparent),
             ) {

@@ -5,6 +5,7 @@ package btm.m.auraplayer.ui.navigation
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 
 internal class NavigationMaterialStore(context: Context) {
@@ -14,8 +15,9 @@ internal class NavigationMaterialStore(context: Context) {
 
     fun update(style: NavigationStyle, change: (NavigationMaterial) -> NavigationMaterial) {
         require(style in NavigationMaterialSettings.styles)
-        val value = mutable.value[style] ?: NavigationMaterialSettings.defaults(style)
-        mutable.value = mutable.value + (style to change(value).normalized())
+        mutable.update { values ->
+            values + (style to change(values.getValue(style)).normalized())
+        }
     }
 
     fun save() {
@@ -33,8 +35,13 @@ internal object NavigationMaterialCodec {
         val json = runCatching { JSONObject(raw) }.getOrNull()
         return NavigationMaterialSettings.styles.associateWith { style ->
             val defaults = NavigationMaterialSettings.defaults(style)
-            val item = json?.optJSONObject(style.preferenceValue) ?: return@associateWith defaults
-            defaults.copy(
+            decodeMaterial(json?.optJSONObject(style.preferenceValue), defaults)
+        }
+    }
+
+    fun decodeMaterial(item: JSONObject?, defaults: NavigationMaterial): NavigationMaterial {
+        if (item == null) return defaults
+        return defaults.copy(
                 blur = item.optInt("blur", defaults.blur),
                 opacity = item.optInt("opacity", defaults.opacity),
                 refraction = item.optInt("refraction", defaults.refraction),
@@ -44,20 +51,29 @@ internal object NavigationMaterialCodec {
                     else item.optBoolean("dispersion", defaults.dispersion ?: false),
                 selectionOpacity = item.optInt("selectionOpacity", defaults.selectionOpacity),
                 pressBoost = item.optInt("pressBoost", defaults.pressBoost),
-            ).normalized()
-        }
+                shadowOpacity = item.optInt("shadowOpacity", defaults.shadowOpacity),
+                shadowRadius = item.optInt("shadowRadius", defaults.shadowRadius),
+                shadowOffset = item.optInt("shadowOffset", defaults.shadowOffset),
+        ).normalized()
     }
 
     fun encode(materials: Map<NavigationStyle, NavigationMaterial>): String = JSONObject().apply {
         for (style in NavigationMaterialSettings.styles) {
-            val material = (materials[style] ?: NavigationMaterialSettings.defaults(style)).normalized()
-            put(style.preferenceValue, JSONObject().apply {
+            put(style.preferenceValue, encodeMaterial(materials[style] ?: NavigationMaterialSettings.defaults(style)))
+        }
+    }.toString()
+
+    fun encodeMaterial(value: NavigationMaterial): JSONObject {
+        val material = value.normalized()
+        return JSONObject().apply {
                 put("blur", material.blur); put("opacity", material.opacity)
                 put("refraction", material.refraction); put("thickness", material.thickness)
                 put("highlight", material.highlight)
                 put("dispersion", material.dispersion ?: JSONObject.NULL)
                 put("selectionOpacity", material.selectionOpacity); put("pressBoost", material.pressBoost)
-            })
+                put("shadowOpacity", material.shadowOpacity)
+                put("shadowRadius", material.shadowRadius)
+                put("shadowOffset", material.shadowOffset)
         }
-    }.toString()
+    }
 }

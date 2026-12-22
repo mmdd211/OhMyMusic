@@ -4,18 +4,20 @@ package btm.m.auraplayer.ui
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -27,16 +29,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import btm.m.auraplayer.AuraApplication
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.data.Song
+import btm.m.auraplayer.data.WorkshopCategory
+import btm.m.auraplayer.data.stripParentheticalSuffix
 import btm.m.auraplayer.lyrics.LlmApiProvider
 import btm.m.auraplayer.lyrics.LlmEndpointSupport
 import btm.m.auraplayer.lyrics.LlmLyricLanguageSupport
@@ -57,8 +66,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Copy
+import top.yukonga.miuix.kmp.layout.DialogDefaults
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import ui.feice.mochi.basic.MochiActivityIndicator
+import ui.feice.mochi.basic.MochiBarIconButton
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.MochiSheetScaffold
+import ui.feice.mochi.basic.Text as MochiText
+import ui.feice.mochi.theme.LocalContentColor
+import ui.feice.mochi.theme.MochiTheme
 
 @Composable
 fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, open: (String) -> Unit = {}) {
@@ -66,10 +86,17 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
     val app = context.applicationContext as AuraApplication
     val store = app.llmTranslation
     val state by store.state.collectAsState()
+    val workshopStore = app.workshop
+    val workshopState by workshopStore.state.collectAsState()
+    val enabledLyricsStylePlugins = remember(workshopState.installed) {
+        workshopState.installed.filter {
+            it.enabled && it.manifest.category == WorkshopCategory.LYRICS &&
+                !it.manifest.lyricsPayload?.translationStylePrompt.isNullOrBlank()
+        }
+    }
     val apiKey by store.activeApiKey.collectAsState()
     val backdrop = LocalToolbarBackdrop.current
     val scope = rememberCoroutineScope()
-    val keyboard = LocalSoftwareKeyboardController.current
     val playingSong = model.current
     val playingLyrics = model.lyrics
     val hasPlayingLyrics = remember(playingLyrics) { playingLyrics.any(LyricParse::isTranslatableLine) }
@@ -89,7 +116,7 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
     var baseUrlDialogOpen by remember { mutableStateOf(false) }
     var apiKeyDialogOpen by remember { mutableStateOf(false) }
     var stylePromptDialogOpen by remember { mutableStateOf(false) }
-    var systemPromptDialogOpen by remember { mutableStateOf(false) }
+    var systemPromptOpen by remember { mutableStateOf(false) }
     var currentSongPrompt by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingPromptExport by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -177,13 +204,13 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
         cacheRefreshTick++
         onPauseOrDispose {}
     }
-    val cacheSummaryStats by produceState(0 to 0L, cacheRefreshTick) {
+    val cacheSummaryStats by produceState(0 to 0L, cacheRefreshTick, model.llmRegenerationRevision) {
         value = withContext(Dispatchers.IO) {
             val entries = LlmTranslationCache.listEntries(context.cacheDir)
             entries.size to entries.sumOf { it.sizeBytes }
         }
     }
-    val historySummaryStats by produceState(0 to 0L, cacheRefreshTick) {
+    val historySummaryStats by produceState(0 to 0L, cacheRefreshTick, model.llmRegenerationRevision) {
         value = withContext(Dispatchers.IO) {
             val records = LlmRawOutputHistoryStore.list(context.cacheDir)
             records.size to records.sumOf { it.sizeBytes }
@@ -219,7 +246,7 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
         item("llm_generate_current") {
             SeamlessCard(
                 Modifier.fillMaxWidth(),
-                cornerRadius = 22.5.dp,
+                cornerRadius = 26.dp,
                 insideMargin = PaddingValues(0.dp),
             ) {
                 Preference(
@@ -250,7 +277,7 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
         item("llm_master_toggle") {
             SeamlessCard(
                 Modifier.fillMaxWidth(),
-                cornerRadius = 22.5.dp,
+                cornerRadius = 26.dp,
                 insideMargin = PaddingValues(0.dp),
             ) {
                 SwitchPreference(
@@ -446,6 +473,26 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
                     }
 
                     Group(tr("llm_prompt_group", "提示词")) {
+                        if (enabledLyricsStylePlugins.isNotEmpty()) {
+                            val presetItems = listOf(tr("workshop_preset_none", "不使用工坊预设")) +
+                                enabledLyricsStylePlugins.map { stripParentheticalSuffix(it.manifest.localizedName(I18n.language)) }
+                            val selectedPresetIndex = enabledLyricsStylePlugins
+                                .indexOfFirst { it.manifest.id == workshopState.selectedLyricsPluginId }
+                                .let { if (it >= 0) it + 1 else 0 }
+                            GlassDropdownPreference(
+                                title = tr("workshop_lyrics_style_preset", "工坊译词风格预设"),
+                                items = presetItems,
+                                selectedIndex = selectedPresetIndex,
+                                backdrop = backdrop,
+                            ) { index ->
+                                if (index == 0) {
+                                    workshopStore.selectLyricsPlugin(null, restoreSnapshot = true)
+                                } else {
+                                    val plugin = enabledLyricsStylePlugins.getOrNull(index - 1) ?: return@GlassDropdownPreference
+                                    workshopStore.selectLyricsPlugin(plugin.manifest.id)
+                                }
+                            }
+                        }
                         Preference(
                             title = tr("llm_custom_style_prompt", "自定义风格提示词"),
                             summary = state.customStylePrompt.trim().takeIf { it.isNotEmpty() }
@@ -458,7 +505,7 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
                             title = tr("llm_system_prompt", "系统提示词（已锁定）"),
                             summary = tr("llm_system_prompt_summary", "强制锁定：输出格式与源歌词逐行对齐，并启用安全防注入与兼容约束"),
                         ) {
-                            systemPromptDialogOpen = true
+                            systemPromptOpen = true
                         }
                         Preference(
                             title = tr("llm_song_prompt", "当前歌曲翻译提示词"),
@@ -511,59 +558,65 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
             generationFailed -> tr("llm_generate_failed", "生成翻译失败，请检查接口、模型或语言设置")
             else -> null
         }
-        OverlayBottomSheet(
+        val canGenerate = !generating && canCallModel && hasPlayingLyrics &&
+            playingSong?.key == song.key && !sameLanguage
+        AuraActionSheet(
             show = generationOpen,
             title = tr("llm_generate_current", "立即生成当前歌曲翻译"),
             onDismissRequest = { if (!generating) generationOpen = false },
             onDismissFinished = { generationSong = null },
-            allowDismiss = !generating,
+            dismissEnabled = !generating,
+            initiallyExpanded = true,
+            showCloseButton = true,
+            enableDropdownNavigation = true,
         ) {
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
-                    .padding(bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    song.title.ifBlank { tr("unknown_title", "未命名歌曲") },
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    style = MiuixTheme.textStyles.body2,
-                )
-                val sourceOptions = detected?.let {
+            val keyboard = LocalSoftwareKeyboardController.current
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                TranslationSheetSong(song)
+                val sourceOptions = detected?.let { language ->
                     sourceLabels.toMutableList().apply {
-                        this[0] = tr("llm_generate_auto_detected", "自动检测（%s）").format(sourceLanguageLabel(it))
+                        this[LlmSourceLanguage.AUTO.ordinal] =
+                            tr("llm_generate_auto_detected", "自动检测（%s）").format(sourceLanguageLabel(language))
                     }
                 } ?: sourceLabels
-                GlassDropdownPreference(
-                    title = tr("llm_source_language", "源语言"),
-                    items = sourceOptions,
-                    selectedIndex = generationSource.ordinal,
+                AuraSheetListCard {
+                    MochiSheetChoice(
+                        title = tr("llm_source_language", "源语言"),
+                        items = sourceOptions,
+                        selectedIndex = generationSource.ordinal,
+                        enabled = !generating,
+                        showValueAsSubtitle = true,
+                    ) { index ->
+                        generationSource = LlmSourceLanguage.entries[index]
+                        generationFailed = false
+                    }
+                    MochiSheetChoice(
+                        title = tr("llm_target_language", "目标语言"),
+                        items = targetLabels,
+                        selectedIndex = generationTarget.ordinal,
+                        enabled = !generating,
+                        showValueAsSubtitle = true,
+                    ) { index ->
+                        generationTarget = LlmTargetLanguage.entries[index]
+                        generationFailed = false
+                    }
+                }
+                MochiFormField(
+                    value = generationPrompt,
+                    onValueChange = {
+                        generationPrompt = it.take(1200)
+                        generationFailed = false
+                    },
+                    label = tr("llm_additional_prompt", "附加提示词（可选）"),
                     enabled = !generating,
-                    backdrop = backdrop,
-                    showValueOnEnd = true,
-                ) { index ->
-                    generationSource = LlmSourceLanguage.entries[index]
-                    generationFailed = false
-                }
-                GlassDropdownPreference(
-                    title = tr("llm_target_language", "目标语言"),
-                    items = targetLabels,
-                    selectedIndex = generationTarget.ordinal,
-                    enabled = !generating,
-                    backdrop = backdrop,
-                    showValueOnEnd = true,
-                ) { index ->
-                    generationTarget = LlmTargetLanguage.entries[index]
-                    generationFailed = false
-                }
-                LlmAdditionalPromptField(generationPrompt, enabled = !generating) {
-                    generationPrompt = it
-                    generationFailed = false
-                }
+                    modifier = Modifier.heightIn(min = 80.dp, max = 160.dp),
+                )
                 generationError?.let {
-                    Text(it, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2)
+                    MochiText(it, color = MochiTheme.colorScheme.error, style = MochiTheme.textStyles.bodyMedium)
                 }
-                GlassDialogButton(
+                MochiButton(
                     onClick = {
+                        if (generating) return@MochiButton
                         keyboard?.hide()
                         val requestConfig = state.copy(
                             sourceLanguage = generationSource,
@@ -591,11 +644,11 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
                             }
                         }
                     },
-                    enabled = !generating && canCallModel && hasPlayingLyrics && playingSong?.key == song.key && !sameLanguage,
+                    enabled = canGenerate,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
                 ) {
-                    Text(if (generating) tr("llm_regenerating", "正在生成…") else tr("llm_generate_start", "生成翻译"))
+                    if (generating) MochiActivityIndicator(size = 16.dp, color = LocalContentColor.current)
+                    MochiText(if (generating) tr("llm_regenerating", "正在生成…") else tr("llm_generate_start", "生成翻译"))
                 }
             }
         }
@@ -603,19 +656,23 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
 
     currentSongPrompt?.let { (songTitle, prompt) ->
         val title = tr("llm_song_prompt", "当前歌曲翻译提示词")
-        WindowDialog(
+        AuraActionSheet(
             show = true,
             title = title,
-            summary = "$songTitle\n" + tr(
-                "llm_song_prompt_dialog",
-                "将提示词发给 AI，再到「翻译缓存 → 导入翻译」粘贴 AI 返回的内容。",
-            ),
-            titleTextAlign = TextAlign.Start,
-            summaryTextAlign = TextAlign.Start,
+            showCloseButton = true,
+            enableDropdownNavigation = true,
             onDismissRequest = { currentSongPrompt = null },
         ) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassDialogButton(
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MochiText(songTitle, style = MochiTheme.textStyles.titleMedium)
+                    MochiText(
+                        tr("llm_song_prompt_dialog", "将提示词发给 AI，再到「翻译缓存 → 导入翻译」粘贴 AI 返回的内容。"),
+                        style = MochiTheme.textStyles.bodyMedium,
+                        color = MochiTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                MochiButton(
                     onClick = {
                         val copied = runCatching { copyToClipboard(context, title, prompt) }.isSuccess
                         if (copied) currentSongPrompt = null
@@ -624,34 +681,60 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
                         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text(tr("copy", "复制")) }
-                GlassDialogButton(
-                    onClick = {
-                        currentSongPrompt = null
-                        pendingPromptExport = prompt
-                        promptExporter.launch("AuraPlayer_Lyric_Translation_Prompt.txt")
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(tr("llm_export_txt", "导出为 TXT")) }
-                GlassDialogButton(
-                    onClick = { currentSongPrompt = null },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(tr("cancel", "取消")) }
+                ) { MochiText(tr("copy", "复制")) }
+                AuraSheetListCard {
+                    val previewTitle = tr("llm_song_prompt_preview", "查看完整提示词")
+                    MochiSheetPageLink(
+                        title = previewTitle,
+                        enabled = true,
+                        anchor = { open, enabled ->
+                            MochiSheetListRow(
+                                title = previewTitle,
+                                chevron = true,
+                                enabled = enabled,
+                                onClick = open,
+                            )
+                        },
+                    ) {
+                        AuraSheetListCard(animateHeight = false) {
+                            SelectionContainer(Modifier.fillMaxWidth().padding(16.dp)) {
+                                MochiText(prompt, style = MochiTheme.textStyles.bodyMedium.copy(lineHeight = 22.sp))
+                            }
+                        }
+                    }
+                    MochiSheetListRow(
+                        title = tr("llm_export_txt", "导出为 TXT"),
+                        chevron = true,
+                        onClick = {
+                            currentSongPrompt = null
+                            pendingPromptExport = prompt
+                            promptExporter.launch("AuraPlayer_Lyric_Translation_Prompt.txt")
+                        },
+                    )
+                }
             }
         }
     }
 
-    WindowDialog(
+    AuraInputSheet(
         show = baseUrlDialogOpen,
         title = tr("llm_base_url", "兼容地址"),
         summary = tr("llm_base_url_hint", "输入 OpenAI 或 Anthropic 兼容 API 基础地址"),
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
         onDismissRequest = { baseUrlDialogOpen = false },
+        onConfirm = {
+            val trimmed = baseUrlDraft.trim().ifBlank { state.provider.defaultBaseUrl }
+            val valid = runCatching { LlmEndpointSupport.normalizeBaseUrl(trimmed, state.provider) }
+            valid.onSuccess {
+                store.update { cfg -> cfg.withBaseUrl(trimmed) }
+                baseUrlDialogOpen = false
+            }.onFailure {
+                baseUrlError = tr("llm_base_url_invalid", "请输入以 http:// 或 https:// 开头的有效地址")
+            }
+        },
+        confirmLabel = tr("save", "保存"),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            AuraTextField(
+            MochiFormField(
                 value = baseUrlDraft,
                 onValueChange = {
                     baseUrlDraft = it
@@ -663,57 +746,46 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
                 modifier = Modifier.fillMaxWidth(),
             )
             baseUrlError?.let { err ->
-                Text(err, color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.body2)
+                MochiText(err, color = MochiTheme.colorScheme.error, style = MochiTheme.textStyles.bodyMedium)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassDialogButton(
+                MochiButton(
+                    style = MochiButtonStyle.Tonal,
                     onClick = {
                         baseUrlDraft = state.provider.defaultBaseUrl
                         baseUrlError = null
                     },
                     modifier = Modifier.weight(1f),
-                ) { Text(tr("reset_defaults", "恢复默认")) }
-                GlassDialogButton(
-                    onClick = { baseUrlDialogOpen = false },
-                    modifier = Modifier.weight(1f),
-                ) { Text(tr("cancel", "取消")) }
+                ) { MochiText(tr("reset_defaults", "恢复默认")) }
             }
-            GlassDialogButton(
-                onClick = {
-                    val trimmed = baseUrlDraft.trim().ifBlank { state.provider.defaultBaseUrl }
-                    val valid = runCatching { LlmEndpointSupport.normalizeBaseUrl(trimmed, state.provider) }
-                    valid.onSuccess {
-                        store.update { cfg -> cfg.withBaseUrl(trimmed) }
-                        baseUrlDialogOpen = false
-                    }.onFailure {
-                        baseUrlError = tr("llm_base_url_invalid", "请输入以 http:// 或 https:// 开头的有效地址")
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) { Text(tr("save", "保存")) }
+
         }
     }
 
-    WindowDialog(
+    AuraInputSheet(
         show = apiKeyDialogOpen,
         title = tr("llm_api_key", "API Key"),
         summary = tr("llm_api_key_dialog_summary", "凭证将使用 Android Keystore 加密存储于本机"),
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
         onDismissRequest = { apiKeyDialogOpen = false },
+        onConfirm = {
+            store.saveApiKey(apiKeyDraft)
+            apiKeyDialogOpen = false
+        },
+        confirmLabel = tr("save", "保存"),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            AuraTextField(
+            MochiFormField(
                 value = apiKeyDraft,
                 onValueChange = { apiKeyDraft = it },
                 label = tr("llm_api_key_placeholder", "输入 API Key"),
                 singleLine = true,
+                secure = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 modifier = Modifier.fillMaxWidth(),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassDialogButton(
+                MochiButton(
+                    style = MochiButtonStyle.Tonal,
                     onClick = {
                         store.saveApiKey("")
                         apiKeyDraft = ""
@@ -721,33 +793,27 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
                     },
                     modifier = Modifier.weight(1f),
                     enabled = apiKey.isNotBlank() || apiKeyDraft.isNotBlank(),
-                ) { Text(tr("clear", "清空")) }
-                GlassDialogButton(
-                    onClick = { apiKeyDialogOpen = false },
-                    modifier = Modifier.weight(1f),
-                ) { Text(tr("cancel", "取消")) }
+                ) { MochiText(tr("clear", "清空")) }
             }
-            GlassDialogButton(
-                onClick = {
-                    store.saveApiKey(apiKeyDraft)
-                    apiKeyDialogOpen = false
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) { Text(tr("save", "保存")) }
+
         }
     }
 
-    WindowDialog(
+    AuraInputSheet(
         show = stylePromptDialogOpen,
         title = tr("llm_custom_style_prompt", "自定义风格提示词"),
         summary = tr("llm_custom_style_dialog_summary", "可指定润色风格、术语保留或语境倾向；行对齐与安全系统规则不可覆盖"),
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
+
         onDismissRequest = { stylePromptDialogOpen = false },
+        onConfirm = {
+            workshopStore.selectLyricsPlugin(null, restoreSnapshot = false)
+            store.update { it.copy(customStylePrompt = stylePromptDraft.trim()) }
+            stylePromptDialogOpen = false
+        },
+        confirmLabel = tr("save", "保存"),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            AuraTextField(
+            MochiFormField(
                 value = stylePromptDraft,
                 onValueChange = { stylePromptDraft = it.take(2000) },
                 label = tr("llm_custom_style_placeholder", "例如：诗意简洁、保持英文专有名词不翻译"),
@@ -756,82 +822,114 @@ fun LlmTranslationSettingsPage(model: AuraViewModel, padding: PaddingValues, ope
                     .heightIn(min = 120.dp, max = 220.dp),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassDialogButton(
+                MochiButton(
+                    style = MochiButtonStyle.Tonal,
                     onClick = { stylePromptDraft = "" },
                     modifier = Modifier.weight(1f),
                     enabled = stylePromptDraft.isNotEmpty(),
-                ) { Text(tr("clear", "清空")) }
-                GlassDialogButton(
-                    onClick = { stylePromptDialogOpen = false },
-                    modifier = Modifier.weight(1f),
-                ) { Text(tr("cancel", "取消")) }
+                ) { MochiText(tr("clear", "清空")) }
             }
-            GlassDialogButton(
-                onClick = {
-                    store.update { it.copy(customStylePrompt = stylePromptDraft.trim()) }
-                    stylePromptDialogOpen = false
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) { Text(tr("save", "保存")) }
+
         }
     }
 
-    val lockedSystemPrompt = remember(state.targetLanguage, state.sourceLanguage) {
-        LlmSystemPrompt.build(state.targetLanguage, state.sourceLanguage)
-    }
-    WindowDialog(
-        show = systemPromptDialogOpen,
-        title = tr("llm_system_prompt", "系统提示词（已锁定）"),
-        summary = tr("llm_system_prompt_readonly_note", "以下系统指令已写死在客户端内，确保逐行对齐、防提示词注入与跨接口兼容。"),
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
-        onDismissRequest = { systemPromptDialogOpen = false },
+    LlmSystemPromptSheet(
+        show = systemPromptOpen,
+        source = state.sourceLanguage,
+        target = state.targetLanguage,
+        onDismiss = { systemPromptOpen = false },
+    )
+}
+
+@Composable
+private fun TranslationSheetSong(song: Song) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 260.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                Text(
-                    lockedSystemPrompt,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        Artwork(song.artwork, Modifier.size(56.dp), cornerRadius = ListArtworkCornerRadius)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            MochiText(
+                song.title.ifBlank { tr("unknown_title", "未命名歌曲") },
+                style = MochiTheme.textStyles.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (song.artist.isNotBlank()) {
+                MochiText(
+                    song.artist,
+                    style = MochiTheme.textStyles.bodyMedium,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassDialogButton(
-                    onClick = {
-                        copyToClipboard(
-                            context,
-                            tr("llm_system_prompt", "系统提示词（已锁定）"),
-                            lockedSystemPrompt,
-                        )
-                        Toast.makeText(context, tr("copied", "已复制"), Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier.weight(1f),
-                ) { Text(tr("copy", "复制")) }
-                GlassDialogButton(
-                    onClick = { systemPromptDialogOpen = false },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text(tr("llm_system_prompt_understand", "了解")) }
             }
         }
     }
 }
 
 @Composable
-internal fun LlmAdditionalPromptField(value: String, enabled: Boolean, onValueChange: (String) -> Unit) {
-    AuraTextField(
-        value = value,
-        onValueChange = { onValueChange(it.take(1200)) },
-        label = tr("llm_additional_prompt", "附加提示词（可选）"),
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 88.dp, max = 160.dp),
-    )
+private fun LlmSystemPromptSheet(
+    show: Boolean,
+    source: LlmSourceLanguage,
+    target: LlmTargetLanguage,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val title = tr("llm_system_prompt", "系统提示词（已锁定）")
+    val prompt = remember(source, target) { LlmSystemPrompt.build(target, source) }
+
+    AuraMochiSheet(show, onDismiss, initiallyExpanded = true) {
+        AuraMochiSheetScaffold(
+            modifier = Modifier.fillMaxSize(),
+            header = {
+                val copyLabel = tr("copy", "复制")
+                AuraMochiSheetHeader(
+                    title = title,
+                    onClose = onDismiss,
+                    onConfirm = null,
+                    trailingActions = {
+                        MochiBarIconButton(
+                            modifier = Modifier.semantics { contentDescription = copyLabel },
+                            onClick = {
+                                copyToClipboard(context, title, prompt)
+                                Toast.makeText(context, tr("copied", "已复制"), Toast.LENGTH_SHORT).show()
+                            },
+                        ) {
+                            Image(
+                                MiuixIcons.Symbol.Copy.toImageVector(),
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                                colorFilter = ColorFilter.tint(LocalContentColor.current),
+                            )
+                        }
+                    },
+                )
+            },
+        ) {
+            Column(
+                Modifier.align(Alignment.CenterHorizontally).widthIn(max = DialogDefaults.MaxWidth).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                MochiText(
+                    tr("llm_system_prompt_readonly_note", "这些内置规则用于保持译文逐行对齐、防止提示词注入，并兼容不同接口。"),
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    style = MochiTheme.textStyles.bodyMedium,
+                )
+                AuraSheetListCard(animateHeight = false) {
+                    SelectionContainer(Modifier.fillMaxWidth().padding(16.dp)) {
+                        MochiText(
+                            prompt,
+                            color = MochiTheme.colorScheme.onSurface,
+                            style = MochiTheme.textStyles.bodyMedium.copy(lineHeight = 22.sp),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 private fun sourceLanguageLabel(language: LlmSourceLanguage): String = when (language) {

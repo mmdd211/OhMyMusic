@@ -131,7 +131,7 @@ internal fun BlockedSongsPage(model: AuraViewModel, padding: PaddingValues) {
             item {
                 SeamlessCard(
                     modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 22.5.dp,
+                    cornerRadius = 26.dp,
                     insideMargin = PaddingValues(24.dp),
                 ) {
                     Text(
@@ -154,7 +154,7 @@ internal fun BlockedSongsPage(model: AuraViewModel, padding: PaddingValues) {
                 val artistAlbum = formatBlockedArtistAlbum(item)
                 SeamlessCard(
                     modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 22.5.dp,
+                    cornerRadius = 26.dp,
                     insideMargin = PaddingValues(14.dp),
                     showIndication = true,
                     onClick = { selected = item },

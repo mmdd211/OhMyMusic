@@ -536,6 +536,7 @@ internal fun OneUiSwitch(
     val widgets = rememberActiveOneUiWidgets()
     val latestOnCheckedChange by rememberUpdatedState(onCheckedChange)
     val latestEnabled by rememberUpdatedState(enabled)
+    val hdrPeakGain = LocalHdrControlPeakGain.current
     AndroidView(
         modifier = modifier,
         factory = {
@@ -545,11 +546,13 @@ internal fun OneUiSwitch(
                 }
             }.apply {
                 isEnabled = enabled
+                controlled = true
             }
         },
         update = { view ->
             widgets.syncSwitch(view)
             view.isEnabled = enabled
+            view.hdrPeakGain = hdrPeakGain
             view.setCheckedProgrammatic(checked)
         },
     )
@@ -898,7 +901,7 @@ internal fun OneUiNavigationBar(
                 val target = targetValue.roundToInt().coerceIn(0, tabCount - 1)
                 animateToValue(target.toFloat())
                 if (target != latestSelected) {
-                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                     latestTabs[target].onClick()
                 }
             },
@@ -918,7 +921,7 @@ internal fun OneUiNavigationBar(
                     val target = (pos.x / slot).toInt().coerceIn(0, tabCount - 1)
                     animateToValue(target.toFloat())
                     if (target != latestSelected) {
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                         latestTabs[target].onClick()
                     }
                 }
@@ -975,7 +978,7 @@ internal fun OneUiNavigationBar(
                             .fillMaxHeight()
                             .clickable(interactionSource = null, indication = null, role = Role.Tab) {
                                 if (index != latestSelected) {
-                                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                    view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                                     dragAnimation.animateToValue(index.toFloat())
                                     latestTabs[index].onClick()
                                 }
