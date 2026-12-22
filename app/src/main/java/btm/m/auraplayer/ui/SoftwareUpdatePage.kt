@@ -2,10 +2,9 @@
 package btm.m.auraplayer.ui
 
 import android.app.DownloadManager
-import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Environment
+import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -51,7 +50,6 @@ import btm.m.auraplayer.BuildConfig
 import btm.m.auraplayer.ui.navigation.DampedDragAnimation
 import btm.m.auraplayer.ui.navigation.InteractiveHighlight
 import btm.m.auraplayer.update.AppUpdateManager
-import btm.m.auraplayer.update.UpdateChannel
 import btm.m.auraplayer.update.UpdateInfo
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
@@ -60,7 +58,7 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.shadow.Shadow
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,7 +71,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private sealed interface UpdateState {
     data object Checking : UpdateState
     data object Error : UpdateState
-    data class Ready(val info: UpdateInfo, val note: String) : UpdateState
+    data class Ready(val info: UpdateInfo?) : UpdateState
 }
 
 @Composable
@@ -119,344 +117,165 @@ internal fun UpdateAvailableDialog(
     }
 }
 
+
 @Composable
-fun SoftwareUpdatePage(
-    padding: PaddingValues,
-    open: (String) -> Unit,
-) {
+fun SoftwareUpdatePage(padding: PaddingValues, cloudEnabled: Boolean, open: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val backdrop = LocalToolbarBackdrop.current
-    if (!AppUpdateManager.updateChecksAvailable) {
-        LazyColumn(pageContentModifier(), contentPadding = padding) {
-            item {
-                Group(tr("software_update", "软件更新")) {
-                    Preference(
-                        title = "OhMyMusic",
-                        summary = tr("ohmymusic_update_unavailable", "当前版本通过项目源码和 APK 发布。"),
-                        enabled = false,
-                    ) {}
-                }
-            }
-        }
-        return
-    }
-    var state by remember { mutableStateOf<UpdateState>(UpdateState.Checking) }
-    var downloadId by remember { mutableStateOf<Long?>(null) }
-    var downloadProgress by remember { mutableIntStateOf(0) }
-    var downloaded by remember { mutableStateOf(false) }
-    var rootAvailable by remember { mutableStateOf(false) }
-    var installing by remember { mutableStateOf(false) }
-    val installPreferences = remember { context.getSharedPreferences("software_update", Context.MODE_PRIVATE) }
-    var installMode by remember { mutableStateOf(installPreferences.getString("install_mode", "manual") ?: "manual") }
-    var updateChannel by remember { mutableStateOf(AppUpdateManager.getUpdateChannel(context)) }
-    var showRedirectDialog by remember { mutableStateOf(false) }
-    var checkJob by remember { mutableStateOf<Job?>(null) }
-    val updateInfo = (state as? UpdateState.Ready)?.info
-    val hasUpdate = updateInfo?.versionCode?.let { it > BuildConfig.VERSION_CODE.toLong() } == true
-    val useThemePrimary = LocalAuraColorStyle.current.isDynamicEnabled ||
-        LocalAppUiStyle.current != AppUiStyle.HYPER ||
-        LocalAuraOklabScheme.current != null
+    val manager = remember(context) { context.getSystemService(DownloadManager::class.java) }
+    var state by remember(cloudEnabled) { mutableStateOf<UpdateState>(UpdateState.Checking) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val latest = (state as? UpdateState.Ready)?.info
+    val update = latest?.takeIf { it.isNewerThan(BuildConfig.VERSION_NAME) }
+    var downloadId by remember(update) { mutableStateOf<Long?>(null) }
+    var downloaded by remember(update) { mutableStateOf(false) }
+    var progress by remember(update) { mutableIntStateOf(0) }
+    var verifying by remember(update) { mutableStateOf(false) }
 
-    fun checkUpdate(channel: UpdateChannel = updateChannel) {
-        checkJob?.cancel()
+    fun showMessage(message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+
+    LaunchedEffect(cloudEnabled, refresh) {
+        if (!cloudEnabled) return@LaunchedEffect
         state = UpdateState.Checking
-        downloaded = false
-        checkJob = scope.launch {
-            val nextState = withContext(Dispatchers.IO) {
-                runCatching {
-                    val info = AppUpdateManager.fetchUpdateInfo(channel)
-                    val note = AppUpdateManager.fetchReleaseNote(info.releaseNoteUrl)
-                    UpdateState.Ready(info, note)
-                }.getOrElse { UpdateState.Error }
-            }
-            if (channel == updateChannel) {
-                state = nextState
-            }
+        state = loadUpdate(force = refresh > 0)
+    }
+    LaunchedEffect(manager, update) {
+        if (manager != null && update != null) {
+            downloadId = withContext(Dispatchers.IO) {
+                runCatching { AppUpdateManager.findDownload(manager, update) }.getOrNull()
+            } ?: downloadId
         }
     }
-
-    LaunchedEffect(Unit) {
-        checkUpdate()
-    }
-    LaunchedEffect(Unit) {
-        while (true) {
-            rootAvailable = withContext(Dispatchers.IO) { AppUpdateManager.hasRootAccess() }
-            delay(10_000)
-        }
-    }
-    LaunchedEffect(rootAvailable) {
-        if (rootAvailable) {
-            installMode = installPreferences.getString("install_mode", "manual") ?: "manual"
-        }
-    }
-    LaunchedEffect(downloadId) {
+    LaunchedEffect(manager, downloadId) {
+        manager ?: return@LaunchedEffect
         val id = downloadId ?: return@LaunchedEffect
-        val manager = context.getSystemService(DownloadManager::class.java) ?: return@LaunchedEffect
         while (true) {
-            val cursor = manager.query(DownloadManager.Query().setFilterById(id))
-            val active = cursor?.use {
-                if (!it.moveToFirst()) return@use false
-                val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-                val total = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-                val current = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                if (total > 0) downloadProgress = ((current * 100L) / total).toInt().coerceIn(0, 100)
-                when (status) {
-                    DownloadManager.STATUS_SUCCESSFUL -> {
-                        downloaded = true
-                        false
-                    }
-                    DownloadManager.STATUS_FAILED -> {
-                        downloadId = null
-                        false
-                    }
-                    else -> true
+            val status = manager.query(DownloadManager.Query().setFilterById(id))?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null
+                val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                val current = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                if (total > 0) progress = ((current * 100L) / total).toInt().coerceIn(0, 100)
+                cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+            }
+            when (status) {
+                DownloadManager.STATUS_SUCCESSFUL -> {
+                    downloaded = true
+                    break
                 }
-            } ?: false
-            if (!active) break
+                DownloadManager.STATUS_FAILED, null -> {
+                    manager.remove(id)
+                    downloadId = null
+                    showMessage(tr("update_download_failed", "更新下载失败，请重试"))
+                    break
+                }
+            }
             delay(500)
         }
     }
 
-    fun startDownload() {
-        val info = updateInfo ?: return
-        if (downloaded) {
-            if (installMode == "silent" && rootAvailable) {
-                installing = true
-                scope.launch {
-                    val success = withContext(Dispatchers.IO) {
-                        AppUpdateManager.installDownloadedApk(context, downloadId!!)
-                    }
-                    installing = false
-                    if (!success) {
-                        Toast.makeText(
-                            context,
-                            tr("update_silent_install_failed", "静默安装失败，请改用手动安装"),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                }
-                return
-            }
-            val uri = context.getSystemService(DownloadManager::class.java)
-                ?.getUriForDownloadedFile(downloadId ?: return)
-            if (uri != null) {
-                context.startActivity(
-                    Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, "application/vnd.android.package-archive")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    },
-                )
+    fun downloadOrInstall() {
+        val info = update ?: return
+        manager ?: return
+        if (!cloudEnabled || verifying) return
+        val id = downloadId
+        if (id == null) {
+            runCatching {
+                AppUpdateManager.startDownload(context, manager, info, tr("update_downloading_description", "下载更新"))
+            }.onSuccess { downloadId = it }.onFailure {
+                showMessage(tr("update_download_failed", "更新下载失败，请重试"))
             }
             return
         }
-        if (downloadId != null) {
-            context.getSystemService(DownloadManager::class.java)?.remove(downloadId!!)
+        if (!downloaded) {
+            manager.remove(id)
             downloadId = null
-            downloadProgress = 0
-            downloaded = false
+            progress = 0
             return
         }
-        val request = DownloadManager.Request(Uri.parse(info.apkUrl)).apply {
-            setTitle("OhMyMusic v${info.versionName}")
-            setDescription(tr("update_downloading_description", "下载更新"))
-            setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            setDestinationInExternalFilesDir(
-                context,
-                Environment.DIRECTORY_DOWNLOADS,
-                "OhMyMusic-v${info.versionName.replace(' ', '-')}.apk",
-            )
-            setMimeType("application/vnd.android.package-archive")
+        verifying = true
+        scope.launch {
+            try {
+                if (!withContext(Dispatchers.IO) { AppUpdateManager.verifyDownloadedApk(context, info) }) {
+                    manager.remove(id)
+                    downloadId = null
+                    downloaded = false
+                    showMessage(tr("update_verify_failed", "安装包校验失败，请重新下载"))
+                    return@launch
+                }
+                if (!context.packageManager.canRequestPackageInstalls()) {
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + context.packageName)))
+                    return@launch
+                }
+                val uri = manager.getUriForDownloadedFile(id) ?: error("Download is unavailable")
+                context.startActivity(Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                showMessage(tr("update_install_open_failed", "无法打开系统安装界面"))
+            } finally {
+                verifying = false
+            }
         }
-        downloadId = context.getSystemService(DownloadManager::class.java)?.enqueue(request)
     }
 
-    LazyColumn(
-        pageContentModifier(),
-        contentPadding = padding,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
-                GlassDropdownPreference(
-                    title = tr("update_channel", "更新通道"),
-                    items = listOf(
-                        tr("update_channel_github", "GitHub"),
-                        tr("update_channel_cloud_disk", "网盘"),
-                    ),
-                    selectedIndex = if (updateChannel == UpdateChannel.CLOUD_DISK) 1 else 0,
-                    backdrop = backdrop,
-                ) { index ->
-                    val nextChannel = if (index == 1) UpdateChannel.CLOUD_DISK else UpdateChannel.GITHUB
-                    if (nextChannel != updateChannel) {
-                        updateChannel = nextChannel
-                        AppUpdateManager.setUpdateChannel(context, nextChannel)
-                        showRedirectDialog = false
-                        downloadId?.let { id ->
-                            context.getSystemService(DownloadManager::class.java)?.remove(id)
-                        }
-                        downloadId = null
-                        downloadProgress = 0
-                        downloaded = false
-                        checkUpdate(nextChannel)
-                    }
-                }
-                GlassDropdownPreference(
-                    title = tr("update_install_mode", "安装方式"),
-                    items = listOf(
-                        tr("update_install_manual", "手动安装"),
-                        tr("update_install_silent", "静默安装"),
-                    ),
-                    selectedIndex = if (installMode == "silent" && rootAvailable) 1 else 0,
-                    enabled = rootAvailable,
-                    backdrop = backdrop,
-                ) { index ->
-                    installMode = if (index == 1) "silent" else "manual"
-                    installPreferences.edit().putString("install_mode", installMode).apply()
-                }
-            }
-        }
+    LazyColumn(pageContentModifier(), contentPadding = padding) {
         item {
             SeamlessCard(
                 Modifier.fillMaxWidth(),
                 cornerRadius = 22.5.dp,
-                insideMargin = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 11.4.dp),
+                insideMargin = PaddingValues(16.dp),
             ) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+                Text("OhMyMusic v${update?.versionName ?: BuildConfig.VERSION_NAME}", style = MiuixTheme.textStyles.title3)
+                Text(
+                    when {
+                        !cloudEnabled -> tr("update_cloud_disabled", "云端功能已关闭")
+                        state == UpdateState.Checking -> tr("update_checking", "检查更新中")
+                        state == UpdateState.Error -> tr("update_check_failed", "检查更新失败")
+                        update != null -> "${tr("update_available_title", "检测到新版本")} · ${AppUpdateManager.formatApkSize(update.apkSize)}"
+                        latest == null -> tr("update_no_release", "暂无可用的安装包")
+                        else -> tr("update_latest_already", "已是最新版本")
+                    },
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                if (cloudEnabled && state != UpdateState.Checking) {
+                    val note = latest?.releaseNotes.orEmpty()
+                    if (note.isNotBlank()) {
                         Text(
-                            "OhMyMusic v${if (hasUpdate) updateInfo?.versionName else BuildConfig.VERSION_NAME}",
-                            style = MiuixTheme.textStyles.body1.copy(fontSize = MiuixTheme.textStyles.body1.fontSize * 1.2f),
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            when (state) {
-                                UpdateState.Checking -> tr("update_checking", "检查更新中")
-                                UpdateState.Error -> tr("update_check_failed", "检查更新失败")
-                                is UpdateState.Ready -> if (hasUpdate) {
-                                    "${tr("update_available_title", "检测到新版本")} · ${AppUpdateManager.formatApkSize(updateInfo?.apkSize ?: 0L)}"
-                                } else {
-                                    tr("update_latest_already", "已是最新版本")
-                                }
-                            },
-                            style = MiuixTheme.textStyles.body2.copy(fontSize = MiuixTheme.textStyles.body2.fontSize * 1.2f),
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                }
-                when (val current = state) {
-                    UpdateState.Checking -> Text(
-                        tr("update_checking_dots", "检查更新中......"),
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = .6f),
-                        modifier = Modifier.padding(top = 18.dp),
-                    )
-                    UpdateState.Error -> Text(
-                        tr("update_unavailable", "暂时无法获取更新信息"),
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier
-                            .padding(top = 18.dp)
-                            .clickable { checkUpdate() },
-                    )
-                    is UpdateState.Ready -> {
-                        Text(
-                            AppUpdateManager.stripMarkdown(current.note).lines().take(6).joinToString("\n"),
+                            AppUpdateManager.stripMarkdown(note).lines().take(6).joinToString("\n"),
                             style = MiuixTheme.textStyles.body2,
-                            modifier = Modifier.padding(top = 18.dp, bottom = 0.dp),
+                            modifier = Modifier.padding(top = 18.dp),
                         )
                         Text(
                             tr("update_learn_more", "了解更多..."),
-                            color = if (useThemePrimary) MiuixTheme.colorScheme.primary else Color(0xFF1976D2),
-                            style = MiuixTheme.textStyles.body1,
-                            modifier = Modifier
-                                .padding(top = 8.dp)
-                                .clickable { open("update_log") },
+                            color = MiuixTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 8.dp).clickable { open("update_log") },
                         )
-                        if (hasUpdate) {
-                            HorizontalDivider(modifier = Modifier.padding(top = 14.dp, bottom = 12.dp))
-                            val buttonBackdrop = rememberLayerBackdrop()
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                Box(
-                                    Modifier
-                                        .matchParentSize()
-                                        .layerBackdrop(buttonBackdrop)
-                                        .background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = .12f)),
-                                )
-                                val isCloudDisk = updateChannel == UpdateChannel.CLOUD_DISK
-                                UpdateToolbarButton(
-                                    onClick = {
-                                        if (isCloudDisk) {
-                                            showRedirectDialog = true
-                                        } else {
-                                            startDownload()
-                                        }
-                                    },
-                                    text = when {
-                                        isCloudDisk -> tr("update_redirect", "跳转")
-                                        installing -> tr("update_installing", "安装中")
-                                        downloaded -> tr("update_install_now", "立即安装")
-                                        downloadId != null -> "${tr("update_downloading", "下载中")} $downloadProgress%"
-                                        else -> tr("update_download_now", "立即下载")
-                                    },
-                                    primary = true,
-                                    enabled = isCloudDisk || !installing,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    backdrop = buttonBackdrop,
-                                )
-                            }
-                        }
                     }
-                }
-            }
-        }
-    }
-
-    WindowDialog(
-        show = showRedirectDialog && updateInfo != null,
-        title = tr("update_redirect_dialog_title", "前往网盘下载"),
-        summary = tr("update_redirect_dialog_message", "将跳转到网盘页面下载更新安装包，也可以复制链接后在浏览器中打开。"),
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
-        onDismissRequest = { showRedirectDialog = false },
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            GlassDialogButton(
-                onClick = {
-                    val url = updateInfo?.apkUrl ?: return@GlassDialogButton
-                    showRedirectDialog = false
-                    runCatching {
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    HorizontalDivider(modifier = Modifier.padding(top = 14.dp, bottom = 12.dp))
+                    val buttonBackdrop = rememberLayerBackdrop()
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Box(Modifier.matchParentSize().layerBackdrop(buttonBackdrop)
+                            .background(MiuixTheme.colorScheme.surfaceContainer.copy(alpha = .12f)))
+                        UpdateToolbarButton(
+                            onClick = { if (update != null) downloadOrInstall() else refresh++ },
+                            text = when {
+                                verifying -> tr("update_verifying_apk", "正在校验安装包")
+                                downloaded -> tr("update_install_now", "立即安装")
+                                downloadId != null -> "${tr("update_downloading", "下载中")} $progress%"
+                                update != null -> tr("update_download_now", "立即下载")
+                                state == UpdateState.Error -> tr("retry", "重试")
+                                else -> tr("update_check_now", "检查更新")
+                            },
+                            primary = true,
+                            enabled = !verifying,
+                            modifier = Modifier.fillMaxWidth(),
+                            backdrop = buttonBackdrop,
                         )
-                    }.onFailure {
-                        Toast.makeText(
-                            context,
-                            tr("update_open_link_failed", "无法打开浏览器，请复制链接后手动访问"),
-                            Toast.LENGTH_SHORT,
-                        ).show()
                     }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) {
-                Text(tr("update_redirect_now", "立即跳转"))
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlassDialogButton(
-                    onClick = {
-                        val url = updateInfo?.apkUrl ?: return@GlassDialogButton
-                        copyToClipboard(context, tr("update_channel_cloud_disk", "网盘"), url)
-                        Toast.makeText(context, tr("copied", "已复制"), Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(tr("copy", "复制"))
-                }
-                GlassDialogButton(
-                    onClick = { showRedirectDialog = false },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(tr("cancel", "取消"))
                 }
             }
         }
@@ -464,30 +283,20 @@ fun SoftwareUpdatePage(
 }
 
 @Composable
-fun UpdateLogPage(padding: PaddingValues) {
-    val context = LocalContext.current
-    var note by remember { mutableStateOf<String?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        val channel = AppUpdateManager.getUpdateChannel(context)
-        val loaded = withContext(Dispatchers.IO) {
-            runCatching { AppUpdateManager.fetchReleaseNote(AppUpdateManager.fetchUpdateInfo(channel).releaseNoteUrl) }.getOrNull()
-        }
-        note = loaded
-        failed = loaded == null
-    }
-    LazyColumn(
-        pageContentModifier(),
-        contentPadding = padding,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+fun UpdateLogPage(padding: PaddingValues, cloudEnabled: Boolean) {
+    var state by remember(cloudEnabled) { mutableStateOf<UpdateState>(UpdateState.Checking) }
+    LaunchedEffect(cloudEnabled) { if (cloudEnabled) state = loadUpdate() }
+    LazyColumn(pageContentModifier(), contentPadding = padding) {
         item {
             SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(16.dp)) {
+                val note = (state as? UpdateState.Ready)?.info?.releaseNotes
                 Text(
                     when {
-                        note != null -> markdownAnnotatedString(note!!)
-                        failed -> AnnotatedString(tr("update_unavailable", "暂时无法获取更新信息"))
-                        else -> AnnotatedString(tr("loading", "加载中…"))
+                        !cloudEnabled -> AnnotatedString(tr("update_cloud_disabled", "云端功能已关闭"))
+                        state == UpdateState.Checking -> AnnotatedString(tr("loading", "加载中…"))
+                        state == UpdateState.Error -> AnnotatedString(tr("update_unavailable", "暂时无法获取更新信息"))
+                        note.isNullOrBlank() -> AnnotatedString(tr("update_no_release_notes", "暂无更新说明"))
+                        else -> markdownAnnotatedString(note)
                     },
                     style = MiuixTheme.textStyles.body2,
                 )
@@ -495,6 +304,11 @@ fun UpdateLogPage(padding: PaddingValues) {
         }
     }
 }
+
+private suspend fun loadUpdate(force: Boolean = false): UpdateState = withContext(Dispatchers.IO) {
+    runCatching { UpdateState.Ready(AppUpdateManager.fetchUpdateInfo(force)) }.getOrElse { UpdateState.Error }
+}
+
 
 @Composable
 internal fun UpdateToolbarButton(
