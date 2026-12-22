@@ -151,7 +151,7 @@ internal fun WorkshopSourceHomePage(
         }
     }
 
-    val configurationRequired = tr("workshop_source_not_configured", "尚未配置服务器地址，请前往「设置 → Aura 工坊」填写连接配置")
+    val configurationRequired = tr("workshop_source_not_configured", "尚未配置服务器地址，请前往「设置 → 工坊」填写连接配置")
     val requestFailed = tr("workshop_sync_error_short", "同步失败，点击重试")
     LaunchedEffect(source, creds, credentialRevision, refreshNonce) {
         loading = true

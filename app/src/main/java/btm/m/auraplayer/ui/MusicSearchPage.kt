@@ -135,7 +135,7 @@ internal fun MusicSearchPage(
     var workshopNextOffset by remember(workshopSearchKey) { mutableStateOf<Int?>(null) }
     var workshopRequestedOffset by remember(workshopSearchKey) { mutableIntStateOf(0) }
     var workshopRequestNonce by remember(workshopSearchKey) { mutableIntStateOf(0) }
-    val missingConfiguration = tr("workshop_source_not_configured", "尚未配置服务器地址，请前往「设置 → Aura 工坊」填写连接配置")
+    val missingConfiguration = tr("workshop_source_not_configured", "尚未配置服务器地址，请前往「设置 → 工坊」填写连接配置")
     val searchFailed = tr("cloud_search_failed", "云端搜索失败，请重试")
 
     LaunchedEffect(workshopSearchKey, workshopRequestNonce, isActive) {

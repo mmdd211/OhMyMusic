@@ -300,7 +300,7 @@ fun SettingsPage(
                     startAction = iconSlot(MiuixIcons.Symbol.Camera1.toImageVector(), hyperYellow, "disc"),
                 ) { open("cutout_ring") }
                 Preference(
-                    title = tr("aura_workshop", "Aura 工坊"),
+                    title = tr("aura_workshop", "工坊"),
                     startAction = iconSlot(null, hyperPurple, "extension-puzzle"),
                 ) { open("aura_workshop") }
                 if (rearScreenSupported) {
@@ -980,7 +980,7 @@ fun CloudSettingsPage(
                     item(key = "workshop_cloud_plugin_info_${plugin.manifest.id}") {
                         SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
                             Preference(
-                                title = tr("aura_workshop", "Aura 工坊"),
+                                title = tr("aura_workshop", "工坊"),
                                 summary = "v${plugin.manifest.version} · ${plugin.manifest.author}",
                             ) { open("aura_workshop") }
                         }

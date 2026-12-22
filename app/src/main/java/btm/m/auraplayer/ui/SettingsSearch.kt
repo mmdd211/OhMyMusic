@@ -233,7 +233,7 @@ internal fun buildSettingsSearchEntries(
     val lyricLibraryTitle = tr("lyric_library", "歌词库")
     val audioTitle = tr("audio_settings", "音频")
     val cutoutRingTitle = tr("cutout_ring", "挖孔光环")
-    val workshopTitle = tr("aura_workshop", "Aura 工坊")
+    val workshopTitle = tr("aura_workshop", "工坊")
     val rearScreenTitle = tr("rear_screen", "背屏")
     val aboutTitle = tr("about", "关于")
     val otherTitle = tr("other", "其他")
