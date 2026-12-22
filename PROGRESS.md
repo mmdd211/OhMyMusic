@@ -215,3 +215,9 @@
 - `maintenance/upstream-ec0b257` 同步了 AuraPlayer 1.0.2 之后的 4 个提交，包含 HDR 封面、播放器设置与特效、新版音乐搜索、Aura 工坊、Android 实时歌词通知、蓝牙和 ColorOS 歌词。
 - 新版界面接回聚合首页、独立曲库、LX 换源、网易云歌单管理和 OhMyMusic 的 GitHub Releases 更新。工坊网络功能及实况天气遵循纯本地模式。
 - 465 项 Android 单测、17 项 Issue 自动处理测试和 ARM64 Debug 构建通过。ADB 未发现设备，覆盖安装、登录、播放、工坊音源和歌词输出仍待真机回归。 [验收记录](TESTING.md#同步-auraplayer-ec0b257)
+
+## 工坊显示名称与小米 11 验收准备
+
+- 设置、搜索、页面标题及配置提示统一为「工坊」。英文为 Workshop，日文为「工房」。工坊内的上游仓库名称与地址沿用原配置。
+- Release 构建发现 Mochi 0.3.0 与 MIUIX 依赖不同版本的 MaterialKolor。为维持现有配色，构建时将 Mochi 的两处旧类路径重映射到 MaterialKolor 6.1.0。
+- 小米 11 连接后使用同签名包覆盖。重点回归网易云和 QQ 会话、独立收藏与歌单、当前曲目失败后的自动换源。三项通过后合入主分支。

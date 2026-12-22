@@ -479,3 +479,10 @@ Playback 597 · wy
 - 首页横幅用例以编码器补齐默认样式后的配置核对往返序列化，同时验证自定义高度和旧配置。测试继续覆盖聚合启动偏好、独立曲库、LX 播放策略、QQ 分页与 GitHub Releases 更新解析。
 - `app/build/outputs/apk/debug/app-debug.apk` 通过 v2 签名及 ZIP 16 KiB 对齐核验。包名 `btm.m.ohmymusic`、版本名 `1.0.2`、versionCode `1020040`、最低 API 33，仅 `arm64-v8a`。核对了 LX Service 的隔离标记、两种启动图标入口、文件提供器和包内资源。SHA-256 为 `23046CFE6A59863BE34FC5D70B6C7D4E77FD6A313F2B7DCDB2F56D45A51462C1`。
 - ADB 和无线调试发现均未列出设备。系统歌词通知、蓝牙与 ColorOS 输出、图标切换、工坊服务及日常播放仍待真机复验。Android Gradle Plugin 9.2.1 对 SDK 37.2 报兼容性提示，构建完成。
+
+## 工坊名称与签名测试包
+
+- 核对简中模板及 APK 中的英文 Workshop 和日文「工房」。上游仓库名与地址仍由原仓库配置提供。
+- 465 项 Android 单测、ARM64 Debug 和 Release 构建通过。Release 构建中的 Mochi 0.3.0 已改用 MaterialKolor 6.1.0 的两处类路径，核对了六个调色方案构造函数及改写后的方法引用。
+- 签名包为 `app/build/outputs/apk/release/app-release.apk`，包名 `btm.m.ohmymusic`，版本 `1.0.2`（`1020040`）。已与历史发行证书指纹核对，v2 签名、ARM64 和 ZIP 16 KiB 对齐通过。SHA-256 为 `3B31A0EB06F38D3B3119A8DA0F098B68F32FCE6BBAFE9B9FCE3AFDB99D5EC148`。
+- ADB 尚未列出小米 11，覆盖安装、账号、独立曲库和自动换源待真机核对。
