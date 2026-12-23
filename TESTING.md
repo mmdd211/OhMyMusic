@@ -500,3 +500,13 @@ Playback 597 · wy
 - 小米 11 切到移动数据时仍解析到 `198.18.0.147`。用户暂停手机代理后，`upload.wikimedia.org` 解析到公网地址。在已安装的原签名包中重新导入并核对录音夹具 SHA-256，将夹具移到首位，保留自定义音源优先策略，冷启动后从最近播放点播网易云《Fluffing a Duck》（Byte Revolution）。
 - `Playback 51` 记录网易云脚本 `JS_EXCEPTION`，随后自动匹配 QQ 同曲条目，依次出现 `CATALOG_MATCHED`、`URL_RESOLVED`、`MEDIA_OPENED`、`AUDIO_FORMAT` 和 `PLAYING`。QQ 线路在 4.963 秒进入播放。播放器总时长为 1:07，ADB 确认原曲身份保留且播放推进到 34.285 秒，超过此前 30 秒试播。夹具请求 128k，Media3 报实际音频为 MP3、48 kHz、320 kb/s。
 - 复测结束后移除临时夹具和下载文件，核对原有音源仍在。合入前以 PowerShell 7、JDK 23 和 Gradle Wrapper 复跑 465 项 Android 单测及 ARM64 Debug 构建。`node --test .github/scripts/issue-triage.test.cjs` 共通过 17 项。
+
+## 1.0.3 发布候选验收
+
+- 小米 11 的 1.0.2 签名包打开「工坊」，加载 Aura 官方插件仓库，切换到「音源导入」类别后看到多条音源并可打开详情。未安装第三方音源。
+- 播放授权测试曲后熄屏，系统进入 `Dozing`，Media3 仍为 `PLAYING`，位置由 11.922 秒推进到 17.936 秒。同一曲目在熄屏时收到媒体暂停键，状态转为 `PAUSED`。唤醒后可见锁屏媒体卡片。
+- 「超级岛歌词」检测到 HyperOS 3 协议 v3，焦点通知权限已开启。用应用内「发送测试歌词通知」，在系统通知服务中核对到 `aura.hyper_island_lyrics_v2` 通道的活动通知。本次覆盖测试通知投放。
+- 1.0.2 在发布前的「软件更新」页成功读取公开发布记录，并显示「已是最新版本」。
+- 使用 PowerShell 7、JDK 23 和 Gradle Wrapper 执行 `:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`，465 项 Android 单测、Debug 和 Release 构建通过。17 项 Issue 脚本测试通过。
+- `OhMyMusic-1.0.3-arm64.apk` 为 ARM64、最低 API 33、包名 `btm.m.ohmymusic`、`versionCode 1030041`。发行证书与 1.0.2 一致，v2 签名和 ZIP 16 KiB 对齐通过。SHA-256 为 `A1763A33E2368A9A2810C7EDA2972E83CF6E765DD64C97991AE8719F2A01FEAD`。
+- 小米 11 从已验收的 1.0.2 覆盖安装 1.0.3，设备与本机 APK 哈希相同，首次安装时间一致。覆盖前后网易云和 QQ 均在登录状态，独立库均有 6 首收藏、69 首最近播放，自建歌单区均为空。
