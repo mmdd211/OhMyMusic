@@ -407,7 +407,7 @@ internal class FloatingLyricsOverlayView(
                 if (!isDragging && (abs(dy) > touchSlop || abs(dx) > touchSlop * 1.25f)) {
                     isDragging = true
                     pressedButtonIndex = -1
-                    performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    performAuraHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     removeCallbacks(autoHideControlsRunnable)
                     notifyCardVisibilityIfChanged()
                     scheduleAnimation()
@@ -432,13 +432,13 @@ internal class FloatingLyricsOverlayView(
                     val hitIdx = findToolbarButtonAt(event.x, event.y)
                     if (pressedButtonIndex >= 0 && hitIdx == pressedButtonIndex) {
                         val action = CONTROL_ACTIONS[hitIdx]
-                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                        performAuraHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         callbacks.onControlAction(action)
                         if (action != FloatingLyricsControlAction.LOCK && action != FloatingLyricsControlAction.CLOSE) {
                             resetControlsAutoHideTimer()
                         }
                     } else {
-                        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        performAuraHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                         setControlsExpanded(!controlsExpanded)
                     }
                 }

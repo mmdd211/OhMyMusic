@@ -12,6 +12,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import btm.m.auraplayer.ui.AuraRoot
+import btm.m.auraplayer.ui.ProvideAuraHaptics
+import btm.m.auraplayer.ui.ProvideHdrHighlights
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -32,7 +34,17 @@ class MainActivity : ComponentActivity() {
         mediaPlayerRequest = savedInstanceState?.getInt("mediaPlayerRequest", 0) ?: 0
         floatingLyricsSettingsRequest = savedInstanceState?.getInt("floatingLyricsSettingsRequest", 0) ?: 0
         if (savedInstanceState == null) acceptMediaIntent(intent)
-        setContent { AuraRoot(model) }
+        setContent {
+            val settings = model.settings.value
+            ProvideHdrHighlights(
+                window,
+                requested = settings.hdrHighlights,
+                coverArt = settings.hdrCoverArt,
+                controlPeakGain = settings.hdrControlPeakGain,
+            ) {
+                ProvideAuraHaptics { AuraRoot(model) }
+            }
+        }
     }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

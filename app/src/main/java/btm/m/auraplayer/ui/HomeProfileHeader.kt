@@ -1,19 +1,15 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (c) Hemanth Savarala and Retro Music contributors.
-// HomeFragment, abs_playlists, item_suggestions and HomeAdapter ported to MIUIX Compose.
+// SPDX-License-Identifier: AGPL-3.0-or-later
 package btm.m.auraplayer.ui
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,7 +25,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -38,14 +33,12 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
@@ -62,211 +55,48 @@ import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.layerBackdrop as miuixLayerBackdrop
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop as rememberMiuixLayerBackdrop
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Add
-import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.ConvertFile
-import top.yukonga.miuix.kmp.icon.symbol.Music1
-import top.yukonga.miuix.kmp.icon.symbol.Recent
-import top.yukonga.miuix.kmp.icon.symbol.Refresh
-import top.yukonga.miuix.kmp.icon.symbol.TopDownloads
-import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.util.Calendar
+import ui.feice.mochi.icons.MochiIonicon
 
-@Composable
-internal fun rememberHomeLibrary(model: AuraViewModel): State<HomeLibrary> {
-    val songs = model.songs
-    val revision = model.history.revision
-    val favoriteTracks = songs.filter(model::isPersonalFavorite).mapTo(hashSetOf()) { it.key }
-    return produceState(HomeLibrary(), songs, revision, favoriteTracks) {
-        value = withContext(Dispatchers.IO) {
-        val favorites = favoriteTracks
-        val lastPlayed = songs.associate { it.key to model.history.recent(it) }
-        val counts = songs.associate { it.key to model.history.count(it) }
-        val month = Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-            HomeLibrary.from(songs, favorites, lastPlayed, counts, month / 1000L, month)
-        }
-    }
+internal data class HomeBannerProfile(val avatar: String, val name: String, val signature: String) {
+    fun isVisible(style: LocalBannerStyle): Boolean =
+        style != LocalBannerStyle.NONE || avatar.isNotBlank() || name.isNotBlank() || signature.isNotBlank()
 }
 
-@Composable
-internal fun HomePage(
-    model: AuraViewModel,
-    library: HomeLibrary,
-    padding: PaddingValues,
-    requestPermission: () -> Unit,
-    immersiveTopPadding: Dp = 0.dp,
-) {
-    val songs = model.songs
-    val settings = model.settings.value
-    var suggestionSeed by remember { mutableIntStateOf(0) }
-    val suggestions = remember(library.suggestionPool, suggestionSeed) {
-        val pool = library.suggestionPool
-        if (pool.size <= 9) emptyList() else buildList(8) {
-            val picked = HashSet<Int>(8)
-            while (size < 8) {
-                val index = pool.indices.random()
-                if (picked.add(index)) add(pool[index])
-            }
-        }
+internal fun homeBannerProfile(model: AuraViewModel, source: HomeBannerTarget): HomeBannerProfile = when (source) {
+    HomeBannerTarget.LOCAL -> {
+        val settings = model.settings.value
+        val account = model.account.takeIf { model.cloudEnabled }
+        HomeBannerProfile(
+            settings.localAvatarPath.ifBlank { account?.avatar.orEmpty() },
+            settings.localUserName.ifBlank { account?.nickname.orEmpty() },
+            settings.localHomeSignature,
+        )
     }
-    fun openTracks(key: String, title: String, tracks: List<Song>) {
-        model.openCollection(MusicCollection(key, title, "", tracks, tracks.firstOrNull()?.artwork.orEmpty()))
+    HomeBannerTarget.NETEASE -> {
+        val account = model.account
+        HomeBannerProfile(
+            account?.avatar.orEmpty(),
+            account?.nickname ?: tr("netease", "网易云音乐"),
+            if (account == null) tr("account_manage", "管理账号与连接") else "",
+        )
     }
-    val historyTitle = tr("history", "最近播放")
-    val addedTitle = tr("last_added", "最近添加")
-    val mostTitle = tr("most_played", "最常播放")
-    val favoriteTitle = tr("favorites", "我的收藏")
-    val immersiveBanner = (settings.localBannerStyle == LocalBannerStyle.IMMERSIVE ||
-        settings.localBannerStyle == LocalBannerStyle.IMMERSIVE_GLASS) && immersiveTopPadding > 0.dp
-    val pageMargin = LocalAuraLayout.current.pageMargin
-    val itemHorizontalPadding = if (immersiveBanner) pageMargin else 0.dp
-    val rowContentPadding = if (immersiveBanner) PaddingValues(horizontal = pageMargin) else PaddingValues(0.dp)
-    val avatarUri = settings.localAvatarPath.ifBlank { if (model.cloudEnabled) model.account?.avatar.orEmpty() else "" }
-    val displayName = settings.localUserName.ifBlank { if (model.cloudEnabled) model.account?.nickname.orEmpty() else "" }
-    val styleConfig = settings.bannerStyleConfig(settings.localBannerStyle)
-    val darkSurface = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-    val coloredHomeBg = immersiveBanner && styleConfig.backgroundStyle != HomeBackgroundStyle.DEFAULT
-    val isBlurBg = styleConfig.backgroundStyle == HomeBackgroundStyle.COLOR_BLUR
-    val activeHomeTheme = if (coloredHomeBg) rememberHomeBannerTheme(settings.localBannerPath).takeIf { it.isCustom } else null
-    val immersivePull = rememberImmersiveHomePullState(enabled = immersiveBanner)
-    LazyColumn(
-        modifier = pageContentModifier(),
-        contentPadding = padding,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        overscrollEffect = immersivePull?.overscrollEffect ?: rememberOverscrollEffect(),
-    ) {
-        item("user") {
-            HomeProfileHeader(
-                avatarUri = avatarUri,
-                displayName = displayName,
-                signature = settings.localHomeSignature,
-                bannerStyle = settings.localBannerStyle,
-                bannerUri = settings.localBannerPath,
-                styleConfig = styleConfig,
-                motionPlayMode = settings.localBannerMotionPlayMode,
-                immersiveTopPadding = immersiveTopPadding,
-                pageMargin = pageMargin,
-                pullState = immersivePull,
-            )
-        }
-        if (!model.hasPermission) item("permission") {
-            Box(Modifier.padding(horizontal = itemHorizontalPadding)) { PermissionCard(requestPermission) }
-        }
-        item("shortcuts") {
-            Column(Modifier.padding(horizontal = itemHorizontalPadding).padding(top = 4.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    HomeAction(historyTitle, MiuixIcons.Symbol.Recent.toImageVector(), Modifier.weight(1f), activeHomeTheme, isBlurBg) { openTracks("recent", historyTitle, library.history) }
-                    HomeAction(addedTitle, MiuixIcons.Symbol.Add.toImageVector(), Modifier.weight(1f), activeHomeTheme, isBlurBg) { openTracks("added", addedTitle, library.added) }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    HomeAction(mostTitle, MiuixIcons.Symbol.TopDownloads.toImageVector(), Modifier.weight(1f), activeHomeTheme, isBlurBg) { openTracks("most", mostTitle, library.mostPlayed) }
-                    HomeAction(tr("shuffle", "随机播放"), MiuixIcons.Symbol.ConvertFile.toImageVector(), Modifier.weight(1f), activeHomeTheme, isBlurBg) { model.play(songs, shuffle = true) }
-                }
-            }
-        }
-        if (suggestions.size == 8) item("suggestions") {
-            Column(Modifier.padding(horizontal = itemHorizontalPadding)) {
-                Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr("suggestion_songs", "建议"), Modifier.weight(1f), style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
-                    IconButton(onClick = { suggestionSeed++ }, modifier = Modifier.size(44.dp)) {
-                        Image(MiuixIcons.Symbol.Refresh.toImageVector(), tr("refresh", "刷新"), Modifier.size(22.dp), colorFilter = ColorFilter.tint(activeHomeTheme?.accent ?: MiuixTheme.colorScheme.primary))
-                    }
-                }
-                // Original 2:1:2 mosaic: a large mix tile, two small covers, one large cover, five bottom covers.
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val small = (maxWidth - 16.dp) / 5
-                val large = small * 2 + 4.dp
-                Column {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val uiStyle = LocalAppUiStyle.current
-                    val scheme = if (uiStyle == AppUiStyle.MATERIAL) rememberActiveExpressiveScheme() else null
-                    val onePalette = if (uiStyle == AppUiStyle.ONE) rememberActiveOneUiPalette() else null
-                    val tileCorner = when (uiStyle) {
-                        AppUiStyle.ONE -> 26.dp
-                        AppUiStyle.MATERIAL -> 22.dp
-                        AppUiStyle.HYPER -> 16.dp
-                    }
-                    val tileBg = when {
-                        activeHomeTheme != null -> if (isBlurBg) {
-                            activeHomeTheme.cardContainer.copy(alpha = if (darkSurface) 0.72f else 0.78f)
-                        } else {
-                            activeHomeTheme.cardContainer
-                        }
-                        uiStyle == AppUiStyle.ONE -> Color(onePalette!!.chip)
-                        uiStyle == AppUiStyle.MATERIAL -> scheme!!.primaryContainer
-                        else -> MiuixTheme.colorScheme.primary.copy(alpha = .12f)
-                    }
-                    val tileFg = when {
-                        activeHomeTheme != null -> activeHomeTheme.accent
-                        uiStyle == AppUiStyle.ONE -> Color(onePalette!!.onChip)
-                        uiStyle == AppUiStyle.MATERIAL -> scheme!!.onPrimaryContainer
-                        else -> MiuixTheme.colorScheme.primary
-                    }
-                    Box(Modifier.size(large).clip(RoundedCornerShape(tileCorner))
-                        .background(tileBg)
-                        .clickable { model.playNext(suggestions) }.padding(if (uiStyle != AppUiStyle.HYPER) 12.dp else 8.dp), contentAlignment = Alignment.CenterStart) {
-                        Text(tr("new_music_mix", "新歌混烧"), color = tileFg,
-                            fontWeight = FontWeight.Bold, fontSize = if (uiStyle != AppUiStyle.HYPER) 22.sp else 24.sp)
-                    }
-                    Column(Modifier.width(small), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        SuggestionCover(suggestions[0], { model.play(suggestions, 0) }, Modifier.fillMaxWidth().aspectRatio(1f))
-                        SuggestionCover(suggestions[2], { model.play(suggestions, 2) }, Modifier.fillMaxWidth().aspectRatio(1f))
-                    }
-                    SuggestionCover(suggestions[1], { model.play(suggestions, 1) }, Modifier.size(large))
-                }
-                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    suggestions.drop(3).forEachIndexed { offset, song ->
-                        SuggestionCover(song, { model.play(suggestions, 3 + offset) }, Modifier.size(small))
-                    }
-                }
-                }
-                }
-            }
-        }
-        // Original Repository.homeSections order. Empty sections are omitted.
-        homeCollections(tr("top_artists", "热门艺术家"), library.topArtists, artists = true, model = model, horizontalPadding = itemHorizontalPadding, rowContentPadding = rowContentPadding)
-        homeCollections(tr("top_albums", "热门专辑"), library.topAlbums, artists = false, model = model, horizontalPadding = itemHorizontalPadding, rowContentPadding = rowContentPadding)
-        homeCollections(tr("recent_artists", "最近艺术家"), library.recentArtists, artists = true, model = model, horizontalPadding = itemHorizontalPadding, rowContentPadding = rowContentPadding)
-        homeCollections(tr("recent_albums", "最近的专辑"), library.recentAlbums, artists = false, model = model, horizontalPadding = itemHorizontalPadding, rowContentPadding = rowContentPadding)
-        if (library.favorites.isNotEmpty()) {
-            item("favorites_title") {
-                Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
-                    HomeSectionHeader(favoriteTitle) { openTracks("favorites", favoriteTitle, library.favorites) }
-                }
-            }
-            item("favorites_content") {
-                LazyRow(contentPadding = rowContentPadding, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    items(library.favorites, key = { it.key }) { song ->
-                        Column(Modifier.width(LocalAuraLayout.current.homeTileWidth).clip(RoundedCornerShape(14.dp)).clickable { model.play(library.favorites, library.favorites.indexOf(song)) }) {
-                            Artwork(song.artwork, Modifier.fillMaxWidth().aspectRatio(.82f))
-                            Text(song.title, Modifier.padding(12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MiuixTheme.textStyles.body1)
-                        }
-                    }
-                }
-            }
-        }
-        if (model.scanning) item("scanning") { Text(tr("scanning", "正在扫描…"), Modifier.padding(horizontal = itemHorizontalPadding), style = MiuixTheme.textStyles.body2) }
-        else if (model.hasPermission && songs.isEmpty()) item("empty") {
-            Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
-                EmptyState(tr("empty_library", "音乐库还是空的"), tr("empty_library_summary", "将音乐放入手机后，点击右上角重新扫描"), tr("rescan", "重新扫描"), { model.refreshLibrary() })
-            }
-        }
+    HomeBannerTarget.QQ -> {
+        val account = model.qqAccount
+        HomeBannerProfile(
+            qqAccountAvatar(account),
+            account?.nickname ?: tr("qq_music", "QQ音乐"),
+            if (account != null && account.userId > 0L) "QQ ${account.userId}" else tr("account_manage", "管理账号与连接"),
+        )
     }
 }
 
@@ -332,7 +162,7 @@ internal fun HomeProfileHeader(
                     .fillMaxWidth()
                     .padding(top = 8.dp, bottom = 4.dp)
                     .heightIn(min = adaptiveHeight)
-                    .clip(RoundedCornerShape(22.5.dp))
+                    .clip(RoundedCornerShape(26.dp))
                     .then(clickModifier),
             ) {
                 HomeBannerBackdrop(
@@ -511,7 +341,7 @@ internal fun HomeProfileHeader(
                     .fillMaxWidth()
                     .padding(top = 8.dp, bottom = 4.dp)
                     .heightIn(min = adaptiveHeight)
-                    .clip(RoundedCornerShape(22.5.dp))
+                    .clip(RoundedCornerShape(26.dp))
                     .background(surface)
                     .then(clickModifier),
                 contentAlignment = Alignment.Center,
@@ -1010,208 +840,33 @@ private fun HomeProfileRow(
     subtitleColor: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
     avatarRingColor: Color = Color.Transparent,
 ) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier
-                .size(46.dp)
-                .clip(CircleShape)
-                .background(MiuixTheme.colorScheme.surfaceContainer)
-                .then(if (avatarRingColor != Color.Transparent) Modifier.border(1.5.dp, avatarRingColor, CircleShape) else Modifier),
-            contentAlignment = Alignment.Center,
-        ) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val avatarModifier = Modifier.size(46.dp).clip(CircleShape)
+            .background(MiuixTheme.colorScheme.surfaceContainer)
+            .border(1.dp, avatarRingColor, CircleShape)
+        Box(avatarModifier, contentAlignment = Alignment.Center) {
             if (avatarUri.isNotBlank()) {
                 Artwork(avatarUri, Modifier.fillMaxSize(), circular = true)
             } else {
-                Image(MiuixIcons.Symbol.Music1.toImageVector(), null, Modifier.size(24.dp), colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.primary))
+                MochiIonicon("person", tint = MiuixTheme.colorScheme.primary, size = 21.dp)
             }
         }
-        Column(Modifier.padding(start = 16.dp)) {
-            Text(tr("welcome", "欢迎，"), style = MiuixTheme.textStyles.body2, color = subtitleColor)
-            displayName.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold, color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            signature.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MiuixTheme.textStyles.body2, color = subtitleColor, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeAction(
-    title: String,
-    icon: ImageVector,
-    modifier: Modifier,
-    theme: HomeBannerTheme? = null,
-    isBlurBg: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val darkSurface = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-    if (theme != null) {
-        val cardFill = if (isBlurBg) {
-            theme.cardContainer.copy(alpha = if (darkSurface) 0.72f else 0.78f)
-        } else {
-            theme.cardContainer
-        }
-        Row(
-            modifier.heightIn(min = 50.dp).clip(RoundedCornerShape(16.dp))
-                .background(cardFill).clickable(onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Image(icon, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(theme.accent))
-            Text(title, Modifier.padding(start = 12.dp), style = MiuixTheme.textStyles.body2, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-        }
-        return
-    }
-    if (LocalAppUiStyle.current == AppUiStyle.ONE) {
-        val palette = rememberActiveOneUiPalette()
-        Row(
-            modifier = modifier
-                .heightIn(min = 58.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color(palette.card))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier.size(36.dp).clip(RoundedCornerShape(12.dp)).background(Color(palette.chip)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(icon, null, Modifier.size(20.dp), colorFilter = ColorFilter.tint(Color(palette.onChip)))
-            }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
-                text = title,
-                color = Color(palette.text),
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.SemiBold,
+                displayName.ifBlank { tr("welcome", "欢迎，").trimEnd(',', '，') },
+                style = MiuixTheme.textStyles.title3,
+                fontWeight = FontWeight.Bold,
+                color = titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 10.dp),
             )
-        }
-        return
-    }
-    if (LocalAppUiStyle.current == AppUiStyle.MATERIAL) {
-        val scheme = rememberActiveExpressiveScheme()
-        Row(
-            modifier = modifier
-                .heightIn(min = 58.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(scheme.surfaceContainerHigh)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier.size(34.dp).clip(CircleShape).background(scheme.secondaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(icon, null, Modifier.size(19.dp), colorFilter = ColorFilter.tint(scheme.onSecondaryContainer))
-            }
-            Text(
-                text = title,
-                color = scheme.onSurface,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 10.dp),
-            )
-        }
-        return
-    }
-    Row(modifier.heightIn(min = 50.dp).clip(RoundedCornerShape(16.dp))
-        .background(MiuixTheme.colorScheme.surfaceContainer).clickable(onClick = onClick)
-        .padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Image(icon, null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.primary))
-        Text(title, Modifier.padding(start = 12.dp), style = MiuixTheme.textStyles.body2, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
-private fun SuggestionCover(song: Song, onClick: () -> Unit, modifier: Modifier) {
-    Box(modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)) {
-        Artwork(song.artwork, Modifier.fillMaxSize())
-    }
-}
-
-private fun LazyListScope.homeCollections(
-    title: String,
-    collections: List<MusicCollection>,
-    artists: Boolean,
-    model: AuraViewModel,
-    horizontalPadding: Dp = 0.dp,
-    rowContentPadding: PaddingValues = PaddingValues(0.dp),
-) {
-    if (collections.isEmpty()) return
-    item("${title}_title") {
-        Box(Modifier.padding(horizontal = horizontalPadding)) {
-            HomeSectionHeader(title) { model.openDirectory(MusicDirectory(title, collections, artists)) }
-        }
-    }
-    item("${title}_content") {
-        LazyRow(contentPadding = rowContentPadding, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            items(collections.take(5), key = { it.key }) { collection -> HomeCollection(collection, artists) { model.openCollection(collection) } }
-        }
-    }
-}
-
-@Composable
-private fun HomeSectionHeader(title: String, onClick: () -> Unit) {
-    if (LocalAppUiStyle.current == AppUiStyle.ONE) {
-        val palette = rememberActiveOneUiPalette()
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(vertical = 14.dp, horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, Modifier.weight(1f), color = Color(palette.text), fontSize = 19.sp, fontWeight = FontWeight.Bold)
-            Image(MiuixIcons.Symbol.ChevronForward.toImageVector(), null, Modifier.size(20.dp), colorFilter = ColorFilter.tint(Color(palette.accentDeep)))
-        }
-        return
-    }
-    if (LocalAppUiStyle.current == AppUiStyle.MATERIAL) {
-        val scheme = rememberActiveExpressiveScheme()
-        Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(vertical = 14.dp, horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(title, Modifier.weight(1f), color = scheme.onSurface, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            Box(
-                modifier = Modifier.size(30.dp).clip(CircleShape).background(scheme.secondaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(MiuixIcons.Symbol.ChevronForward.toImageVector(), null, Modifier.size(16.dp), colorFilter = ColorFilter.tint(scheme.onSecondaryContainer))
-            }
-        }
-        return
-    }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
-        Image(MiuixIcons.Symbol.ChevronForward.toImageVector(), null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.primary))
-    }
-}
-
-@Composable
-private fun HomeCollection(collection: MusicCollection, artists: Boolean, onClick: () -> Unit) {
-    val tile = LocalAuraLayout.current.homeTileWidth
-    Column(Modifier.width(tile).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)) {
-        Artwork(collection.artwork, Modifier.size(tile), circular = artists)
-            Text(collection.title, Modifier.fillMaxWidth().padding(top = 9.dp, start = if (artists) 0.dp else 9.dp, end = if (artists) 0.dp else 9.dp, bottom = 6.dp),
-            maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = if (artists) TextAlign.Center else TextAlign.Start, style = MiuixTheme.textStyles.body1)
-    }
-}
-
-@Composable
-fun DirectoryPage(model: AuraViewModel, padding: PaddingValues) {
-    val directory = model.directory ?: return
-    val layout = LocalAuraLayout.current
-    LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        items(directory.collections.chunked(layout.gridColumns)) { pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                pair.forEach { collection -> HomeCollection(collection, directory.artists) { model.openCollection(collection) } }
-                repeat(layout.gridColumns - pair.size) { Spacer(Modifier.width(layout.homeTileWidth)) }
+            if (signature.isNotBlank()) {
+                Text(signature, style = MiuixTheme.textStyles.body2, color = subtitleColor,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }

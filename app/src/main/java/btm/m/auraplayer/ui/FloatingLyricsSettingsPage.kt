@@ -18,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import btm.m.auraplayer.AuraApplication
@@ -113,7 +112,7 @@ fun FloatingLyricsSettingsPage(padding: PaddingValues, open: (String) -> Unit = 
         item("floating_lyrics_master_toggle") {
             SeamlessCard(
                 modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 22.5.dp,
+                cornerRadius = 26.dp,
                 insideMargin = PaddingValues(0.dp),
             ) {
                 SwitchPreference(
@@ -417,8 +416,6 @@ internal fun FloatingLyricsOverlayPermissionDialog(
             "floating_lyrics_overlay_perm_message",
             "开启悬浮歌词需要授予「显示在其他应用上层」权限，以便在其他应用顶部同步显示歌词并支持拖动与锁屏穿透。",
         ) + "\n\n" + brandGuide,
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
         onDismissRequest = onDismiss,
     ) {
         Row(

@@ -61,6 +61,7 @@ internal fun AppPage(
     navigationIcon: (@Composable () -> Unit)? = null,
     compactTopBar: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
+    toolbarActionsInset: Dp = 64.dp,
     floatingToolbarPosition: ToolbarPosition = ToolbarPosition.BottomCenter,
     floatingToolbar: @Composable () -> Unit = {},
     showLargeTitle: Boolean = true,
@@ -152,7 +153,7 @@ internal fun AppPage(
                                 .padding(horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            navigationIcon?.invoke() ?: onBack?.let { GlassBackButton(backdrop, 1f, it) }
+                            navigationIcon?.invoke() ?: onBack?.let { MochiBackButton(it) }
                             Text(
                                 text = title,
                                 color = titleColor,
@@ -174,7 +175,7 @@ internal fun AppPage(
                                 color = ComposeColor.Transparent,
                                 scrollBehavior = scroll,
                                 navigationIcon = {
-                                    navigationIcon?.invoke() ?: onBack?.let { GlassBackButton(backdrop, collapsedFraction, it) }
+                                    navigationIcon?.invoke() ?: onBack?.let { MochiBackButton(it) }
                                 },
                                 actions = { actions() },
                             )
@@ -197,7 +198,7 @@ internal fun AppPage(
                                 Box(
                                     Modifier.windowInsetsPadding(WindowInsets.statusBars).height(52.dp).fillMaxWidth()
                                         .graphicsLayer { alpha = collapsedTitleAlpha }
-                                        .padding(start = if (hasNav) 70.dp else 20.dp, end = 64.dp),
+                                        .padding(start = if (hasNav) 70.dp else 20.dp, end = toolbarActionsInset),
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
                                     Text(
@@ -230,7 +231,7 @@ internal fun AppPage(
                             scrollBehavior = scroll,
                             color = ComposeColor.Transparent,
                             navigationIcon = {
-                                navigationIcon?.invoke() ?: onBack?.let { GlassBackButton(backdrop, 1f, it) }
+                                navigationIcon?.invoke() ?: onBack?.let { MochiBackButton(it) }
                             },
                             actions = {
                                 actions()
@@ -244,7 +245,7 @@ internal fun AppPage(
                                 color = ComposeColor.Transparent,
                                 scrollBehavior = scroll,
                                 navigationIcon = {
-                                    navigationIcon?.invoke() ?: onBack?.let { GlassBackButton(backdrop, collapsedFraction, it) }
+                                    navigationIcon?.invoke() ?: onBack?.let { MochiBackButton(it) }
                                 },
                                 actions = {
                                 actions()
@@ -270,7 +271,7 @@ internal fun AppPage(
                                 Box(
                                     Modifier.windowInsetsPadding(WindowInsets.statusBars).height(52.dp).fillMaxWidth()
                                         .graphicsLayer { alpha = scroll.state.collapsedFraction }
-                                        .padding(horizontal = 64.dp),
+                                        .padding(horizontal = toolbarActionsInset),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
@@ -295,7 +296,9 @@ internal fun AppPage(
         val baseContentModifier = Modifier.fillMaxSize().then(
             if (useLegacyTopBarBackdrop && pageBackground != null) Modifier else Modifier.layerBackdrop(backdrop)
         )
-        val contentModifier = if (couiBackdrop != null) baseContentModifier.couiBackdrop(couiBackdrop) else baseContentModifier
+        val contentModifier = if (couiBackdrop != null) {
+            baseContentModifier.couiBackdrop(couiBackdrop)
+        } else baseContentModifier
         val backdropModifier = if (recordProgressiveBackdrop && progressiveRecording != null) contentModifier.miuixLayerBackdrop(progressiveRecording)
             else contentModifier
         Box(
@@ -474,11 +477,15 @@ private fun Modifier.expandDrawHeight(factor: Float) = layout { measurable, cons
     layout(constraints.maxWidth, constraints.maxHeight) { placeable.placeRelative(0, 0) }
 }
 
-internal fun BackdropEffectScope.toolbarGlassLens(progress: Float = 0f) {
+internal fun BackdropEffectScope.toolbarGlassLens(
+    progress: Float = 0f,
+    parameters: btm.m.auraplayer.ui.navigation.NavigationMaterial = DefaultGlobalMaterialParameters,
+) {
     val clampedProgress = progress.coerceIn(0f, 1f)
-    lens(
+    materialLens(
         (TOOLBAR_GLASS_LENS_HEIGHT + 4.dp * clampedProgress).toPx(),
         (TOOLBAR_GLASS_LENS_AMOUNT + 8.dp * clampedProgress).toPx(),
+        parameters,
         depthEffect = true,
         chromaticAberration = true,
     )
@@ -512,16 +519,13 @@ private val MaterialArrowBackIcon: ImageVector by lazy {
 }
 
 @Composable
-private fun GlassBackButton(backdrop: LayerBackdrop, collapsedFraction: Float, onClick: () -> Unit) {
+private fun MochiBackButton(onClick: () -> Unit) {
     val useArrowBack = LocalAppUiStyle.current == AppUiStyle.MATERIAL
-    GlassToolbarIconButton(
+    MochiToolbarIconButton(
         icon = if (useArrowBack) MaterialArrowBackIcon else MiuixIcons.Symbol.ChevronBackward.toImageVector(),
         description = tr("\u8fd4\u56de", "\u8fd4\u56de"),
         onClick = onClick,
-        backdrop = backdrop,
-        collapsedFraction = collapsedFraction,
-        containerPadding = PaddingValues(start = 8.dp),
-        iconTranslationX = if (useArrowBack) 0.dp else -1.15.dp,
+        contentPadding = PaddingValues(start = 8.dp),
     )
 }
 

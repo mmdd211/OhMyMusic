@@ -23,6 +23,8 @@ class CatalogDirectoryTest {
         assertEquals(AGGREGATE_HOME, startupHomeContent(REMEMBER_HOME, AGGREGATE_HOME))
         assertEquals("netease", startupHomeContent(REMEMBER_HOME, "cloud"))
         assertEquals("local", startupHomeContent(null, "unknown"))
+        assertEquals("workshop:server", startupHomeContent(REMEMBER_HOME, "workshop:server"))
+        assertEquals("local", startupHomeContent(REMEMBER_HOME, "workshop:"))
     }
 
     @Test

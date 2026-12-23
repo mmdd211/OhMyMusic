@@ -45,12 +45,12 @@ OhMyMusic 是基于 [AuraPlayer](https://github.com/ColdP/AuraPlayer) 的开源 
 ### 本地媒体库与首页
 
 - MediaStore 本地音乐扫描与权限管理，支持歌曲、本地歌单、专辑、艺术家分类浏览，以及收藏与播放历史。
-- 适配 Retro Music 首页结构：欢迎区、快捷入口、最近添加、推荐封面拼图、热门与最近艺术家及专辑，支持首页板块自由排序与不规则封面比例自适应。
+- 本地首页展示歌库封面和歌曲总数，支持一键随机播放。可快速打开最近播放、最近添加、最常播放和收藏，在「重温与发现」换一批本地歌曲，也可横滑浏览专辑和艺术家。
 - 支持自定义首页横幅图片、视频及动态照片（Motion Photo）播放与导出，并提供横幅动态取色与概览浮层。
 - 支持文件夹黑白名单、按文件名规则屏蔽与已屏蔽歌曲管理、最小时长过滤、通过系统文件选择器手动导入单曲（单次最多 20 首）、全量/增量文件夹扫描、持久化排序、下拉刷新与分类搜索。
 - 采用自适应响应式布局：紧凑歌曲行与 `44dp` 封面；支持自由小窗、分屏、横屏分栏与大屏多列布局并保留系统字体缩放。
 - **歌曲管理与搜索**支持多选歌曲后批量添加到队列或歌单，并提供快速滚动索引。音乐搜索支持配置默认来源、分类、本地匹配规则及搜索历史。默认可按歌词搜索本地歌曲、网易云音乐和 QQ 音乐，开关位于「设置 → 搜索 → 搜索内容与来源」。
-- **搜索外观与交互**可在「设置 → 搜索」中单独选择材质，调节全屏背景的模糊、不透明度和压暗程度，并设置从结果详情返回时恢复搜索界面和当前结果。搜索界面的 Liquid Glass 使用 26 版。
+- **搜索**从底栏搜索按钮展开，支持预测性返回。标题随列表滚动折叠，标题栏下方依次固定来源切换、跟随全局材质的 Mochi 搜索框和分类芯片。「设置 → 搜索」可设置从结果详情返回时恢复搜索界面和当前结果。
 - **听歌档案**在首页侧栏汇总本地、网易云音乐和 QQ 音乐的播放时长、活跃热图及常听歌曲和专辑，可按来源和时间筛选。海报支持预览、自选内容和五档分辨率，可保存为 PNG 或通过系统分享。
 
 ### 云端音乐（网易云音乐 / QQ音乐）与缓存下载
@@ -78,7 +78,7 @@ OhMyMusic 是基于 [AuraPlayer](https://github.com/ColdP/AuraPlayer) 的开源 
   - **背屏控制与歌词**：支持配合 Root 或 Shizuku 在副屏/背屏启动独立播放与歌词界面（支持 AMOLED 纯黑、歌词间距与背屏常亮开关）。
 - **多源与 LLM AI 歌词翻译**：集成网易云、QQ 音乐、酷我、酷狗、LrcLib、AMLL 与 TTML Hub 歌词；支持逐字、翻译、发音、对唱、边缘渐隐模糊、点击跳转与浏览焦点 3 秒自动回位、主歌词与翻译/音译独立字号缩放，并内置 **OpenAI 兼容 LLM AI 歌词翻译**（支持自动语言识别规则、缓存管理与原始返回记录排查）。
 - **本地歌词库**位于「设置 → 歌词」，支持管理 LRC / TTML 歌词和 ZIP 导入、批量导出。播放时可设置优先使用匹配的歌词库条目或音频文件内嵌的歌词。AI 歌词翻译支持自定义提示词、搜索缓存，以及从文件或粘贴的文本导入译文。
-- **悬浮歌词与超级岛歌词**支持通过媒体通知切换应用外悬浮歌词，并调整位置、单行或双行显示及逐字高亮。在兼容的小米 HyperOS 设备上，还可通过超级岛和焦点通知显示同步歌词，或通过 Lyricon Provider 向 HyperLyrics Enhanced 提供歌词和播放状态。
+- **悬浮歌词与歌词岛**支持通过媒体通知切换应用外悬浮歌词，并调整位置、单行或双行显示及逐字高亮。澎湃 OS 上的「超级岛歌词」可选择小米超级岛／焦点通知、HyperLyrics Enhanced（通过 Lyricon Provider）或 Android 实时通知。其他系统的「歌词岛」使用 Android 实时通知。Android 16 及以上在系统允许时可在状态栏显示歌词，其他情况下歌词显示在通知栏。
 - **歌词收藏夹**可长按播放页歌词并保存选中的片段，在资料库中按文件夹整理、添加笔记、试听原曲片段或分享自定义卡片。支持 JSON 备份导入和导出。
 - **歌词分享工作室**：内置经典版式（Aura Mesh、Cinema、Paper、Polaroid、Vinyl、Swiss 等 12 款）与全量 **12 款歌词主题模板**（共 24 款；歌词主题采用通透无框无胶囊排版），支持明暗模式切换、字体、自定义背景、胶片滤镜、行距、圆角、导出画质选择以及选中 **3D 东京** 时以模糊动画展开时段、东京场景与雪/雨天气下拉调节并导出图片。
 
@@ -93,7 +93,7 @@ OhMyMusic 是基于 [AuraPlayer](https://github.com/ColdP/AuraPlayer) 的开源 
 
 - 支持 **Hyper / Material / One** 三套界面风格，基于 MIUIX 0.9.5-rc03、Material 3 Expressive 规范及 OneUI_Kit 构建；支持浅色、深色、跟随系统、Monet 动态取色（经典 2021 / 表现力 2025 规范、Monet 曲线、全局 Oklab 色彩模式、按播放页主题独立配色、One UI CIELAB 语义色、多种调色板及自定义颜色）、带动态功能卡片的 OOBE 首次启动引导与全局“停用高级材质”纯色回退开关。
 - 支持 HyperOS 底部导航栏、HyperOS 悬浮、柔光玻璃、HarmonyOS 悬浮、液态玻璃、Material 与 One UI 导航样式。柔光玻璃导航栏沿用 HyperOS 悬浮导航栏的布局与交互，外层胶囊使用 SoftGlass。在「设置 → 外观 → 主题与材质」可全局切换 Hyper Glass、Liquid Glass 和柔光玻璃。选择 Liquid Glass 后，可切换 26（Backdrop，默认）和 27（Mochi Compose）。使用 26 时，HyperOS 悬浮、HarmonyOS 悬浮和液态玻璃支持调节模糊、不透明度、折射、高光与色散。27 采用 Mochi 的光学配方，支持调节背景不透明度。
-- 可以按玻璃导航样式分别调节通透度。在高级参数模式下，Liquid Glass 27 导航栏也支持独立调整模糊度和背景不透明度。
+- 可以按玻璃导航样式分别调节通透度。Liquid Glass 27 的标签栏、迷你播放器和搜索按钮共用模糊度与背景不透明度设置。高级参数模式还支持调整选中胶囊的不透明度，以及 HDR 高光启用时的高光强度。
 - 在「设置 → 外观 → 手势与显示」可选择界面整体缩放预设，或在 40%–200% 范围内自定义比例。缩放会应用到界面和播放页歌词。
 - 支持随当前歌曲封面动态调整主题色，可选择显示哪些底部导航标签。设置页可搜索并定位选项，也提供用于查看渲染、内存等数据的性能监控页面。
 - 内置简体中文、English、日本語三语界面及完整多语言法律文档（用户协议、免责声明、隐私政策），可参考 [languages/example.json](languages/example.json) 扩展翻译。
@@ -179,7 +179,7 @@ OhMyMusic/
 - 超级岛歌词集成使用 Lyricon Provider 0.1.85（Apache-2.0）。[Lyricon API](https://github.com/tomakino/lyricon-api)
 - 软件音频解码使用 Jellyfin 打包的 Media3 FFmpeg 解码扩展 1.9.0+1（GPL-3.0）。[Jellyfin AndroidX Media](https://github.com/jellyfin/jellyfin-androidx-media/releases/tag/v1.9.0%2B1)
 - 界面风格、玻璃组件、导航动画及关于/捐赠页面布局来源：[HyperChanger](https://github.com/ColdP/HyperChanger)（AGPL-3.0-or-later）；空间封面端侧推理、模型清单与多层视差管线适配自 [HyperChanger Depth Wallpaper](https://github.com/ColdP/HyperChanger-Depth-Wallpaper)（AGPL-3.0-or-later）并参考 [HyperExtreme](https://github.com/22Frederic/HyperExtreme)（AGPL-3.0）。
-- 首页结构与 MediaStore 排序逻辑适配自 [Retro Music](https://github.com/RetroMusicPlayer/RetroMusicPlayer)（GPL-3.0-or-later）。
+- MediaStore 集合与排序逻辑参考 [Retro Music](https://github.com/RetroMusicPlayer/RetroMusicPlayer)（GPL-3.0-or-later）。
 - 控件与风格组件基于 [MIUIX 0.9.5-rc03](https://github.com/compose-miuix-ui/miuix)（Apache-2.0）、[Backdrop / Shapes](https://github.com/Kyant0/AndroidLiquidGlass)（Apache-2.0），歌单标题栏搜索组件使用 [COUI-Kit](https://github.com/ItosEO/COUI-Kit)（MPL-2.0），`One` 界面风格与交互控件（`MonetTones`、`OneUiPalette`、`BoSwitchView`、`DragOnlySeekBar`）移植自 [OneUI_Kit](https://github.com/TGP258/OneUI_Kit)（MIT，源自 [OneUIProject/oneui-design](https://github.com/OneUIProject/oneui-design) 与 [OneUIProject/oneui-core](https://github.com/OneUIProject/oneui-core)）。
 - 歌词与 Apple Music 动态封面来源：[HyperMusicCover](https://github.com/zyl6932/HyperMusicCover)（AGPL-3.0）、[HyperLyrics Enhanced](https://github.com/juren233/HyperLyrics-Enhanced)（GPL-3.0 / Apache-2.0）与 [Accompanist Lyrics Core](https://github.com/6xingyv/Accompanist-Lyrics)（Apache-2.0）。
 - 端侧 AI 可选运行库与模型来源：[ONNX Runtime](https://github.com/microsoft/onnxruntime)（MIT，按需下载）、Qualcomm AI Engine Direct (QNN) 2.51.0 加速运行库（可选按需下载，仅限高通许可）、[Depth Anything V2](https://github.com/DepthAnything/Depth-Anything-V2) / [Depth Anything 3](https://github.com/ByteDance-Seed/depth-anything-3)（Apache-2.0）、[MiDaS](https://github.com/isl-org/MiDaS)（MIT）、[U2Net / DIS (rembg)](https://github.com/danielgatis/rembg)（MIT / Apache-2.0）、[BiRefNet](https://github.com/ZhengPeng7/BiRefNet)（MIT）、[Demucs v4 (HTDemucs)](https://github.com/facebookresearch/demucs)（MIT）及 [UVR / MDX-Net](https://github.com/Anjok07/ultimatevocalremovergui) / [KUIELab](https://github.com/kuielab/sdx23)（MIT）。

@@ -52,6 +52,8 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.audio.OutputWaveform
 import btm.m.auraplayer.playback.GlowProgressStyle
+import btm.m.auraplayer.ui.LocalHdrControlPeakGain
+import btm.m.auraplayer.ui.hdrHighlight
 import com.materialkolor.palettes.CorePalettes
 import kotlinx.coroutines.isActive
 import kotlin.math.PI
@@ -212,8 +214,12 @@ internal fun GlowProgressSlider(
 
     val displayed = if (dragging) dragFraction else valueState
 
+    val hdrPeakGain = if (enabled) LocalHdrControlPeakGain.current else 1f
+    val rainTrack = if (style == GlowProgressStyle.ONE) {
+        modifier.rainContact(track = 4.5.dp, waveThumb = oneThumbRadius)
+    } else modifier.rainContact(track = hyperThickness)
     Canvas(
-        modifier = modifier.playerScrubGesture(
+        modifier = rainTrack.playerScrubGesture(
             enabled = enabled,
             displayedValue = displayed,
             label = label,
@@ -238,6 +244,7 @@ internal fun GlowProgressSlider(
                 accentColor = accentColor,
                 trackColor = trackColor,
                 isLightSurface = isLightSurface,
+                hdrPeakGain = hdrPeakGain,
             )
             GlowProgressStyle.ONE -> drawOneGlowProgress(
                 fraction = displayed,
@@ -251,6 +258,7 @@ internal fun GlowProgressSlider(
                 accentColor = accentColor,
                 trackColor = trackColor,
                 isLightSurface = isLightSurface,
+                hdrPeakGain = hdrPeakGain,
             )
             GlowProgressStyle.OFF -> Unit
         }
@@ -264,6 +272,7 @@ private fun DrawScope.drawHyperGlowProgress(
     accentColor: Color,
     trackColor: Color,
     isLightSurface: Boolean,
+    hdrPeakGain: Float,
 ) {
     val cy = size.height / 2f
     val top = cy - thicknessPx / 2f
@@ -337,7 +346,7 @@ private fun DrawScope.drawHyperGlowProgress(
     val coreEnd = if (isLightSurface) lerp(accentColor, Color.White, 0.62f) else Color.White
     drawRoundRect(
         brush = Brush.horizontalGradient(
-            colors = listOf(coreStart, coreEnd),
+            colors = listOf(coreStart.hdrHighlight(hdrPeakGain, strength = 0f), coreEnd.hdrHighlight(hdrPeakGain)),
             startX = 0f,
             endX = fillWidth.coerceAtLeast(1f),
         ),
@@ -359,6 +368,7 @@ private fun DrawScope.drawOneGlowProgress(
     accentColor: Color,
     trackColor: Color,
     isLightSurface: Boolean,
+    hdrPeakGain: Float,
 ) {
     val trackStroke = 4.5.dp.toPx().coerceAtMost(size.height * 0.3f)
     val trackY = (size.height * 0.72f).coerceIn(thumbRadiusPx + 2.dp.toPx(), (size.height - thumbRadiusPx).coerceAtLeast(size.height * 0.5f))
@@ -449,7 +459,7 @@ private fun DrawScope.drawOneGlowProgress(
 
         drawPath(
             path = crestPath,
-            color = lerp(accentColor, Color.White, 0.76f).copy(alpha = 0.92f),
+            color = lerp(accentColor, Color.White, 0.76f).copy(alpha = 0.92f).hdrHighlight(hdrPeakGain),
             style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
     }
@@ -488,7 +498,7 @@ private fun DrawScope.drawOneGlowProgress(
     }
 
     drawCircle(
-        color = Color.White,
+        color = Color.White.hdrHighlight(hdrPeakGain),
         radius = thumbRadiusPx,
         center = Offset(thumbX, trackY),
     )

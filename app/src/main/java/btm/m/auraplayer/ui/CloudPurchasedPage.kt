@@ -120,7 +120,7 @@ internal fun CloudPurchasedPage(
                     item("purchased_albums_card") {
                         SeamlessCard(
                             Modifier.fillMaxWidth(),
-                            cornerRadius = 22.5.dp,
+                            cornerRadius = 26.dp,
                             insideMargin = PaddingValues(vertical = 6.dp),
                         ) {
                             albums.forEachIndexed { index, album ->
@@ -163,7 +163,7 @@ internal fun CloudPurchasedPage(
                     item("purchased_songs_card") {
                         SeamlessCard(
                             Modifier.fillMaxWidth(),
-                            cornerRadius = 22.5.dp,
+                            cornerRadius = 26.dp,
                             insideMargin = PaddingValues(vertical = 6.dp),
                         ) {
                             val settings = model.settings.value
@@ -217,7 +217,7 @@ private fun PurchasedOverviewCard(
     onPlayAll: () -> Unit,
 ) {
     val scheme = MiuixTheme.colorScheme
-    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(18.dp)) {
+    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(18.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -434,7 +434,7 @@ private fun PurchasedEmptyStateCard(
     summary: String,
 ) {
     val scheme = MiuixTheme.colorScheme
-    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(horizontal = 24.dp, vertical = 36.dp)) {
+    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(horizontal = 24.dp, vertical = 36.dp)) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,

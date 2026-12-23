@@ -7,6 +7,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -22,15 +24,20 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.data.AppGlassMaterial
+import btm.m.auraplayer.AuraApplication
+import btm.m.auraplayer.ui.navigation.withNavigationHighlight
 import btm.m.auraplayer.ui.navigation.NavigationMaterial
 import btm.m.auraplayer.data.LiquidGlassVersion
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.BackdropEffectScope
 import com.kyant.backdrop.drawPlainBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
@@ -49,6 +56,42 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 internal val LocalAppGlassMaterial = staticCompositionLocalOf { AppGlassMaterial.GLASS }
 internal val LocalLiquidGlassVersion = staticCompositionLocalOf { LiquidGlassVersion.V26 }
+internal val LocalGlobalMaterialParameters = compositionLocalOf { emptyMap<GlobalMaterialStyle, NavigationMaterial>() }
+internal val DefaultGlobalMaterialParameters = NavigationMaterial()
+
+@Composable
+internal fun rememberGlobalMaterialParameters(): Map<GlobalMaterialStyle, NavigationMaterial> {
+    val app = LocalContext.current.applicationContext as? AuraApplication ?: return emptyMap()
+    return app.globalMaterial.state.collectAsState().value
+}
+
+@Composable
+@ReadOnlyComposable
+internal fun globalMaterialParameters(): NavigationMaterial {
+    val style = GlobalMaterialStyle.from(LocalAppGlassMaterial.current, LocalLiquidGlassVersion.current)
+    return LocalGlobalMaterialParameters.current[style] ?: DefaultGlobalMaterialParameters
+}
+
+internal fun Color.withMaterialOpacity(material: NavigationMaterial): Color = copy(alpha = material.alpha(alpha))
+
+internal fun BackdropEffectScope.materialBlur(radius: Float, material: NavigationMaterial) {
+    blur(radius * material.blur / 100f)
+}
+
+internal fun BackdropEffectScope.materialLens(
+    height: Float,
+    amount: Float,
+    material: NavigationMaterial,
+    depthEffect: Boolean = false,
+    chromaticAberration: Boolean = false,
+) {
+    lens(
+        height * material.thickness / 100f,
+        amount * material.refraction / 100f,
+        depthEffect = depthEffect,
+        chromaticAberration = material.dispersion ?: chromaticAberration,
+    )
+}
 
 @Composable
 @ReadOnlyComposable
@@ -131,11 +174,12 @@ internal fun Modifier.hyperGlassSurface(
     shadow: GlassShadow? = GlassShadows.Regular,
     fill: Color = GlassFloatingToolbarDefaults.fill(),
     alpha: Float = 1f,
+    parameters: NavigationMaterial = globalMaterialParameters(),
 ): Modifier {
     val source = if (backdrop != null && LocalAdvancedMaterialEnabled.current && isRuntimeShaderSupported()) {
         remember(backdrop) { MiuixBackdropSource(backdrop) }
     } else null
-    return miuixHyperGlassSurface(source, shape, material, stroke, shadow, fill, alpha)
+    return miuixHyperGlassSurface(source, shape, material, stroke, shadow, fill, alpha, parameters)
 }
 
 @Composable
@@ -147,7 +191,7 @@ internal fun Modifier.miuixHyperGlassSurface(
     shadow: GlassShadow? = GlassShadows.Regular,
     fill: Color = GlassFloatingToolbarDefaults.fill(),
     alpha: Float = 1f,
-    navigationMaterial: NavigationMaterial? = null,
+    navigationMaterial: NavigationMaterial? = globalMaterialParameters(),
 ): Modifier {
     val glassShape = remember(shape) {
         when (shape) {
@@ -160,28 +204,34 @@ internal fun Modifier.miuixHyperGlassSurface(
     if (!LocalAdvancedMaterialEnabled.current || backdrop == null || !isRuntimeShaderSupported()) {
         return background(fill.copy(alpha = alpha), shape)
     }
-    return glassPanel(
+    val panel = glassPanel(
         backdrop = backdrop,
         shape = glassShape,
         material = material.translucentHyperGlass(navigationMaterial),
-        stroke = stroke,
-        shadow = shadow,
+        stroke = if (navigationMaterial == null || navigationMaterial.highlight == 100) stroke
+            else stroke?.withNavigationHighlight(navigationMaterial),
+        shadow = if (navigationMaterial == null) shadow else shadow?.withMaterialShadow(navigationMaterial),
         alpha = alpha,
         shading = false,
         fallback = Modifier.background(fill.copy(alpha = 1f), shape),
     )
+    return if (stroke == null) panel else panel.hdrGlassHighlight({ glassShape }) {
+        (navigationMaterial?.light(alpha) ?: alpha) * stroke.color.alpha
+    }
 }
 
 @Composable
 internal fun Modifier.drawAppGlassBackdrop(
     backdrop: Backdrop,
     shape: () -> Shape,
-    effects: BackdropEffectScope.() -> Unit,
+    effects: BackdropEffectScope.(NavigationMaterial) -> Unit,
     highlight: (() -> Highlight?)? = { Highlight.Default },
     shadow: (() -> Shadow?)? = { Shadow.Default },
     innerShadow: (() -> InnerShadow?)? = null,
     layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
-    onDrawSurface: (DrawScope.() -> Unit)? = null,
+    onDrawSurface: (DrawScope.(NavigationMaterial) -> Unit)? = null,
+    thick: Boolean = false,
+    parameters: NavigationMaterial = globalMaterialParameters(),
 ): Modifier {
     if (!usesHyperGlass()) {
         return drawLiquidGlassBackdrop(
@@ -193,12 +243,17 @@ internal fun Modifier.drawAppGlassBackdrop(
             innerShadow = innerShadow,
             layerBlock = layerBlock,
             onDrawSurface = onDrawSurface,
+            thick = thick,
+            parameters = parameters,
         )
     }
     val outline = shape()
     return this
         .then(if (layerBlock != null) Modifier.graphicsLayer(layerBlock) else Modifier)
-        .hyperGlassSurface(backdrop, outline, shadow = if (shadow == null) null else GlassShadows.Regular)
+        .hyperGlassSurface(
+            backdrop, outline, shadow = if (shadow == null) null else GlassShadows.Regular,
+            parameters = parameters,
+        )
 }
 
 /** Small controls retain their readability tint above the MIUIX surface. */
@@ -206,20 +261,21 @@ internal fun Modifier.drawAppGlassBackdrop(
 internal fun Modifier.drawAppGlassPlainBackdrop(
     backdrop: Backdrop,
     shape: () -> Shape,
-    effects: BackdropEffectScope.() -> Unit,
-    onDrawSurface: DrawScope.() -> Unit,
+    effects: BackdropEffectScope.(NavigationMaterial) -> Unit,
+    onDrawSurface: DrawScope.(NavigationMaterial) -> Unit,
 ): Modifier {
+    val parameters = globalMaterialParameters()
     if (usesSoftGlass()) {
-        return softGlassSurface(backdrop, shape(), highlight = false, shadow = null, onDrawSurface = onDrawSurface)
+        return softGlassSurface(backdrop, shape(), highlight = false, shadow = null, onDrawSurface = { onDrawSurface(parameters) })
     }
     if (!usesHyperGlass()) {
-        if (usesMochiGlass()) return mochiGlassBackdrop(backdrop, shape(), onDrawSurface = onDrawSurface)
-        return drawPlainBackdrop(backdrop = backdrop, shape = shape, effects = effects, onDrawSurface = onDrawSurface)
+        if (usesMochiGlass()) return mochiGlassBackdrop(backdrop, shape(), onDrawSurface = { onDrawSurface(parameters) })
+        return drawPlainBackdrop(backdrop = backdrop, shape = shape, effects = { effects(parameters) }, onDrawSurface = { onDrawSurface(parameters) })
     }
     val outline = shape()
     return hyperGlassSurface(backdrop, outline, stroke = null, shadow = null)
         .clip(outline)
-        .drawBehind(onDrawSurface)
+        .drawBehind { onDrawSurface(parameters) }
 }
 
 @Composable
@@ -240,15 +296,16 @@ internal fun AuraCapsuleGlassFloatingToolbar(
         GlassShape(CornerSize(50), CornerSize(50), CornerSize(50), CornerSize(50))
     }
     if (usesHyperGlass()) {
+        val parameters = globalMaterialParameters()
         GlassFloatingToolbar(
             modifier = modifier,
             backdrop = rememberMiuixBackdropFromKyant(backdrop),
             cornerRadius = GlassFloatingToolbarDefaults.CornerRadius,
             shape = capsuleShape,
             outSidePadding = outSidePadding,
-            material = GlassFloatingToolbarDefaults.material().translucentHyperGlass(),
-            stroke = GlassFloatingToolbarDefaults.stroke(),
-            shadow = GlassShadows.Regular,
+            material = GlassFloatingToolbarDefaults.material().translucentHyperGlass(parameters),
+            stroke = GlassFloatingToolbarDefaults.stroke().withNavigationHighlight(parameters),
+            shadow = GlassShadows.Regular.withMaterialShadow(parameters),
             fill = GlassFloatingToolbarDefaults.fill(),
             content = content,
         )

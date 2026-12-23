@@ -54,7 +54,7 @@ fun AboutPage(
         LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { AboutAdvancedMaterialHeader { taps++; if (taps >= 5) { taps = 0; confetti++ } } }
             item {
-                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, colors = aboutCardColors()) {
+                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, colors = aboutCardColors()) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                         DeviceInfoItem(marketName, tr("device_model", "设备型号"))
                         DeviceInfoItem("${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})", tr("android_version", "Android 版本"))
@@ -64,7 +64,7 @@ fun AboutPage(
                 }
             }
             item {
-                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, colors = aboutCardColors()) {
+                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, colors = aboutCardColors()) {
                     Preference(tr("license", "LICENSE"), "AGPL-3.0-or-later") { open("license") }
                     Preference(tr("github_repository", "GitHub Repository"), "mmdd211/OhMyMusic") {
                         openUrl(context, "https://github.com/mmdd211/OhMyMusic")
@@ -72,7 +72,7 @@ fun AboutPage(
                 }
             }
             item {
-                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, colors = aboutCardColors()) {
+                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, colors = aboutCardColors()) {
                     Preference(tr("user_agreement", "用户协议")) { open("agreement") }
                     Preference(tr("disclaimer", "免责声明")) { open("disclaimer") }
                     Preference(tr("privacy", "隐私政策")) { open("privacy") }

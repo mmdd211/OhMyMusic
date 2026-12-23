@@ -11,6 +11,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -19,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
@@ -34,17 +36,15 @@ import btm.m.auraplayer.data.CloudFollow
 import btm.m.auraplayer.data.CloudPlaylist
 import btm.m.auraplayer.data.CloudVipInfo
 import btm.m.auraplayer.data.SearchCategory
-import btm.m.auraplayer.data.SearchContentScope
 import btm.m.auraplayer.data.cloudSection
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
-import top.yukonga.miuix.kmp.glass.GlassScrollableTabRow
-import top.yukonga.miuix.kmp.glass.GlassTabColors
-import top.yukonga.miuix.kmp.glass.GlassTabRowDefaults
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Album1
 import top.yukonga.miuix.kmp.icon.symbol.BookmarkSelected
@@ -55,6 +55,10 @@ import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiChipGroup
+import ui.feice.mochi.icons.MochiIconStyle
+import ui.feice.mochi.icons.MochiIonicon
 
 @Composable
 internal fun CloudHubPage(
@@ -68,10 +72,32 @@ internal fun CloudHubPage(
     openQqPurchased: () -> Unit,
     openQqCharts: () -> Unit,
     openLyricBookmarks: () -> Unit,
+    openWorkshopSource: (String) -> Unit,
 ) {
     val user = model.account
     val settings = model.settings.value
     val source = settings.cloudSource
+    val workshopStore = model.app.workshop
+    val workshopState by workshopStore.state.collectAsState()
+    val lang = I18n.language
+    val enabledWorkshopSources = remember(workshopState.installed) {
+        workshopState.installed.filter {
+            it.enabled && it.manifest.category == btm.m.auraplayer.data.WorkshopCategory.SOURCE && it.manifest.sourcePayload != null
+        }
+    }
+    val dedicatedWorkshopSource = remember(source, enabledWorkshopSources) {
+        if (source.startsWith("workshop:")) {
+            enabledWorkshopSources.firstOrNull { "workshop:${it.manifest.id}" == source }
+        } else null
+    }
+    if (dedicatedWorkshopSource != null) {
+        WorkshopSourceHomePage(
+            model = model,
+            plugin = dedicatedWorkshopSource,
+            padding = padding,
+        )
+        return
+    }
     val showNetease = source != "qq"
     var createPlaylist by remember(user?.userId, showNetease) { mutableStateOf(false) }
     val showQq = source != "netease"
@@ -157,6 +183,18 @@ internal fun CloudHubPage(
         ),
     ) {
         LazyColumn(pageContentModifier(), contentPadding = verticalPadding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (source == "all" || source.startsWith("workshop:")) {
+                items(enabledWorkshopSources, key = { "workshop:${it.manifest.id}" }) { plugin ->
+                    Box(Modifier.padding(horizontal = pageMargin)) {
+                        SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
+                            Preference(
+                                title = plugin.manifest.localizedName(lang),
+                                summary = plugin.manifest.localizedSummary(lang),
+                            ) { openWorkshopSource(plugin.manifest.id) }
+                        }
+                    }
+                }
+            }
             if (showNetease) {
                 item("account") {
                     CloudAccountHeaderCard(
@@ -295,7 +333,6 @@ internal fun CloudHubPage(
                         loggedIn = user != null,
                         loginPrompt = tr("login_required", "请先登录网易云音乐"),
                         onLogin = login,
-                        dynamicColorEnabled = settings.dynamicColorEnabled,
                         createdPlaylists = createdNeteasePlaylists,
                         collectedPlaylists = collectedNeteasePlaylists,
                         savedAlbums = model.subscribedAlbums,
@@ -313,7 +350,7 @@ internal fun CloudHubPage(
                     )
                 }
             }
-            if (showQq) qqSection(model, settings.cloudShowVipLevel, settings.dynamicColorEnabled, pageMargin, loginQq, openQqPurchased, openQqCharts)
+            if (showQq) qqSection(model, settings.cloudShowVipLevel, pageMargin, loginQq, openQqPurchased, openQqCharts)
         }
     }
     if (showNetease && user != null && createPlaylist) {
@@ -342,11 +379,11 @@ private fun CloudAccountHeaderCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    SeamlessCard(modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
+    SeamlessCard(modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(22.5.dp))
+                .clip(RoundedCornerShape(26.dp))
                 .clickable(onClick = onClick)
                 .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -555,33 +592,10 @@ private fun StackedCoverThumb(
 }
 
 @Composable
-private fun rememberCloudNeutralPillColors(dynamicColorEnabled: Boolean): GlassTabColors {
-    val base = GlassTabRowDefaults.neutralColors()
-    if (!dynamicColorEnabled) return base
-    val scheme = MiuixTheme.colorScheme
-    val dark = scheme.surface.luminance() < 0.5f
-    val selectedContainer = lerp(scheme.primaryContainer, scheme.primary, if (dark) 0.34f else 0.18f)
-    val selectedContent = if (dark) scheme.onPrimaryContainer else scheme.primary
-    val restingContainer = lerp(base.restingContainerColor, scheme.primaryContainer, if (dark) 0.24f else 0.28f)
-    val container = lerp(base.containerColor, scheme.primaryContainer, if (dark) 0.20f else 0.24f)
-    val content = lerp(base.contentColor, scheme.onSurface, 0.22f)
-    val pressed = scheme.primary.copy(alpha = if (dark) 0.18f else 0.12f)
-    return base.copy(
-        selectedContainerColor = selectedContainer,
-        selectedContentColor = selectedContent,
-        restingContainerColor = restingContainer,
-        containerColor = container,
-        contentColor = content,
-        pressedOverlayColor = pressed,
-    )
-}
-
-@Composable
 private fun CloudLibraryTabsCard(
     loggedIn: Boolean,
     loginPrompt: String,
     onLogin: () -> Unit,
-    dynamicColorEnabled: Boolean,
     createdPlaylists: List<CloudPlaylist>,
     collectedPlaylists: List<CloudPlaylist>,
     savedAlbums: List<CatalogAlbum>,
@@ -605,20 +619,31 @@ private fun CloudLibraryTabsCard(
     )
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { tabs.size })
     val scope = rememberCoroutineScope()
+    val chipRequesters = remember(tabs.size) { List(tabs.size) { BringIntoViewRequester() } }
+    LaunchedEffect(pagerState, chipRequesters) {
+        snapshotFlow { pagerState.settledPage }.drop(1).collectLatest { page ->
+            chipRequesters[page].bringIntoView()
+        }
+    }
 
-    SeamlessCard(modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp)) {
+    SeamlessCard(modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp)) {
         Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp)) {
-            val pillColors = rememberCloudNeutralPillColors(dynamicColorEnabled)
-            GlassScrollableTabRow(
-                tabs = tabs,
-                selectedIndex = pagerState.currentPage,
-                onSelect = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
-                backdrop = null,
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                height = GlassTabRowDefaults.NeutralHeight,
-                colors = pillColors,
-            )
+            AuraMochiTheme {
+                MochiChipGroup(modifier = Modifier.fillMaxWidth().selectableGroup()) {
+                    tabs.forEachIndexed { index, label ->
+                        MochiChip(
+                            label = label,
+                            selected = pagerState.currentPage == index,
+                            modifier = Modifier.bringIntoViewRequester(chipRequesters[index]),
+                            onClick = {
+                                if (pagerState.targetPage != index) {
+                                    scope.launch { pagerState.animateScrollToPage(index) }
+                                }
+                            },
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(6.dp))
             HorizontalPager(
                 state = pagerState,
@@ -774,7 +799,6 @@ internal fun CloudFollowsPage(model: AuraViewModel, padding: PaddingValues) {
 private fun androidx.compose.foundation.lazy.LazyListScope.qqSection(
     model: AuraViewModel,
     showVipLevel: Boolean,
-    dynamicColorEnabled: Boolean,
     pageMargin: androidx.compose.ui.unit.Dp,
     loginQq: () -> Unit,
     openQqPurchased: () -> Unit,
@@ -861,7 +885,6 @@ private fun androidx.compose.foundation.lazy.LazyListScope.qqSection(
             loggedIn = hasUser,
             loginPrompt = tr("qq_login_required", "请先登录 QQ音乐"),
             onLogin = loginQq,
-            dynamicColorEnabled = dynamicColorEnabled,
             createdPlaylists = createdQqPlaylists,
             collectedPlaylists = collectedQqPlaylists,
             savedAlbums = model.qqSubscribedAlbums,
@@ -909,33 +932,4 @@ internal fun searchCategoryLabel(category: SearchCategory): String = when (categ
     SearchCategory.LYRICS -> tr("lyrics", "歌词")
     SearchCategory.VOICE -> tr("search_voice", "声音")
     SearchCategory.BLOG -> tr("search_blog", "博客")
-}
-
-@Composable
-internal fun SearchFilters(model: AuraViewModel, navigationStyle: String, enabled: Boolean) {
-    val settings = model.settings.value
-    val searchConfig = settings.search
-    val allowedScopes = searchConfig.effectiveSources(settings.cloudDisabled)
-    val showScopeTabs = model.cloudEnabled && allowedScopes.size > 1
-    val showCategoryTabs = searchConfig.showCategoryTabs
-    if (!showScopeTabs && !showCategoryTabs) return
-    val scope = if (model.searchCloud) SearchContentScope.CLOUD else SearchContentScope.LOCAL
-    val types = searchConfig.categories(scope, settings.cloudSearchSource)
-    val material = rememberModuleNavigationMaterial(navigationStyle)
-    Column {
-        if (showScopeTabs) SoftGlassHeaderTabs(
-            listOf(tr("local", "本地"), tr("cloud", "云端")),
-            if (model.searchCloud) 1 else 0,
-            navigationStyle = navigationStyle,
-            material = material,
-        ) { if (enabled) model.changeSearchScope(it == 1) }
-        if (showCategoryTabs) SoftGlassHeaderTabs(
-            types.map { searchCategoryLabel(it) },
-            types.indexOf(model.searchCategory).coerceAtLeast(0),
-            widthScale = 1f,
-            scrollable = true,
-            navigationStyle = navigationStyle,
-            material = material,
-        ) { if (enabled) model.changeSearchCategory(types[it]) }
-    }
 }

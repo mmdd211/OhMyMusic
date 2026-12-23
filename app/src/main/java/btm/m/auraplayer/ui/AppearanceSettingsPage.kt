@@ -3,9 +3,10 @@ package btm.m.auraplayer.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,13 +19,20 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,22 +41,38 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.R
 import btm.m.auraplayer.data.AppGlassMaterial
 import btm.m.auraplayer.data.DEFAULT_UI_SCALE_PERCENT
+import btm.m.auraplayer.data.DEFAULT_HDR_PEAK_GAIN
+import btm.m.auraplayer.data.HDR_PEAK_GAIN_RANGE
+import btm.m.auraplayer.data.LauncherIconMode
+import btm.m.auraplayer.data.LiquidGlassVersion
 import btm.m.auraplayer.data.UI_SCALE_PERCENT_HUNDREDTHS_RANGE
 import btm.m.auraplayer.data.UiScalePreset
 import btm.m.auraplayer.ui.navigation.NavigationMaterialSettings
 import btm.m.auraplayer.ui.navigation.NavigationStyle
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import ui.feice.mochi.basic.MochiSwitch
+import ui.feice.mochi.basic.MochiToastHost
+import ui.feice.mochi.basic.rememberMochiToastState
+import ui.feice.mochi.icons.MochiIconStyle
+import ui.feice.mochi.icons.MochiIonicon
+import ui.feice.mochi.navigation.MochiNavDefaults
+import ui.feice.mochi.navigation.MochiNavHost
+import ui.feice.mochi.navigation.MochiNavigator
+import ui.feice.mochi.navigation.rememberMochiNavigator
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private const val MaterialPage = "material"
+private const val LiquidGlassVersionPage = "liquid-glass-version"
 
 @Composable
 fun AppearanceSettingsPage(
@@ -66,14 +90,32 @@ fun AppearanceSettingsPage(
         else -> systemDark
     }
     val listState = rememberLazyListState()
+    val materialTitle = tr("app_glass_material", "材质")
+    var showMaterialSheet by rememberSaveable { mutableStateOf(false) }
+    var materialSheetSession by rememberSaveable { mutableIntStateOf(0) }
+    val materialNavigator = key(materialSheetSession) { rememberMochiNavigator(MaterialPage) }
+    var showLauncherIconModes by rememberSaveable { mutableStateOf(false) }
+    var confirmHdr by rememberSaveable { mutableStateOf(false) }
+    var confirmHdrCover by rememberSaveable { mutableStateOf(false) }
+    val highlightController = LocalSettingsHighlight.current
+    val versionRequest = highlightController?.current?.takeIf { it.targetId == "liquid_glass_version" }
+    LaunchedEffect(versionRequest?.nonce) {
+        if (versionRequest == null) return@LaunchedEffect
+        if (value.appGlassMaterial == AppGlassMaterial.GLASS) {
+            if (!materialNavigator.canPop) materialNavigator.push(LiquidGlassVersionPage)
+            showMaterialSheet = true
+        }
+        highlightController.consume(versionRequest.nonce)
+    }
     HandleSettingsHighlightScroll(listState) { targetId ->
         when (targetId) {
             "theme_mode" -> 0
-            "theme", "app_glass_material", "settings_icon_style" -> 1
+            "theme", "app_glass_material", "app_icon_color_mode", "settings_icon_family", "settings_icon_style" -> 1
             "navigation_style", "navigation_material", "bottom_navigation_content",
             "navigation_labels", "nav_vertical_offset",
             -> 2
-            "predictive_back", "back_maximum", "adapt_irregular_covers", "select_language", "ui_scale" -> 3
+            "predictive_back", "back_maximum", "adapt_irregular_covers", "hdr_highlights", "hdr_cover_art",
+            "hdr_cover_database", "hdr_control_peak_gain", "select_language", "ui_scale" -> 3
             else -> null
         }
     }
@@ -88,17 +130,17 @@ fun AppearanceSettingsPage(
             SettingsHighlightItem("theme_mode") {
                 Column(Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().selectableGroup(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        ColorModePreviewTile(
+                        AppearancePreviewTile(
                             drawableRes = R.drawable.appearance_light_mode,
                             label = tr("light_mode", "浅色模式"),
                             selected = !isDarkSelected,
                             modifier = Modifier.weight(1f),
                             onClick = { model.updateSettings { it.copy(theme = "light") } },
                         )
-                        ColorModePreviewTile(
+                        AppearancePreviewTile(
                             drawableRes = R.drawable.appearance_dark_mode,
                             label = tr("dark_mode", "深色模式"),
                             selected = isDarkSelected,
@@ -109,7 +151,7 @@ fun AppearanceSettingsPage(
                     Spacer(Modifier.height(16.dp))
                     SeamlessCard(
                         Modifier.fillMaxWidth(),
-                        cornerRadius = 22.5.dp,
+                        cornerRadius = 26.dp,
                         insideMargin = PaddingValues(0.dp),
                     ) {
                         SwitchPreference(
@@ -129,10 +171,19 @@ fun AppearanceSettingsPage(
                 SettingsHighlightItem("theme") {
                     Preference(tr("theme_color", "主题与颜色")) { open("theme") }
                 }
-                InlineSettingControl(InlineSettingKey.APP_GLASS_MATERIAL, model)
-                if (value.appGlassMaterial == AppGlassMaterial.GLASS) {
-                    InlineSettingControl(InlineSettingKey.LIQUID_GLASS_VERSION, model)
+                SettingsHighlightItem("app_glass_material") {
+                    Preference(title = materialTitle, summary = value.appGlassMaterial.label()) {
+                        showMaterialSheet = true
+                    }
                 }
+                Preference(tr("global_material_title", "全局材质参数调整")) { open("global_material") }
+                SettingsHighlightItem("app_icon_color_mode") {
+                    Preference(
+                        title = tr("app_icon_color_mode", "应用图标颜色模式"),
+                        summary = launcherIconModeLabel(value.launcherIconMode),
+                    ) { showLauncherIconModes = true }
+                }
+                InlineSettingControl(InlineSettingKey.SETTINGS_ICON_FAMILY, model)
                 InlineSettingControl(InlineSettingKey.SETTINGS_ICON_STYLE, model)
             }
         }
@@ -159,11 +210,355 @@ fun AppearanceSettingsPage(
                 InlineSettingControl(InlineSettingKey.PREDICTIVE_BACK, model)
                 InlineSettingControl(InlineSettingKey.BACK_MAXIMUM, model)
                 InlineSettingControl(InlineSettingKey.ADAPT_IRREGULAR_COVERS, model)
+                SettingsHighlightItem("hdr_highlights") {
+                    SwitchPreference(
+                        title = tr("hdr_highlights", "HDR 高亮效果"),
+                        summary = tr("hdr_highlights_summary", "在支持 HDR 的屏幕上增强界面的局部高光"),
+                        checked = value.hdrHighlights,
+                        onCheckedChange = { checked ->
+                            if (checked) {
+                                confirmHdr = true
+                            } else {
+                                confirmHdrCover = false
+                                model.updateSettings { it.copy(hdrHighlights = false) }
+                            }
+                        },
+                    )
+                }
+                BlurAnimatedVisibility(visible = value.hdrHighlights, label = "hdr-cover-settings") {
+                    SettingsHighlightItem("hdr_cover_art") {
+                        SwitchPreference(
+                            title = tr("hdr_cover_art", "为歌曲封面添加 HDR 效果"),
+                            checked = value.hdrCoverArt,
+                            onCheckedChange = { checked ->
+                                if (checked) confirmHdrCover = true
+                                else model.updateSettings { it.copy(hdrCoverArt = false) }
+                            },
+                        )
+                    }
+                }
+                BlurAnimatedVisibility(visible = value.hdrHighlights, label = "hdr-peak-gain-setting") {
+                    SettingsHighlightItem("hdr_control_peak_gain") {
+                        val savedGain = value.hdrControlPeakGain
+                        var draftGain by remember(savedGain) { mutableStateOf(savedGain) }
+                        EditableSliderPreference(
+                            title = tr("hdr_control_peak_gain", "界面控件 HDR 峰值增益"),
+                            value = draftGain,
+                            valueText = String.format(Locale.US, "%.2f×", draftGain),
+                            valueRange = HDR_PEAK_GAIN_RANGE,
+                            steps = 59,
+                            defaultValue = DEFAULT_HDR_PEAK_GAIN,
+                            onValueChange = { draftGain = it },
+                            onValueChangeFinished = {
+                                if (draftGain != savedGain) model.updateSettings { it.copy(hdrControlPeakGain = draftGain) }
+                            },
+                        )
+                    }
+                }
+                BlurAnimatedVisibility(visible = value.hdrCoverArtEnabled, label = "hdr-cover-database-setting") {
+                    SettingsHighlightItem("hdr_cover_database") {
+                        Preference(tr("hdr_cover_database", "HDR 封面数据库"), enabled = value.hdrCoverArtEnabled) {
+                            open("hdr_cover_database")
+                        }
+                    }
+                }
                 InlineSettingControl(InlineSettingKey.SELECT_LANGUAGE, model)
                 SettingsHighlightItem("ui_scale") { UiScalePreference(model) }
             }
         }
     }
+    AppMaterialSheet(
+        show = showMaterialSheet,
+        title = materialTitle,
+        navigator = materialNavigator,
+        material = value.appGlassMaterial,
+        liquidVersion = value.liquidGlassVersion,
+        onDismiss = { showMaterialSheet = false },
+        onDismissFinished = { materialSheetSession++ },
+        onMaterialSelect = { next -> model.updateSettings { it.copy(appGlassMaterial = next) } },
+        onVersionSelect = { next -> model.updateSettings { it.copy(liquidGlassVersion = next) } },
+    )
+    LauncherIconModeSheet(
+        show = showLauncherIconModes,
+        mode = value.launcherIconMode,
+        systemDark = systemDark,
+        onDismiss = { showLauncherIconModes = false },
+        onModeChange = model.app::setLauncherIconMode,
+    )
+    HdrEnableConfirmation(
+        show = confirmHdr,
+        title = tr("hdr_highlights", "HDR 高亮效果"),
+        summary = tr(
+            "hdr_highlights_warning",
+            "开启后，支持 HDR 的屏幕会提高界面局部高光的亮度，可能增加屏幕功耗、加快电量消耗。你可以随时在外观设置中关闭此效果。",
+        ),
+        confirmLabel = tr("got_it", "了解"),
+        onDismiss = { confirmHdr = false },
+        onConfirm = {
+            confirmHdr = false
+            model.updateSettings { it.copy(hdrHighlights = true) }
+        },
+    )
+    HdrEnableConfirmation(
+        show = confirmHdrCover && value.hdrHighlights,
+        title = tr("hdr_cover_art", "为歌曲封面添加 HDR 效果"),
+        summary = tr(
+            "hdr_cover_art_warning",
+            "Aura 会自动计算歌曲封面的 HDR 增益，可能增加功耗、加快电量消耗。暂时不支持空间封面和动态封面。",
+        ),
+        confirmLabel = tr("hdr_cover_enable", "开启"),
+        onDismiss = { confirmHdrCover = false },
+        onConfirm = {
+            confirmHdrCover = false
+            model.updateSettings { it.copy(hdrCoverArt = it.hdrHighlights) }
+        },
+    )
+}
+
+@Composable
+private fun AppMaterialSheet(
+    show: Boolean,
+    title: String,
+    navigator: MochiNavigator,
+    material: AppGlassMaterial,
+    liquidVersion: LiquidGlassVersion,
+    onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
+    onMaterialSelect: (AppGlassMaterial) -> Unit,
+    onVersionSelect: (LiquidGlassVersion) -> Unit,
+) {
+    AuraMochiSheet(
+        show = show,
+        onDismissRequest = onDismiss,
+        onDismissFinished = onDismissFinished,
+        navigator = navigator,
+        expandForChild = navigator.canPop,
+        extendContentBehindNavigationBar = false,
+    ) {
+        val versionTitle = tr("liquid_glass_version", "Liquid Glass 版本")
+        val surface = LocalAuraSheetBackground.current
+        MochiNavHost(
+            navigator = navigator,
+            modifier = Modifier.fillMaxSize(),
+            spec = MochiNavDefaults.spec(pushBackdrop = surface),
+            windowGlass = false,
+        ) { page ->
+            val versionPage = page == LiquidGlassVersionPage
+            AuraMochiSheetScaffold(
+                modifier = Modifier.fillMaxSize().auraSheetPageBackground(),
+                contentPadding = PaddingValues(16.dp),
+                header = {
+                    AuraMochiSheetHeader(
+                        title = if (versionPage) versionTitle else title,
+                        onClose = onDismiss,
+                        onBack = if (versionPage) {
+                            { if (navigator.current == LiquidGlassVersionPage) navigator.pop() }
+                        } else null,
+                        onConfirm = null,
+                    )
+                },
+            ) {
+                Column(
+                    modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 360.dp).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    if (versionPage) {
+                        LiquidGlassVersionPreviews(liquidVersion, onVersionSelect)
+                    } else {
+                        MaterialPreviews(material, liquidVersion, onMaterialSelect)
+                        if (material == AppGlassMaterial.GLASS) {
+                            AuraSheetListCard(animateHeight = false) {
+                                MochiSheetListRow(
+                                    title = versionTitle,
+                                    value = liquidVersion.number.toString(),
+                                    chevron = true,
+                                    onClick = { if (!navigator.canPop) navigator.push(LiquidGlassVersionPage) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MaterialPreviews(
+    material: AppGlassMaterial,
+    liquidVersion: LiquidGlassVersion,
+    onSelect: (AppGlassMaterial) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        AppearancePreviewTile(
+            drawableRes = liquidVersion.previewDrawable(),
+            label = AppGlassMaterial.GLASS.label(),
+            selected = material == AppGlassMaterial.GLASS,
+            previewAspectRatio = 2f,
+            onClick = { if (material != AppGlassMaterial.GLASS) onSelect(AppGlassMaterial.GLASS) },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AppearancePreviewTile(
+                drawableRes = R.drawable.material_preview_hyper,
+                label = AppGlassMaterial.HYPER_GLASS.label(),
+                selected = material == AppGlassMaterial.HYPER_GLASS,
+                modifier = Modifier.weight(1f),
+                previewAspectRatio = 4f / 3f,
+                onClick = { if (material != AppGlassMaterial.HYPER_GLASS) onSelect(AppGlassMaterial.HYPER_GLASS) },
+            )
+            AppearancePreviewTile(
+                drawableRes = R.drawable.material_preview_soft,
+                label = AppGlassMaterial.SOFT_GLASS.label(),
+                selected = material == AppGlassMaterial.SOFT_GLASS,
+                modifier = Modifier.weight(1f),
+                previewAspectRatio = 4f / 3f,
+                onClick = { if (material != AppGlassMaterial.SOFT_GLASS) onSelect(AppGlassMaterial.SOFT_GLASS) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiquidGlassVersionPreviews(
+    version: LiquidGlassVersion,
+    onSelect: (LiquidGlassVersion) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        LiquidGlassVersion.entries.forEach { option ->
+            AppearancePreviewTile(
+                drawableRes = option.previewDrawable(),
+                label = option.number.toString(),
+                selected = version == option,
+                modifier = Modifier.weight(1f),
+                onClick = { if (version != option) onSelect(option) },
+            )
+        }
+    }
+}
+
+private fun LiquidGlassVersion.previewDrawable(): Int = when (this) {
+    LiquidGlassVersion.V26 -> R.drawable.material_preview_liquid_26
+    LiquidGlassVersion.V27 -> R.drawable.material_preview_liquid_27
+}
+
+@Composable
+private fun LauncherIconModeSheet(
+    show: Boolean,
+    mode: LauncherIconMode,
+    systemDark: Boolean,
+    onDismiss: () -> Unit,
+    onModeChange: (LauncherIconMode) -> Boolean,
+) {
+    AuraMochiSheet(show = show, onDismissRequest = onDismiss) {
+        val toast = rememberMochiToastState()
+        val selectMode: (LauncherIconMode) -> Unit = { next ->
+            if (mode != next) {
+                val switched = onModeChange(next)
+                toast.show(
+                    title = if (switched) {
+                        tr("app_icon_color_mode_changed", "图标颜色模式已切换")
+                    } else {
+                        tr("app_icon_color_mode_failed", "图标颜色模式切换失败")
+                    },
+                    icon = { tint ->
+                        MochiIonicon(
+                            if (switched) "checkmark-circle" else "alert-circle",
+                            style = MochiIconStyle.Filled,
+                            tint = tint,
+                        )
+                    },
+                )
+            }
+        }
+        AuraMochiSheetHeader(
+            title = tr("app_icon_color_mode", "应用图标颜色模式"),
+            onClose = onDismiss,
+            onConfirm = null,
+        )
+        AuraMochiSheetContent(
+            modifier = Modifier.align(Alignment.CenterHorizontally).widthIn(max = 360.dp),
+        ) {
+            val darkSelected = mode.usesDarkIcon(systemDark)
+            Row(
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AppearancePreviewTile(
+                    drawableRes = R.mipmap.ic_launcher_light,
+                    label = launcherIconModeLabel(LauncherIconMode.LIGHT),
+                    selected = !darkSelected,
+                    modifier = Modifier.weight(1f),
+                    previewBackground = Color(0xFFE8EDF5),
+                    imageFraction = 0.60f,
+                    onClick = { selectMode(LauncherIconMode.LIGHT) },
+                )
+                AppearancePreviewTile(
+                    drawableRes = R.mipmap.ic_launcher_dark,
+                    label = launcherIconModeLabel(LauncherIconMode.DARK),
+                    selected = darkSelected,
+                    modifier = Modifier.weight(1f),
+                    previewBackground = Color(0xFF242932),
+                    imageFraction = 0.60f,
+                    onClick = { selectMode(LauncherIconMode.DARK) },
+                )
+            }
+            AuraSheetListCard {
+                MochiSheetListRow(
+                    title = launcherIconModeLabel(LauncherIconMode.SYSTEM),
+                    trailing = {
+                        MochiSwitch(mode == LauncherIconMode.SYSTEM, { checked ->
+                            val manualMode = if (systemDark) LauncherIconMode.DARK else LauncherIconMode.LIGHT
+                            selectMode(if (checked) LauncherIconMode.SYSTEM else manualMode)
+                        })
+                    },
+                )
+            }
+        }
+        MochiToastHost(toast)
+    }
+}
+
+private fun launcherIconModeLabel(mode: LauncherIconMode): String = when (mode) {
+    LauncherIconMode.SYSTEM -> tr("follow_system", "跟随系统")
+    LauncherIconMode.LIGHT -> tr("app_icon_color_mode_light", "浅色图标")
+    LauncherIconMode.DARK -> tr("app_icon_color_mode_dark", "深色图标")
+}
+
+@Composable
+private fun HdrEnableConfirmation(
+    show: Boolean,
+    title: String,
+    summary: String,
+    confirmLabel: String,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    var seconds by remember(show) { mutableIntStateOf(3) }
+    LaunchedEffect(show) {
+        if (show) {
+            while (seconds > 0) {
+                delay(1_000L)
+                seconds--
+            }
+        }
+    }
+    AuraConfirmationDialog(
+        show = show,
+        title = title,
+        summary = summary,
+        confirmLabel = if (show && seconds > 0) {
+            tr("hdr_highlights_countdown", "%1\$s (%2\$ds)").format(confirmLabel, seconds)
+        } else confirmLabel,
+        confirmEnabled = show && seconds == 0,
+        onDismissRequest = onDismiss,
+        onConfirm = onConfirm,
+    )
 }
 
 @Composable
@@ -205,32 +600,40 @@ private fun UiScalePreference(model: AuraViewModel) {
 }
 
 @Composable
-private fun ColorModePreviewTile(
+private fun AppearancePreviewTile(
     drawableRes: Int,
     label: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    previewBackground: Color = Color.Transparent,
+    imageFraction: Float = 1f,
+    previewAspectRatio: Float = 1f,
     onClick: () -> Unit,
 ) {
-    val primaryColor = MiuixTheme.colorScheme.primary
+    val colors = MiuixTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val focused by interactionSource.collectIsFocusedAsState()
     val borderColor by animateColorAsState(
-        targetValue = if (selected) primaryColor else Color.Transparent,
+        targetValue = when {
+            selected -> colors.primary
+            focused -> colors.onBackground.copy(alpha = 0.6f)
+            else -> Color.Transparent
+        },
         animationSpec = tween(180),
-        label = "color-mode-border",
+        label = "appearance-preview-border",
     )
     val labelColor by animateColorAsState(
-        targetValue = if (selected) primaryColor else MiuixTheme.colorScheme.onBackground,
+        targetValue = if (selected) colors.primary else colors.onBackground,
         animationSpec = tween(180),
-        label = "color-mode-label",
+        label = "appearance-preview-label",
     )
     val outerShape = RoundedCornerShape(28.dp)
     val innerShape = RoundedCornerShape(23.dp)
-    val interactionSource = remember { MutableInteractionSource() }
 
     Column(
         modifier = modifier
-            .semantics { this.selected = selected }
-            .clickable(
+            .selectable(
+                selected = selected,
                 interactionSource = interactionSource,
                 indication = null,
                 role = Role.RadioButton,
@@ -241,16 +644,18 @@ private fun ColorModePreviewTile(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1f)
-                .border(width = 2.5.dp, color = borderColor, shape = outerShape)
+                .aspectRatio(previewAspectRatio)
+                .border(width = if (focused) 4.dp else 2.5.dp, color = borderColor, shape = outerShape)
                 .padding(5.dp)
-                .clip(innerShape),
+                .clip(innerShape)
+                .background(previewBackground),
+            contentAlignment = Alignment.Center,
         ) {
             Image(
                 painter = painterResource(drawableRes),
-                contentDescription = label,
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize(imageFraction),
             )
         }
         Spacer(Modifier.height(10.dp))
@@ -259,6 +664,7 @@ private fun ColorModePreviewTile(
             style = MiuixTheme.textStyles.body1,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = labelColor,
+            textAlign = TextAlign.Center,
         )
     }
 }

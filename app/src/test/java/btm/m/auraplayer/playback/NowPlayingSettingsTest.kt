@@ -6,6 +6,38 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NowPlayingSettingsTest {
+    @Test fun weatherOverridesRespectTimeAndCondition() {
+        assertEquals(DayPart.NIGHT, DayPart.at(23))
+        assertEquals(DayPart.NIGHT, DayPart.at(4))
+        assertEquals(DayPart.DAWN, DayPart.at(5))
+        assertEquals(DayPart.DAY, DayPart.at(8))
+        assertEquals(DayPart.DUSK, DayPart.at(17))
+        assertEquals(DayPart.NIGHT, DayPart.at(20))
+        val settings = WeatherSettings(enabled = true, mode = WeatherMode.LIVE, rules = mapOf(
+            DayPart.NIGHT.ruleKey(Sky.RAIN) to WeatherStyle.DRIZZLE,
+            DayPart.NIGHT.ruleKey(null) to WeatherStyle.OFF,
+        ))
+        val config = NowPlayingConfig(weatherSettings = settings)
+        val restored = NowPlayingCodec.decode(NowPlayingCodec.encode(config)).weatherSettings
+        assertEquals(settings, restored)
+        assertEquals(WeatherStyle.OFF, restored.effect(DayPart.NIGHT, null))
+        assertEquals(WeatherStyle.STARS, restored.effect(DayPart.NIGHT, Sky.CLEAR))
+        assertEquals(WeatherStyle.SUN, restored.effect(DayPart.DAY, Sky.CLEAR))
+        assertEquals(WeatherStyle.DRIZZLE, restored.effect(DayPart.NIGHT, Sky.RAIN))
+        assertEquals(WeatherStyle.RAIN, restored.effect(DayPart.DAY, Sky.RAIN))
+    }
+
+    @Test fun weatherSettingsRoundTripAndKeepLegacyPresets() {
+        val legacy = NowPlayingCodec.decode("""{"weather":"SNOW"}""")
+        assertEquals(PlayerWeather.SNOW, legacy.weather)
+        assertFalse(legacy.weatherSettings.enabled)
+        val custom = WeatherSettings(true, WeatherStyle.SLEET, 180, 75, -32, 120, 65)
+        val config = legacy.copy(weatherSettings = custom)
+        assertEquals(config, NowPlayingCodec.decode(NowPlayingCodec.encode(config)))
+        val bad = NowPlayingCodec.decode("""{"weatherSettings":{"style":"?","wind":999,"density":-5}}""")
+        assertEquals(WeatherSettings(wind = 100, density = 20), bad.weatherSettings)
+    }
+
     @Test fun oldOrCorruptPreferencesKeepExistingPlayerAppearance() {
         val expected = NowPlayingConfig()
         assertEquals(expected, NowPlayingCodec.decode("{}"))
@@ -32,7 +64,8 @@ class NowPlayingSettingsTest {
 
     @Test fun everyThemeAnimationAndToggleSurvivesRestart() {
         for (theme in PlayerTheme.entries) for (bg in MaterialPlayerBackground.entries) for (glow in GlowProgressStyle.entries) for (animation in CoverAnimation.entries) for (weather in PlayerWeather.entries) for (coverTheme in CoverTheme.entries) {
-            val config = NowPlayingConfig(theme, -32, weather, animation,
+            val config = NowPlayingConfig(
+                theme = theme, blur = -32, weather = weather, coverAnimation = animation,
                 immersiveCover = true,
                 coverTheme = coverTheme,
                 tiledSwitchDwellSeconds = 3.6f,

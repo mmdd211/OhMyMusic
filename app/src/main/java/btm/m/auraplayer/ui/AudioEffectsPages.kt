@@ -1,5 +1,8 @@
 package btm.m.auraplayer.ui
 
+import kotlinx.coroutines.CancellationException
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.Text as MochiText
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -37,7 +40,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import btm.m.auraplayer.AuraApplication
@@ -119,7 +121,7 @@ internal fun presetSummary(p: DspPreset): String = when (p.id) {
 }
 
 @Composable internal fun EffectsCard(content: @Composable ColumnScope.() -> Unit) =
-    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp), content = content)
+    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp), content = content)
 
 @Composable private fun PresetRow(p: DspPreset, selected: Boolean, select: () -> Unit) {
     if (LocalAppUiStyle.current == AppUiStyle.ONE) {
@@ -319,36 +321,53 @@ internal fun presetSummary(p: DspPreset): String = when (p.id) {
     }
     val selectedAction = actionPreset
     val isSmartAction = selectedAction?.id == BuiltInPresets.SMART_ID
-    WindowDialog(
-        selectedAction != null,
+    AuraActionSheet(
+        show = selectedAction != null,
         title = selectedAction?.let(::presetName),
-        summary = if (selectedAction != null && isSmartAction) presetSummary(selectedAction) else null,
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
+        summary = selectedAction?.takeIf { isSmartAction }?.let(::presetSummary),
+        showCloseButton = true,
         onDismissRequest = { actionPreset = null },
     ) {
-        if (selectedAction != null && isSmartAction) {
-            GlassDialogButton({ store.select(selectedAction.id); actionPreset = null }, Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text(tr("use_preset", "使用")) }
-            GlassDialogButton({ actionPreset = null }, Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(tr("cancel", "取消")) }
-        } else if (selectedAction != null) {
-            val p = selectedAction
-            GlassDialogButton({ store.select(p.id); actionPreset = null }, Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColorsPrimary()) { Text(tr("use_preset", "使用")) }
-            if (state.imported.any { it.id == p.id }) GlassDialogButton({ deletePreset = p; actionPreset = null; deleting = true }, Modifier.fillMaxWidth().padding(top = 12.dp)) { Text(tr("delete", "删除")) }
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GlassDialogButton({ exportPreset = p; actionPreset = null; transfer = "export" }, Modifier.weight(1f)) { Text(tr("export", "导出")) }
-                GlassDialogButton({ exportPreset = p; actionPreset = null; transfer = "share" }, Modifier.weight(1f)) { Text(tr("share", "分享")) }
+        if (selectedAction != null) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (!isSmartAction) {
+                    AuraSheetListCard {
+                        MochiSheetListRow(title = tr("export", "导出"), chevron = true, onClick = {
+                            exportPreset = selectedAction
+                            actionPreset = null
+                            transfer = "export"
+                        })
+                        MochiSheetListRow(title = tr("share", "分享"), chevron = true, onClick = {
+                            exportPreset = selectedAction
+                            actionPreset = null
+                            transfer = "share"
+                        })
+                        if (state.imported.any { it.id == selectedAction.id }) {
+                            MochiSheetListRow(title = tr("delete", "删除"), destructive = true, onClick = {
+                                deletePreset = selectedAction
+                                actionPreset = null
+                                deleting = true
+                            })
+                        }
+                    }
+                }
+                MochiButton(
+                    onClick = { store.select(selectedAction.id); actionPreset = null },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { MochiText(tr("use_preset", "使用")) }
             }
         }
     }
+
     PresetTransfer(transfer, store, exportPreset) { transfer = "" }
     PresetDraftDialog(store, draft, onDismiss = { draft = false }, onSaved = { draft = false })
-    WindowDialog(resetting, title = tr("restore_default_parameters", "恢复默认参数"), summary = tr("restore_effects_hint", "恢复原声本真与默认整体风格，保留用户预设及音频设置"), titleTextAlign = TextAlign.Start, summaryTextAlign = TextAlign.Start, onDismissRequest = { resetting = false }) {
+    WindowDialog(resetting, title = tr("restore_default_parameters", "恢复默认参数"), summary = tr("restore_effects_hint", "恢复原声本真与默认整体风格，保留用户预设及音频设置"), onDismissRequest = { resetting = false }) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             GlassDialogButton({ resetting = false }, Modifier.weight(1f)) { Text(tr("cancel", "取消")) }
             GlassDialogButton({ store.restoreDefaults(); resetting = false }, Modifier.weight(1f)) { Text(tr("restore", "恢复")) }
         }
     }
-    WindowDialog(deleting, title = tr("delete_preset_confirm", "删除当前预设？"), summary = deletePreset?.let(::presetName), titleTextAlign = TextAlign.Start, summaryTextAlign = TextAlign.Start, onDismissRequest = { deleting = false }) {
+    WindowDialog(deleting, title = tr("delete_preset_confirm", "删除当前预设？"), summary = deletePreset?.let(::presetName), onDismissRequest = { deleting = false }) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             GlassDialogButton({ deleting = false }, Modifier.weight(1f)) { Text(tr("cancel", "取消")) }
             GlassDialogButton({ deletePreset?.let { store.delete(it.id) }; deleting = false; deletePreset = null }, Modifier.weight(1f)) { Text(tr("delete", "删除")) }
@@ -423,44 +442,107 @@ internal fun presetSummary(p: DspPreset): String = when (p.id) {
             notify(if (ok) tr("preset_exported", "预设已导出") else tr("preset_export_failed", "导出失败，请重新选择保存位置"))
         }
     }
-    WindowDialog(mode.isNotEmpty(), title = when (mode) { "import" -> tr("import_preset", "预设导入"); "share" -> tr("share_preset", "分享预设"); else -> tr("export_preset", "预设导出") },
-        summary = if (mode != "import") presetName(preset ?: store.state.value.current) else tr("preset_transfer_hint", "支持 OhMyMusic JSON 文件、二维码图片或 JSON 文本"), titleTextAlign = TextAlign.Start, summaryTextAlign = TextAlign.Start, onDismissRequest = close) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        GlassDialogButton(onClick = {
-            if (mode == "import") jsonPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
-            else if (mode == "share") share(exportText().toByteArray(Charsets.UTF_8), "application/json", "json")
-            else { exportJson = exportText(); jsonWriter.launch(generateSoundPresetFileName("json")) }
-        }, modifier = Modifier.fillMaxWidth(), enabled = !busy) { Text(tr("preset_json_file", "JSON 文件")) }
-        GlassDialogButton(onClick = {
-            if (mode == "import") qrPicker.launch(arrayOf("image/*"))
-            else scope.launch {
-                busy = true
-                runCatching { withContext(Dispatchers.Default) { PresetQr.create(exportText()) } }
-                    .onSuccess { bitmap ->
-                        if (mode == "share") {
-                            val bytes = withContext(Dispatchers.IO) { java.io.ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray() }
-                            bitmap.recycle(); share(bytes, "image/png", "png")
-                        } else { qr = bitmap; close() }
-                    }.onFailure { notify(tr("preset_export_failed", "导出失败，请重新选择保存位置")) }
-                busy = false
-            }
-        }, modifier = Modifier.fillMaxWidth(), enabled = !busy) { Text(tr("preset_qr_image", "二维码图片")) }
-        GlassDialogButton(onClick = {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            if (mode == "import") { pasted = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().take(PresetCodec.MAX_BYTES); pasteDialog = true; close() }
-            else if (mode == "share") share(null, "text/plain", "txt", exportText())
-            else { clipboard.setPrimaryClip(ClipData.newPlainText(tr("audio_effects", "音效"), exportText())); close(); notify(tr("copied", "已复制")) }
-        }, modifier = Modifier.fillMaxWidth(), enabled = !busy) {
-            Text(when (mode) { "import" -> tr("paste_json", "粘贴 JSON 文本"); "share" -> tr("preset_text", "文本"); else -> tr("copy_json", "复制 JSON 文本") })
-        }
+    AuraActionSheet(
+        show = mode.isNotEmpty() && !pasteDialog && qr == null,
+        title = when (mode) {
+            "import" -> tr("import_preset", "预设导入")
+            "share" -> tr("share_preset", "分享预设")
+            else -> tr("export_preset", "预设导出")
+        },
+        showCloseButton = true,
+        summary = if (mode == "import") tr("preset_transfer_hint", "支持 OhMyMusic JSON 文件、二维码图片或 JSON 文本")
+        else presetName(preset ?: store.state.value.current),
+        dismissEnabled = !busy,
+        onDismissRequest = close,
+    ) {
+        AuraSheetListCard {
+            MochiSheetListRow(
+                title = tr("preset_json_file", "JSON 文件"),
+                chevron = true,
+                enabled = !busy,
+                onClick = {
+                    when (mode) {
+                        "import" -> jsonPicker.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
+                        "share" -> share(exportText().toByteArray(Charsets.UTF_8), "application/json", "json")
+                        else -> {
+                            exportJson = exportText()
+                            jsonWriter.launch(generateSoundPresetFileName("json"))
+                        }
+                    }
+                },
+            )
+            MochiSheetListRow(
+                title = tr("preset_qr_image", "二维码图片"),
+                chevron = true,
+                enabled = !busy,
+                onClick = {
+                    if (mode == "import") {
+                        qrPicker.launch(arrayOf("image/*"))
+                    } else {
+                        scope.launch {
+                            busy = true
+                            try {
+                                val bitmap = withContext(Dispatchers.Default) { PresetQr.create(exportText()) }
+                                if (mode == "share") {
+                                    val bytes = withContext(Dispatchers.IO) {
+                                        java.io.ByteArrayOutputStream().also {
+                                            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                                        }.toByteArray()
+                                    }
+                                    bitmap.recycle()
+                                    share(bytes, "image/png", "png")
+                                } else {
+                                    qr = bitmap
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                notify(tr("preset_export_failed", "导出失败，请重新选择保存位置"))
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                },
+            )
+            MochiSheetListRow(
+                title = when (mode) {
+                    "import" -> tr("paste_json", "粘贴 JSON 文本")
+                    "share" -> tr("preset_text", "文本")
+                    else -> tr("copy_json", "复制 JSON 文本")
+                },
+                chevron = true,
+                enabled = !busy,
+                onClick = {
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    when (mode) {
+                        "import" -> {
+                            pasted = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+                                .orEmpty().take(PresetCodec.MAX_BYTES)
+                            pasteDialog = true
+                        }
+                        "share" -> share(null, "text/plain", "txt", exportText())
+                        else -> {
+                            clipboard.setPrimaryClip(ClipData.newPlainText(tr("audio_effects", "音效"), exportText()))
+                            close()
+                            notify(tr("copied", "已复制"))
+                        }
+                    }
+                },
+            )
         }
     }
-    WindowDialog(pasteDialog, title = tr("paste_json", "粘贴 JSON 文本"), titleTextAlign = TextAlign.Start, onDismissRequest = { pasteDialog = false }) {
-        AuraTextField(pasted, { pasted = it.take(PresetCodec.MAX_BYTES) }, modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 260.dp), label = tr("preset_json_text", "预设 JSON 文本"))
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            GlassDialogButton({ pasteDialog = false }, Modifier.weight(1f)) { Text(tr("cancel", "取消")) }
-            GlassDialogButton({ importing { pasted } }, Modifier.weight(1f), enabled = pasted.isNotBlank() && !busy) { Text(tr("import_apply", "导入并应用")) }
-        }
+    AuraInputSheet(
+        show = pasteDialog,
+        title = tr("paste_json", "粘贴 JSON 文本"),
+        dismissEnabled = !busy,
+        onDismissRequest = { pasteDialog = false },
+        onConfirm = { importing { pasted } },
+        confirmEnabled = pasted.isNotBlank() && !busy,
+        confirmLabel = tr("import_apply", "导入并应用"),
+    ) {
+        MochiFormField(pasted, { pasted = it.take(PresetCodec.MAX_BYTES) }, label = tr("preset_json_text", "预设 JSON 文本"),
+            modifier = Modifier.heightIn(min = 140.dp, max = 260.dp))
     }
     WindowDialog(qr != null, title = tr("preset_qr_image", "二维码图片"), onDismissRequest = { qr = null }) {
         qr?.let { Image(it.asImageBitmap(), contentDescription = tr("preset_qr_image", "二维码图片"), modifier = Modifier.fillMaxWidth().aspectRatio(1f)) }
@@ -797,8 +879,6 @@ private fun decimal(v: Double) = String.format(Locale.ROOT, "%.1f", v)
         show = noticeMode != null,
         title = tr("audio_decoder_dialog_title", "解码方式已切换"),
         summary = noticeSummary,
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
         onDismissRequest = { decoderNoticeMode = null },
     ) {
         GlassDialogButton(

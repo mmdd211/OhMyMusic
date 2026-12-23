@@ -96,6 +96,8 @@ import btm.m.auraplayer.ui.AppUiStyle
 import btm.m.auraplayer.ui.GlassToolbarIconButton
 import btm.m.auraplayer.ui.LocalAdaptIrregularCovers
 import btm.m.auraplayer.ui.LocalAppUiStyle
+import btm.m.auraplayer.ui.LocalHdrLyricPeakGain
+import btm.m.auraplayer.data.hdrCoverLabel
 import btm.m.auraplayer.ui.LocalToolbarBackdrop
 import btm.m.auraplayer.ui.fitCoverAspectRatio
 import btm.m.auraplayer.ui.rememberCoverAspectRatio
@@ -742,6 +744,7 @@ fun RearPlayerScreen(
                             lyrics = model.lyrics,
                             position = model.position,
                             playing = model.playing,
+                            playbackSpeed = model.playbackSpeed,
                             showTranslation = rearConfig.showTranslation,
                             showPronunciation = rearConfig.showPronunciation,
                             lyricScale = rearConfig.lyricSize.scale,
@@ -790,6 +793,7 @@ fun RearPlayerScreen(
                         enabled = true,
                         shape = coverShape,
                         onAspectRatioResolved = if (adaptIrregular) ({ measuredRearRatio = it }) else null,
+                        hdrLabel = song.hdrCoverLabel(),
                     )
                 }
             }
@@ -1026,6 +1030,7 @@ private fun RearEmbeddedLyricView(
     lyrics: List<LyricLine>,
     position: Long,
     playing: Boolean,
+    playbackSpeed: Float,
     showTranslation: Boolean,
     showPronunciation: Boolean,
     lyricScale: Float,
@@ -1040,6 +1045,7 @@ private fun RearEmbeddedLyricView(
     modifier: Modifier = Modifier,
 ) {
     val latestOnSeek by rememberUpdatedState(onSeek)
+    val hdrPeakGain = LocalHdrLyricPeakGain.current
     AndroidView(
         modifier = modifier,
         factory = { context ->
@@ -1055,6 +1061,7 @@ private fun RearEmbeddedLyricView(
             }
         },
         update = { view ->
+            view.hdrPeakGain = hdrPeakGain
             view.allowParentHorizontalSwipe = allowParentHorizontalSwipe
             view.keepScreenOn = keepScreenOn
             view.tapSeekDelayMs = REAR_LYRIC_TAP_SEEK_DELAY_MS
@@ -1073,7 +1080,7 @@ private fun RearEmbeddedLyricView(
                 lineSpacingMultiplier = lineSpacingMultiplier,
                 horizontalPaddingDp = 0f,
             )
-            view.position(position, playing)
+            view.position(position, playing, playbackSpeed)
         },
     )
 }

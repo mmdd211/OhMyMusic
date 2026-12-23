@@ -7,7 +7,7 @@ Source code and repository notices are available at https://github.com/ColdP/Aur
 HyperChanger — https://github.com/ColdP/HyperChanger
 Copyright 2026 btm_m, AGPL-3.0-or-later.
 Ported GlassNavigation, LiquidInteraction, navigation material defaults, predictive
-back, GlassDropdownMenu, GlassWindowDialog, SoftGlassHeaderTabs, HomeSearchOverlay,
+back, GlassDropdownMenu, GlassWindowDialog, SoftGlassHeaderTabs, SearchRoundButton,
 NavigationAppSearchField, ScreenCornerAlignment, AboutMaterialBackground,
 MiuiBlendImageView, CompletionConfetti, and the About / Donate page layouts.
 Changes: app namespace, music-specific search results, removal of Xposed and
@@ -15,8 +15,8 @@ ColorOS integration, independent persistence and Aura navigation destinations.
 
 Retro Music Player — https://github.com/RetroMusicPlayer/RetroMusicPlayer
 Copyright Hemanth Savarala and contributors, GPL-3.0-or-later.
-Home page structure adapted from fragment_home.xml, home_content.xml,
-abs_playlists.xml and HomeFragment.kt to MIUIX Compose. No Material UI is used.
+MediaLibrary follows its merged MediaStore collection and in-memory locale sorting.
+AuraAdaptiveLayout follows its resource qualifiers for adaptive layout.
 
 Backdrop / Shapes — https://github.com/Kyant0/AndroidLiquidGlass
 Copyright Kyant and contributors, Apache-2.0.
@@ -30,6 +30,9 @@ overscroll code adapted from Cresto / Glasense.
 Full license: licenses/Apache-2.0.txt.
 Source: https://github.com/feice11/mochi-compose/tree/v0.3.0
 Upstream notices: https://github.com/feice11/mochi-compose/blob/v0.3.0/THIRD_PARTY_NOTICES.md
+
+Mochi Icons 0.3.0 — feice11 and contributors (Apache-2.0).
+Includes Ionicons 8.1.0 (MIT). Its license is at mochi-icons/LICENSE-ionicons.txt.
 
 SoftGlass 0.1.7 — Haooz and contributors (Apache-2.0).
 Renders Aura Player's Soft Glass material and navigation capsule.

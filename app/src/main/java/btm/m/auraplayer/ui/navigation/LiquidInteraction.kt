@@ -2,6 +2,7 @@
 // Copyright 2026 btm_m
 package btm.m.auraplayer.ui.navigation
 
+import android.graphics.RuntimeShader
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
@@ -11,6 +12,7 @@ import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -23,6 +25,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
@@ -35,8 +38,9 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastFirstOrNull
-import com.kyant.backdrop.RuntimeShader
-import com.kyant.backdrop.asComposeShader
+import btm.m.auraplayer.ui.LocalHdrControlPeakGain
+import btm.m.auraplayer.ui.hdrHighlight
+import btm.m.auraplayer.ui.toHdrColorLong
 import com.kyant.backdrop.isRuntimeShaderSupported
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -210,46 +214,50 @@ internal class InteractiveHighlight(
     private var startPosition = Offset.Zero
     private val shader = if (isRuntimeShaderSupported()) RuntimeShader(
         """
-        uniform float2 size;
         layout(color) uniform half4 color;
         uniform float radius;
         uniform float falloffMultiplier;
         uniform float2 position;
         half4 main(float2 coord) {
             float dist = distance(coord, position);
-            float intensity = smoothstep(radius, radius * falloffMultiplier, dist);
+            float intensity = 1.0 - smoothstep(radius * falloffMultiplier, radius, dist);
             return color * intensity;
         }
         """.trimIndent()
     ) else null
 
-    val modifier: Modifier = Modifier.drawWithContent {
-        val progress = pressAnimation.value
-        if (progress > 0f) {
-            if (shader != null) {
-                drawRect(Color.White.copy(alpha = surfaceAlpha * progress), blendMode = BlendMode.Plus)
-                val highlightPosition = position(size, positionAnimation.value)
-                shader.setFloatUniform("size", size.width, size.height)
-                shader.setColorUniform("color", Color.White.copy(alpha = 0.15f * progress))
-                shader.setFloatUniform("radius", size.minDimension * radiusMultiplier)
-                shader.setFloatUniform("falloffMultiplier", falloffMultiplier)
-                shader.setFloatUniform(
-                    "position",
-                    highlightPosition.x.fastCoerceIn(0f, size.width),
-                    highlightPosition.y.fastCoerceIn(0f, size.height)
-                )
-                drawRect(ShaderBrush(shader.asComposeShader()), blendMode = BlendMode.Plus)
-            } else {
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.15f * progress),
-                    radius = size.minDimension * radiusMultiplier,
-                    center = position(size, positionAnimation.value),
-                    blendMode = BlendMode.Plus,
-                )
+    val modifier: Modifier
+        @Composable get() {
+            val hdrPeakGain = LocalHdrControlPeakGain.current
+            return Modifier.drawWithContent {
+                val progress = pressAnimation.value.coerceIn(0f, 1f)
+                if (progress > 0f) {
+                    val light = Color.White.copy(alpha = 0.15f * progress)
+                    val highlightPosition = position(size, positionAnimation.value)
+                    if (shader != null) {
+                        drawRect(Color.White.copy(alpha = surfaceAlpha * progress), blendMode = BlendMode.Plus)
+                        if (hdrPeakGain > 1f) shader.setColorUniform("color", light.toHdrColorLong(hdrPeakGain, progress))
+                        else shader.setColorUniform("color", light.toArgb())
+                        shader.setFloatUniform("radius", size.minDimension * radiusMultiplier)
+                        shader.setFloatUniform("falloffMultiplier", falloffMultiplier)
+                        shader.setFloatUniform(
+                            "position",
+                            highlightPosition.x.fastCoerceIn(0f, size.width),
+                            highlightPosition.y.fastCoerceIn(0f, size.height),
+                        )
+                        drawRect(ShaderBrush(shader), blendMode = BlendMode.Plus)
+                    } else {
+                        drawCircle(
+                            color = light.hdrHighlight(hdrPeakGain, progress),
+                            radius = size.minDimension * radiusMultiplier,
+                            center = highlightPosition,
+                            blendMode = BlendMode.Plus,
+                        )
+                    }
+                }
+                drawContent()
             }
         }
-        drawContent()
-    }
 
     val gestureModifier: Modifier = Modifier.pointerInput(animationScope) {
         inspectDragGestures(

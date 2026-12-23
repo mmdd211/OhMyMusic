@@ -12,7 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.data.CloudApiException
@@ -64,8 +63,8 @@ internal fun NeteasePlaylistDialog(
         )
     }
     WindowDialog(
-        show = true, title = title, summary = summary, titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start, onDismissRequest = { if (!saving) dismiss() },
+        show = true, title = title, summary = summary,
+        onDismissRequest = { if (!saving) dismiss() },
     ) {
         if (!deleting) {
             AuraTextField(

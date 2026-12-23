@@ -10,11 +10,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,8 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.common.Format
 import btm.m.auraplayer.data.Song
 import btm.m.auraplayer.playback.LocalAudioFileInfo
+import btm.m.auraplayer.ui.AuraActionSheet
 import btm.m.auraplayer.ui.GlassDialogButton
-import btm.m.auraplayer.ui.WindowDialog
 import btm.m.auraplayer.ui.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -72,17 +70,16 @@ internal fun AudioInfoDialog(
         Toast.makeText(context, tr("copied", "已复制"), Toast.LENGTH_SHORT).show()
     }
 
-    WindowDialog(
+    AuraActionSheet(
         show = show,
+        initiallyExpanded = true,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         title = titleText,
-        titleTextAlign = TextAlign.Start,
         onDismissRequest = onDismissRequest,
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 420.dp)
-                .verticalScroll(rememberScrollState()),
+                .fillMaxWidth(),
         ) {
             rows.forEach { row ->
                 AudioInfoRow(

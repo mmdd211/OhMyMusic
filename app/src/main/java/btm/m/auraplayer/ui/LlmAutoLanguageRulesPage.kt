@@ -16,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.AuraApplication
 import btm.m.auraplayer.lyrics.LlmLanguageRule
@@ -43,7 +42,7 @@ fun LlmAutoLanguageRulesPage(padding: PaddingValues) {
         item("llm_auto_rules_master_card") {
             SeamlessCard(
                 Modifier.fillMaxWidth(),
-                cornerRadius = 22.5.dp,
+                cornerRadius = 26.dp,
                 insideMargin = PaddingValues(0.dp),
             ) {
                 SwitchPreference(
@@ -60,7 +59,7 @@ fun LlmAutoLanguageRulesPage(padding: PaddingValues) {
         items(state.autoLanguageRules, key = LlmLanguageRule::id) { rule ->
             SeamlessCard(
                 Modifier.fillMaxWidth(),
-                cornerRadius = 22.5.dp,
+                cornerRadius = 26.dp,
                 insideMargin = PaddingValues(0.dp),
             ) {
                 GlassDropdownPreference(
@@ -126,7 +125,7 @@ fun LlmAutoLanguageRulesPage(padding: PaddingValues) {
         item("llm_auto_rules_add_card") {
             SeamlessCard(
                 Modifier.fillMaxWidth(),
-                cornerRadius = 22.5.dp,
+                cornerRadius = 26.dp,
                 insideMargin = PaddingValues(0.dp),
             ) {
                 Preference(
@@ -154,8 +153,6 @@ fun LlmAutoLanguageRulesPage(padding: PaddingValues) {
             show = true,
             title = tr("llm_auto_rule_delete_title", "删除语言规则"),
             summary = tr("llm_auto_rule_delete_confirm", "确定删除「%s」这条自动翻译语言规则吗？").format(pairLabel),
-            titleTextAlign = TextAlign.Start,
-            summaryTextAlign = TextAlign.Start,
             onDismissRequest = { pendingDeleteRule = null },
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -115,7 +115,7 @@ fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
     }
     Column(Modifier.fillMaxWidth()) {
         SmallTitle(title, insideMargin = PaddingValues(start = 12.dp, top = 4.dp, end = 12.dp, bottom = 4.dp))
-        SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(0.dp), content = content)
+        SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(0.dp), content = content)
     }
 }
 
@@ -173,7 +173,20 @@ fun SwitchPreference(title: String, summary: String? = null, checked: Boolean, e
         }
         AppUiStyle.HYPER -> Unit
     }
-    top.yukonga.miuix.kmp.preference.SwitchPreference(checked = checked, onCheckedChange = onCheckedChange, title = title, summary = summary, enabled = enabled, insideMargin = CompactPreferencePadding)
+    val scheme = MiuixTheme.colorScheme
+    val hdrPeakGain = LocalHdrControlPeakGain.current
+    top.yukonga.miuix.kmp.preference.SwitchPreference(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        title = title,
+        summary = summary,
+        switchColors = top.yukonga.miuix.kmp.basic.SwitchDefaults.switchColors(
+            checkedTrackColor = scheme.primary.hdrHighlight(hdrPeakGain),
+            checkedThumbColor = scheme.onPrimary.hdrHighlight(hdrPeakGain),
+        ),
+        enabled = enabled,
+        insideMargin = CompactPreferencePadding,
+    )
 }
 
 @Composable

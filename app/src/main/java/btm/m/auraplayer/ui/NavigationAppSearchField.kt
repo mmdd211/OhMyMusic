@@ -3,13 +3,17 @@
 package btm.m.auraplayer.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -59,11 +63,13 @@ internal fun NavigationAppSearchField(
     requestFocus: Boolean = false,
     enabled: Boolean = true,
     onSubmit: () -> Unit = {},
+    preview: Boolean = false,
+    showFocusOutline: Boolean = false,
 ) {
     val backdrop = LocalToolbarBackdrop.current
     val uiStyle = LocalAppUiStyle.current
     val advancedMaterial = LocalAdvancedMaterialEnabled.current
-    val solidSurface = uiStyle != AppUiStyle.HYPER || !advancedMaterial
+    val solidSurface = (!preview && uiStyle != AppUiStyle.HYPER) || !advancedMaterial
     val colorStyle = LocalAppInterfaceStyle.current == AppInterfaceStyle.COLOR
     val shape = remember { Capsule(RoundedCornerStyle.Continuous) }
     val surface = MiuixTheme.colorScheme.surfaceContainer
@@ -85,22 +91,27 @@ internal fun NavigationAppSearchField(
         Modifier.drawLiquidGlassBackdrop(
             backdrop = requireNotNull(backdrop),
             shape = { shape },
-            effects = {
+            effects = { parameters ->
                 vibrancy()
-                blur((if (colorStyle) 14.dp else SEARCH_GLASS_BLUR).toPx())
-                lens(18.dp.toPx(), if (colorStyle) 0f else SEARCH_GLASS_REFRACTION.toPx(), depthEffect = true, chromaticAberration = false)
+                materialBlur((if (colorStyle) 14.dp else SEARCH_GLASS_BLUR).toPx(), parameters)
+                materialLens(18.dp.toPx(), if (colorStyle) 0f else SEARCH_GLASS_REFRACTION.toPx(), parameters, depthEffect = true)
             },
             highlight = { Highlight.Default.copy(alpha = if (colorStyle) .82f else .25f) },
             shadow = {
                 Shadow.Default.copy(radius = 12.dp, color = if (light) Color.Gray else Color.Black, alpha = .25f)
             },
             innerShadow = null,
-            onDrawSurface = { drawRect(tint) },
+            onDrawSurface = { drawRect(tint.withMaterialOpacity(it)) },
         )
     } else Modifier.clip(shape).background(tint)
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
+    val inputInteractions = remember { MutableInteractionSource() }
+    val focused by inputInteractions.collectIsFocusedAsState()
+    val outline = if (showFocusOutline && focused) {
+        Modifier.border(1.dp, MiuixTheme.colorScheme.primary, shape)
+    } else Modifier
     val density = LocalDensity.current
     val imeInsets = WindowInsets.ime
     val navigationInsets = WindowInsets.navigationBars
@@ -128,7 +139,7 @@ internal fun NavigationAppSearchField(
             .fillMaxWidth() else Modifier),
     ) {
         Row(
-            Modifier.fillMaxWidth().height(56.dp).clip(shape).then(glass)
+            Modifier.fillMaxWidth().height(56.dp).clip(shape).then(glass).then(outline)
                 .then(highlight.gestureModifier).then(highlight.modifier)
                 .clickable(enabled = enabled, interactionSource = null, indication = null) {
                     focusRequester.requestFocus()
@@ -149,6 +160,7 @@ internal fun NavigationAppSearchField(
                     .focusRequester(focusRequester).semantics { contentDescription = hint },
                 singleLine = true,
                 enabled = enabled,
+                interactionSource = inputInteractions,
                 textStyle = MiuixTheme.textStyles.body1.copy(color = MiuixTheme.colorScheme.onSurface),
                 cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

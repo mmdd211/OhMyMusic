@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package btm.m.auraplayer.ui
 
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.Text as MochiText
+import ui.feice.mochi.theme.MochiTheme
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -247,8 +251,6 @@ internal fun ModelDownloadToolsSection() {
             show = true,
             title = tr("model_domestic_download", "国内用户下载"),
             summary = message,
-            titleTextAlign = TextAlign.Start,
-            summaryTextAlign = TextAlign.Start,
             onDismissRequest = { domesticError = null },
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -280,8 +282,6 @@ internal fun ModelDownloadToolsSection() {
             show = true,
             title = tr("model_import_failed_title", "导入模型失败"),
             summary = formatImportFailureMessage(failure),
-            titleTextAlign = TextAlign.Start,
-            summaryTextAlign = TextAlign.Start,
             onDismissRequest = { importFailure = null },
         ) {
             GlassDialogButton(
@@ -312,7 +312,7 @@ fun SpatialCoverDownloadsPage(padding: PaddingValues) {
 
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(16.dp)) {
+            SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(16.dp)) {
                 Text(
                     tr(
                         "spatial_downloads_intro",
@@ -343,7 +343,7 @@ fun SpatialCoverDownloadsPage(padding: PaddingValues) {
                     onDelete = { pendingDelete = title to runtimeResource },
                 )
             } else {
-                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(16.dp)) {
+                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(16.dp)) {
                     Text(
                         tr("spatial_runtime_unsupported_abi", "当前设备架构不支持（仅适配 arm64-v8a）。"),
                         style = MiuixTheme.textStyles.body2,
@@ -425,28 +425,33 @@ fun SpatialCoverDownloadsPage(padding: PaddingValues) {
     }
 
     pendingDelete?.let { (name, resource) ->
-        WindowDialog(
+        AuraActionSheet(
             show = true,
-            title = tr("confirm_delete", "确认删除"),
-            summary = tr("spatial_delete_model_confirm", "确定删除 %s 吗？删除后需要重新下载才能继续生成。").format(name),
-            titleTextAlign = TextAlign.Start,
-            summaryTextAlign = TextAlign.Start,
+            title = name,
+            showCloseButton = true,
             onDismissRequest = { pendingDelete = null },
         ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassDialogButton(onClick = { pendingDelete = null }, modifier = Modifier.weight(1f)) {
-                    Text(tr("cancel", "取消"))
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                AuraSheetListCard {
+                    MochiSheetListRow(
+                        title = tr("spatial_downloaded", "已下载并通过校验"),
+                        value = formatSpatialBytes(resource.sizeBytes),
+                    )
                 }
-                GlassDialogButton(
+                MochiText(
+                    tr("spatial_delete_model_confirm", "确定删除 %s 吗？删除后需要重新下载才能继续生成。").format(name),
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                    style = MochiTheme.textStyles.bodyMedium,
+                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                )
+                MochiButton(
                     onClick = {
                         SpatialModelDownloadManager.delete(context, resource)
                         pendingDelete = null
                     },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text(tr("delete", "删除"))
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MochiButtonStyle.Tonal,
+                ) { MochiText(tr("delete", "删除"), color = MochiTheme.colorScheme.error) }
             }
         }
     }
@@ -463,7 +468,7 @@ internal fun SpatialResourceCard(
     onCancel: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(16.dp)) {
+    SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(16.dp)) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -569,7 +574,7 @@ fun SpatialCoverCachePage(padding: PaddingValues, open: (String) -> Unit) {
 
     LazyColumn(pageContentModifier(), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(16.dp)) {
+            SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(16.dp)) {
                 Text(
                     tr("spatial_cache_summary", "已缓存 %d 个空间封面 · 共占用 %s")
                         .format(entries.size, formatSpatialBytes(totalBytes)),
@@ -580,7 +585,7 @@ fun SpatialCoverCachePage(padding: PaddingValues, open: (String) -> Unit) {
         }
         if (entries.isEmpty()) {
             item {
-                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 22.5.dp, insideMargin = PaddingValues(24.dp)) {
+                SeamlessCard(Modifier.fillMaxWidth(), cornerRadius = 26.dp, insideMargin = PaddingValues(24.dp)) {
                     Text(
                         tr("spatial_cache_empty", "暂无空间封面缓存，开启空间封面效果并播放歌曲后会自动生成并缓存。"),
                         style = MiuixTheme.textStyles.body2,
@@ -599,9 +604,9 @@ fun SpatialCoverCachePage(padding: PaddingValues, open: (String) -> Unit) {
                 SeamlessCard(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.5.dp))
+                        .clip(RoundedCornerShape(26.dp))
                         .clickable { selectedEntry = entry },
-                    cornerRadius = 22.5.dp,
+                    cornerRadius = 26.dp,
                     insideMargin = PaddingValues(14.dp),
                 ) {
                     Row(
@@ -649,59 +654,48 @@ fun SpatialCoverCachePage(padding: PaddingValues, open: (String) -> Unit) {
                 BitmapFactory.decodeFile(entry.sourcePath, opts)?.asImageBitmap()
             }
         }
-        WindowDialog(
+        AuraActionSheet(
             show = true,
-            title = null,
-            summary = null,
+            title = tr("spatial_cache_sheet_title", "空间封面缓存"),
+            showCloseButton = true,
             onDismissRequest = { selectedEntry = null },
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(96.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(MiuixTheme.colorScheme.surfaceVariant),
-                ) {
-                    dialogThumb?.let {
-                        Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                AuraSheetListCard {
+                    MochiSheetListRow(
+                        title = entry.depthModel.displayName,
+                        subtitle = entry.mattingModel.displayName,
+                        value = formatSpatialBytes(entry.sizeBytes),
+                        leadingSize = 52.dp,
+                        leading = {
+                            Box(
+                                Modifier.size(52.dp).clip(RoundedCornerShape(12.dp))
+                                    .background(MochiTheme.colorScheme.surfaceVariant),
+                            ) {
+                                dialogThumb?.let {
+                                    Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                }
+                            }
+                        },
+                    )
                 }
-                Text(
-                    "${entry.depthModel.displayName} · ${entry.mattingModel.displayName} · ${formatSpatialBytes(entry.sizeBytes)}",
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Start,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-                GlassDialogButton(
+                MochiButton(
                     onClick = {
                         val key = entry.key
                         selectedEntry = null
                         open("spatial_cover_preview:$key")
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text(tr("spatial_preview_effect", "预览空间效果"))
-                }
-                GlassDialogButton(
-                    onClick = {
-                        pendingDeleteEntry = entry
-                        selectedEntry = null
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(tr("spatial_delete_cache", "删除空间缓存"))
-                }
-                GlassDialogButton(
-                    onClick = { selectedEntry = null },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(tr("cancel", "取消"))
+                ) { MochiText(tr("spatial_preview_effect", "预览空间效果")) }
+                AuraSheetListCard {
+                    MochiSheetListRow(
+                        title = tr("spatial_delete_cache", "删除空间缓存"),
+                        destructive = true,
+                        onClick = {
+                            pendingDeleteEntry = entry
+                            selectedEntry = null
+                        },
+                    )
                 }
             }
         }
@@ -715,8 +709,6 @@ fun SpatialCoverCachePage(padding: PaddingValues, open: (String) -> Unit) {
                 "spatial_delete_cache_confirm",
                 "确定删除该封面的空间数据缓存（%s）吗？下次启用空间封面效果时将重新计算。",
             ).format(formatSpatialBytes(entry.sizeBytes)),
-            titleTextAlign = TextAlign.Start,
-            summaryTextAlign = TextAlign.Start,
             onDismissRequest = { pendingDeleteEntry = null },
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -884,14 +876,14 @@ private fun SpatialLiquidGlassBackButton(backdrop: com.kyant.backdrop.Backdrop, 
                         shape = { CircleShape },
                         effects = {
                             vibrancy()
-                            blur(10.dp.toPx())
-                            lens(18.dp.toPx(), 44.dp.toPx(), depthEffect = true, chromaticAberration = true)
+                            materialBlur(10.dp.toPx(), it)
+                            materialLens(18.dp.toPx(), 44.dp.toPx(), it, depthEffect = true, chromaticAberration = true)
                         },
                         highlight = { Highlight.Default.copy(alpha = .62f) },
                         shadow = { Shadow.Default.copy(radius = 6.dp, color = Color.Black, alpha = .3f) },
                         innerShadow = null,
                         onDrawSurface = {
-                            drawCircle((if (dark) Color.Black else surface).copy(alpha = .45f))
+drawCircle((if (dark) Color.Black else surface).copy(alpha = it.alpha(.45f)))
                         },
                     )
                 } else {

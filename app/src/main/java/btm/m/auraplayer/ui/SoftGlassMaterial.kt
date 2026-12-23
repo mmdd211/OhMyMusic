@@ -50,7 +50,7 @@ internal fun Modifier.softGlassSurface(
     layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
     onDrawSurface: (DrawScope.() -> Unit)? = null,
     dark: Boolean = MiuixTheme.colorScheme.surface.luminance() < .5f,
-    navigationMaterial: NavigationMaterial = NavigationMaterial(),
+    navigationMaterial: NavigationMaterial = globalMaterialParameters(),
 ): Modifier {
     if (backdrop == null || !LocalAdvancedMaterialEnabled.current || !isRuntimeShaderSupported()) {
         val positioned = if (layerBlock == null) this else graphicsLayer(layerBlock)
@@ -109,9 +109,11 @@ internal fun Modifier.softGlassSurface(
         }
         applyEffects
     }
-    val softShadow: (() -> SoftShadow?)? = remember(shadow) {
-        shadow?.let { sourceShadow ->
-            { sourceShadow()?.let { SoftShadow(it.radius, it.offset, it.color, it.alpha, it.blendMode) } }
+    val softShadow: (() -> SoftShadow?)? = remember(shadow, navigationMaterial) {
+        shadow?.takeIf { navigationMaterial.shadowOpacity > 0 }?.let { sourceShadow ->
+            { sourceShadow()?.withMaterialShadow(navigationMaterial)?.let {
+                SoftShadow(it.radius, it.offset, it.color, it.alpha, it.blendMode)
+            } }
         }
     }
     val tintAlpha = navigationMaterial.alpha(if (thick) .24f else if (dark) .18f else .22f)
@@ -125,7 +127,7 @@ internal fun Modifier.softGlassSurface(
         blurRadius = miuixBlurRadius * blurScale,
         noiseCoefficient = 0f,
     )
-    return this.then(miuixBlur).then(drawBackdrop(
+    val glass = this.then(miuixBlur).then(drawBackdrop(
         backdrop = source,
         shape = { shape },
         effects = effects,
@@ -133,6 +135,9 @@ internal fun Modifier.softGlassSurface(
         layerBlock = layerBlock,
         onDrawSurface = surface,
     ))
+    return if (highlight && navigationMaterial.highlight > 0) {
+        glass.hdrGlassHighlight({ shape }) { navigationMaterial.light(alpha) }
+    } else glass
 }
 
 private fun GlassEffectScope.cornerRadiusPx(): Float = when (val outlineShape = shape) {

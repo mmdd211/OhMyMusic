@@ -15,7 +15,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.catalog.catalogResult
@@ -53,7 +52,7 @@ internal fun OfficialPlaylistCopyDialog(
     }
     val result = preview
     WindowDialog(true, title = tr("library_copy_official_playlist", "复制到独立音乐库"),
-        titleTextAlign = TextAlign.Start, onDismissRequest = { if (!saving) close() }) {
+        onDismissRequest = { if (!saving) close() }) {
         if (loading) Text(tr("library_copy_loading", "正在按原顺序读取完整歌单…"))
         if (failure) {
             Text(tr("library_copy_failed", "无法读取或保存歌单，请核对登录状态和网络"))

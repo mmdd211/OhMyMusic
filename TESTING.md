@@ -460,3 +460,43 @@ Playback 597 · wy
 - 合入前以 `d36f5c4` 核对 1.0.2 集成源码。Git 合并预演无冲突，结果树与候选分支一致。
 - 使用 PowerShell 7 重跑 `.\gradlew.bat --offline --console=plain --continue :app:testDebugUnitTest --rerun :app:assembleDebug`，456 项单测和 ARM64 Debug 构建任务通过。另执行 `node --test .github/scripts/issue-triage.test.cjs`，17 项通过。
 - 同代码的发行签名 APK SHA-256 仍为 `F81D423D47013FFC92F356408C9DA77B01AC4C9350692758177A6A97BC6D51BA`，复核 v2 签名及 16 KiB ZIP 对齐通过。小米 11 的覆盖安装和首页交互见前节真机记录。
+
+## GitHub Releases 应用内更新
+
+- 使用 PowerShell 7 执行 `.\gradlew.bat --offline --console=plain --continue :app:testDebugUnitTest :app:assembleDebug`。459 项 Android 单测及 ARM64 Debug 构建通过。用例覆盖数字版本比较、预发布、同版本、草稿和无效附件。
+- 将 OhMyMusic 公开 Releases 响应交给编译后的应用解析器，实测识别 `1.0.2` 和 `OhMyMusic-1.0.2-arm64.apk`，读出发布说明及附件摘要。以 1.0.1 为当前版本时可检测到更新，以 1.0.2 为当前版本时识别为同版本。
+- 本轮 ADB 无设备。待验收启动提醒、手动检查、关闭云端、下载进度、APK 校验及系统安装确认。
+
+### 1.0.2 更新功能安装包
+
+- 以 `7342f5d` 构建，显示版本为 1.0.2，内部版本号由 `1020039` 递增为 `1020040`。459 项 Android 单测、Debug 与 Release 构建通过。
+- 核对 `OhMyMusic-1.0.2-arm64.apk` 只包含 ARM64，最低 Android 13，包含 OhMyMusic 的 GitHub Releases 更新地址。原发行证书、v2 签名和 16 KiB ZIP 对齐通过。
+- 从公开下载地址重新下载并核对，SHA-256 为 `ABBF661A90650B79E6151B8D4849998386DD1D25F76D2B3A3660C1DBA6FEEA46`，与本机签名包一致。清理旧附件后复核该发布只有一个上传附件，即同名 APK。 [GitHub 发布页](https://github.com/mmdd211/OhMyMusic/releases/tag/1.0.2)
+
+## 同步 AuraPlayer ec0b257
+
+- 在 PowerShell 7 使用 JDK 23、Android SDK 37.2 与 Gradle Wrapper 执行 `.\gradlew.bat --offline --console=plain --continue :app:testDebugUnitTest :app:assembleDebug`。465 项 Android 单测通过，失败、错误和跳过均为 0。`node --test .github/scripts/issue-triage.test.cjs` 的 17 项通过。
+- 首页横幅用例以编码器补齐默认样式后的配置核对往返序列化，同时验证自定义高度和旧配置。测试继续覆盖聚合启动偏好、独立曲库、LX 播放策略、QQ 分页与 GitHub Releases 更新解析。
+- `app/build/outputs/apk/debug/app-debug.apk` 通过 v2 签名及 ZIP 16 KiB 对齐核验。包名 `btm.m.ohmymusic`、版本名 `1.0.2`、versionCode `1020040`、最低 API 33，仅 `arm64-v8a`。核对了 LX Service 的隔离标记、两种启动图标入口、文件提供器和包内资源。SHA-256 为 `23046CFE6A59863BE34FC5D70B6C7D4E77FD6A313F2B7DCDB2F56D45A51462C1`。
+- ADB 和无线调试发现均未列出设备。系统歌词通知、蓝牙与 ColorOS 输出、图标切换、工坊服务及日常播放仍待真机复验。Android Gradle Plugin 9.2.1 对 SDK 37.2 报兼容性提示，构建完成。
+
+## 工坊名称与签名测试包
+
+- 核对简中模板及 APK 中的英文 Workshop 和日文「工房」。上游仓库名与地址仍由原仓库配置提供。
+- 465 项 Android 单测、ARM64 Debug 和 Release 构建通过。Release 构建中的 Mochi 0.3.0 已改用 MaterialKolor 6.1.0 的两处类路径，核对了六个调色方案构造函数及改写后的方法引用。
+- 签名包为 `app/build/outputs/apk/release/app-release.apk`，包名 `btm.m.ohmymusic`，版本 `1.0.2`（`1020040`）。已与历史发行证书指纹核对，v2 签名、ARM64 和 ZIP 16 KiB 对齐通过。SHA-256 为 `3B31A0EB06F38D3B3119A8DA0F098B68F32FCE6BBAFE9B9FCE3AFDB99D5EC148`。
+
+### 小米 11 覆盖安装与阶段验收
+
+- Android 主用户从 1.0.2（1020040）执行同签名覆盖安装。设备上的 APK SHA-256 与上节签名包一致，首次安装时间、应用数据目录及版本号一致。
+- 安装前后均看到网易云登录状态及同一歌单的 482 首计数。QQ 两次均提示登录，QQ 会话保留暂无可验证的已登录基线。
+- 独立库安装前后均显示 6 首收藏及 67 首最近播放。自建歌单区复核只有「新建歌单」入口，缺少可对照的既有歌单。
+- 重连后用现有 CC BY 3.0 录音夹具测试网易云《Fluffing a Duck》（Byte Revolution）。指定夹具时，原平台脚本按预期失败，QQ 同曲匹配及 128k 取链成功。设备将 `upload.wikimedia.org` 解析到 `198.18.0.147`，媒体地址被现有网络策略拒绝，诊断记录 `MEDIA_URL_REJECTED` 和 `ADDRESS_BLOCKED`。
+- 恢复按播放策略后，Media3 进入 `PLAYING`，最终线路为同曲的网易云 30 秒试播。完整录音的自动回退实播待在能解析到公网地址的网络复测。已移除临时 QA 音源和下载文件，并恢复手机原输入法。
+- 用户完成 QQ 音乐官方登录后，建立临时空歌单并用同一 SHA-256 的 APK 再次覆盖。覆盖后首次安装时间和版本号一致，云端仍显示 QQ 账号，QQ 设置仍提供重新登录及退出登录。独立库保留临时歌单，验收后已删除该歌单并确认列表中不再显示。录音域名仍解析到 `198.18.0.147`。
+
+### 移动数据下的自动换源复测
+
+- 小米 11 切到移动数据时仍解析到 `198.18.0.147`。用户暂停手机代理后，`upload.wikimedia.org` 解析到公网地址。在已安装的原签名包中重新导入并核对录音夹具 SHA-256，将夹具移到首位，保留自定义音源优先策略，冷启动后从最近播放点播网易云《Fluffing a Duck》（Byte Revolution）。
+- `Playback 51` 记录网易云脚本 `JS_EXCEPTION`，随后自动匹配 QQ 同曲条目，依次出现 `CATALOG_MATCHED`、`URL_RESOLVED`、`MEDIA_OPENED`、`AUDIO_FORMAT` 和 `PLAYING`。QQ 线路在 4.963 秒进入播放。播放器总时长为 1:07，ADB 确认原曲身份保留且播放推进到 34.285 秒，超过此前 30 秒试播。夹具请求 128k，Media3 报实际音频为 MP3、48 kHz、320 kb/s。
+- 复测结束后移除临时夹具和下载文件，核对原有音源仍在。合入前以 PowerShell 7、JDK 23 和 Gradle Wrapper 复跑 465 项 Android 单测及 ARM64 Debug 构建。`node --test .github/scripts/issue-triage.test.cjs` 共通过 17 项。

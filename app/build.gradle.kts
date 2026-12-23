@@ -1,5 +1,15 @@
+import java.io.ByteArrayOutputStream
 import java.time.LocalDate
 import java.util.Properties
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.Opcodes
+import org.objectweb.asm.commons.ClassRemapper
+import org.objectweb.asm.commons.SimpleRemapper
 
 plugins {
     id("com.android.application")
@@ -44,7 +54,7 @@ android {
         applicationId = "btm.m.ohmymusic"
         minSdk = 33
         targetSdk = 37
-        versionCode = 1020039
+        versionCode = 1020040
         versionName = "1.0.2"
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         ndk {
@@ -94,6 +104,57 @@ android {
         }
     }
 }
+val mochiVersion = "0.3.0"
+val originalMochiAar = configurations.create("originalMochiAar") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+val compatibleMochiAar = layout.buildDirectory.file("intermediates/mochi-compat/mochi-compose.aar")
+val adaptMochiColors = tasks.register("adaptMochiColors") {
+    inputs.files(originalMochiAar)
+    outputs.file(compatibleMochiAar)
+    doLast {
+        // MIUIX uses MaterialKolor 6, which moved DynamicScheme and its nested Platform.
+        // Relink Mochi 0.3's references while keeping its resources and color generation intact.
+        val legacyScheme = "com/materialkolor/scheme/DynamicScheme"
+        val currentScheme = "com/materialkolor/dynamiccolor/DynamicScheme"
+        val remapper = SimpleRemapper(
+            Opcodes.ASM9,
+            mapOf(legacyScheme to currentScheme, "${legacyScheme}\$Platform" to "${currentScheme}\$Platform"),
+        )
+        val output = compatibleMochiAar.get().asFile
+        output.parentFile.mkdirs()
+        ZipFile(originalMochiAar.singleFile).use { source ->
+            ZipOutputStream(output.outputStream().buffered()).use { destination ->
+                source.entries().asSequence().forEach { entry ->
+                    destination.putNextEntry(ZipEntry(entry.name).apply { time = 0L })
+                    source.getInputStream(entry).use { input ->
+                        if (entry.name == "classes.jar") {
+                            val patched = ByteArrayOutputStream()
+                            ZipInputStream(input).use { classes ->
+                                ZipOutputStream(patched).use { jar ->
+                                    generateSequence { classes.nextEntry }.forEach { member ->
+                                        jar.putNextEntry(ZipEntry(member.name).apply { time = 0L })
+                                        val bytes = classes.readBytes()
+                                        if (member.name.endsWith(".class")) {
+                                            val writer = ClassWriter(0)
+                                            ClassReader(bytes).accept(ClassRemapper(writer, remapper), 0)
+                                            jar.write(writer.toByteArray())
+                                        } else jar.write(bytes)
+                                        jar.closeEntry()
+                                    }
+                                }
+                            }
+                            patched.writeTo(destination)
+                        } else input.copyTo(destination)
+                    }
+                    destination.closeEntry()
+                }
+            }
+        }
+    }
+}
+
 dependencies {
     implementation("io.github.proify.lyricon:provider:0.1.85")
     implementation("com.github.Adonai:jaudiotagger:2.3.15")
@@ -111,8 +172,12 @@ dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-glass-android:$miuixVersion")
     implementation("io.github.kyant0:backdrop:2.0.0")
     implementation("com.github.HaoZai000.SoftGlass:softglass:0.1.7")
-    implementation("io.github.feice11:mochi-compose:0.3.0") {
-        exclude(group = "io.github.kyant0", module = "backdrop")
+    add(originalMochiAar.name, "io.github.feice11:mochi-compose:$mochiVersion@aar")
+    implementation(files(compatibleMochiAar).builtBy(adaptMochiColors))
+    implementation("io.github.kyant0:capsule:2.1.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.2")
+    implementation("io.github.feice11:mochi-icons:$mochiVersion") {
+        exclude(group = "io.github.feice11", module = "mochi-compose")
     }
     implementation("io.github.kyant0:shapes:1.2.0")
     implementation("io.github.itoseo:coui:0.0.1-alpha9")

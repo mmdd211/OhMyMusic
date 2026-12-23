@@ -38,6 +38,8 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,7 +88,9 @@ internal fun CloudHomePage(
 ) {
     val user = model.account
     val settings = model.settings.value
-    val bannerConfig = settings.bannerConfig(HomeBannerTarget.NETEASE)
+    val bannerSource = settings.effectiveBannerTarget(HomeBannerTarget.NETEASE)
+    val bannerConfig = settings.bannerConfig(bannerSource)
+    val profile = homeBannerProfile(model, bannerSource)
     val styleConfig = bannerConfig.styleConfig(bannerConfig.style)
     val immersiveBanner = (bannerConfig.style == LocalBannerStyle.IMMERSIVE ||
         bannerConfig.style == LocalBannerStyle.IMMERSIVE_GLASS) && immersiveTopPadding > 0.dp
@@ -143,10 +147,10 @@ internal fun CloudHomePage(
     ) {
         item("welcome") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeProfileHeader(
-                    avatarUri = user?.avatar.orEmpty(),
-                    displayName = user?.nickname ?: tr("netease", "网易云音乐"),
-                    signature = if (user == null) tr("account_manage", "管理账号与连接") else "",
+                if (profile.isVisible(bannerConfig.style)) HomeProfileHeader(
+                    avatarUri = profile.avatar,
+                    displayName = profile.name,
+                    signature = profile.signature,
                     bannerStyle = bannerConfig.style,
                     bannerUri = bannerConfig.imagePath,
                     styleConfig = styleConfig,
@@ -173,7 +177,7 @@ internal fun CloudHomePage(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (showTitle) {
                             Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
-                                CloudHomeHeader(tr("today_for_you", "今日精选"))
+                                HomeSectionHeader(tr("today_for_you", "今日精选"))
                             }
                         }
                         LazyRow(contentPadding = rowContentPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -195,7 +199,7 @@ internal fun CloudHomePage(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (showTitle) {
                             Box(Modifier.fillMaxWidth().padding(horizontal = itemHorizontalPadding)) {
-                                CloudHomeHeader(
+                                HomeSectionHeader(
                                     title = tr("recently_listened", "最近常听"),
                                     trailing = if (user != null) {
                                         {
@@ -226,7 +230,7 @@ internal fun CloudHomePage(
                 "recommend" -> {
                     if (showTitle) item("recommend_title") {
                         Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
-                            CloudHomeHeader(tr("recommended_playlists", "推荐歌单"), arrow = true, accentOverride = activeBannerTheme?.takeIf { it.isCustom }?.accent, onClick = onRecommended)
+                            HomeSectionHeader(tr("recommended_playlists", "推荐歌单"), arrow = true, accentOverride = activeBannerTheme?.takeIf { it.isCustom }?.accent, onClick = onRecommended)
                         }
                     }
                     item("recommend") { CloudHomeItemRow(playlists.take(6), model, contentPadding = rowContentPadding) }
@@ -234,7 +238,7 @@ internal fun CloudHomePage(
                 "charts" -> item("charts") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
-                            CloudHomeHeader(
+                            HomeSectionHeader(
                                 title = tr("charts", "排行榜"),
                                 arrow = true,
                                 accentOverride = activeBannerTheme?.takeIf { it.isCustom }?.accent,
@@ -253,7 +257,7 @@ internal fun CloudHomePage(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (showTitle) {
                             Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
-                                CloudHomeHeader(tr("netease_banners", "网易云音乐推荐"))
+                                HomeSectionHeader(tr("netease_banners", "网易云音乐推荐"))
                             }
                         }
                         Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
@@ -264,7 +268,7 @@ internal fun CloudHomePage(
                 "follow" -> {
                     if (showTitle) item("follow_title") {
                         Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
-                            CloudHomeHeader(tr("followed_artist_updates", "你关注的艺人的新动向"))
+                            HomeSectionHeader(tr("followed_artist_updates", "你关注的艺人的新动向"))
                         }
                     }
                     item("follow") { CloudHomeItemRow(model.cloudFollowedAlbums.take(8), model, contentPadding = rowContentPadding) }
@@ -275,7 +279,7 @@ internal fun CloudHomePage(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (showTitle) {
                             Row(Modifier.padding(horizontal = itemHorizontalPadding), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.weight(1f)) { CloudHomeHeader(tr("discover_albums", "发现专辑")) }
+                                Box(Modifier.weight(1f)) { HomeSectionHeader(tr("discover_albums", "发现专辑")) }
                                 IconButton(onClick = { if (!refreshing) model.refreshCloudDiscoverAlbums() }, modifier = Modifier.size(44.dp)) {
                                     Image(
                                         MiuixIcons.Symbol.Refresh.toImageVector(),
@@ -344,7 +348,7 @@ private fun CloudSinglesSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (showTitle) {
             Row(Modifier.padding(horizontal = horizontalPadding), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { CloudHomeHeader(tr("recommended_singles", "为你推荐的单曲")) }
+                Box(Modifier.weight(1f)) { HomeSectionHeader(tr("recommended_singles", "为你推荐的单曲")) }
                 IconButton(onClick = { if (!loading) state.refresh++ }, modifier = Modifier.size(44.dp)) {
                     Image(MiuixIcons.Symbol.Refresh.toImageVector(), tr("refresh", "刷新"), Modifier.size(22.dp),
                         colorFilter = ColorFilter.tint(refreshTint.copy(alpha = if (loading) .45f else 1f)))
@@ -366,7 +370,9 @@ internal fun QqHomePage(
 ) {
     val user = model.qqAccount
     val settings = model.settings.value
-    val bannerConfig = settings.bannerConfig(HomeBannerTarget.QQ)
+    val bannerSource = settings.effectiveBannerTarget(HomeBannerTarget.QQ)
+    val bannerConfig = settings.bannerConfig(bannerSource)
+    val profile = homeBannerProfile(model, bannerSource)
     val styleConfig = bannerConfig.styleConfig(bannerConfig.style)
     val immersiveBanner = (bannerConfig.style == LocalBannerStyle.IMMERSIVE ||
         bannerConfig.style == LocalBannerStyle.IMMERSIVE_GLASS) && immersiveTopPadding > 0.dp
@@ -398,10 +404,10 @@ internal fun QqHomePage(
     ) {
         item("qq_welcome") {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeProfileHeader(
-                    avatarUri = qqAccountAvatar(user),
-                    displayName = user?.nickname ?: tr("qq_music", "QQ音乐"),
-                    signature = if (user != null && user.userId > 0L) "QQ ${user.userId}" else tr("account_manage", "管理账号与连接"),
+                if (profile.isVisible(bannerConfig.style)) HomeProfileHeader(
+                    avatarUri = profile.avatar,
+                    displayName = profile.name,
+                    signature = profile.signature,
                     bannerStyle = bannerConfig.style,
                     bannerUri = bannerConfig.imagePath,
                     styleConfig = styleConfig,
@@ -425,7 +431,7 @@ internal fun QqHomePage(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (showTitle) {
                             Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
-                                CloudHomeHeader(tr("today_for_you", "今日精选"))
+                                HomeSectionHeader(tr("today_for_you", "今日精选"))
                             }
                         }
                         LazyRow(contentPadding = rowContentPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -446,7 +452,7 @@ internal fun QqHomePage(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         if (showTitle) {
                             Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
-                                CloudHomeHeader(tr("recommended_playlists", "推荐歌单"))
+                                HomeSectionHeader(tr("recommended_playlists", "推荐歌单"))
                             }
                         }
                         LazyRow(contentPadding = rowContentPadding, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -459,7 +465,7 @@ internal fun QqHomePage(
                 "charts" -> item("qq_charts") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(Modifier.padding(horizontal = itemHorizontalPadding)) {
-                            CloudHomeHeader(
+                            HomeSectionHeader(
                                 tr("charts", "排行榜"), arrow = true,
                                 accentOverride = activeBannerTheme?.takeIf { it.isCustom }?.accent, onClick = onCharts,
                             )
@@ -476,7 +482,7 @@ internal fun QqHomePage(
                 "discover_albums" -> item("qq_discover_albums") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(Modifier.padding(horizontal = itemHorizontalPadding), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.weight(1f)) { CloudHomeHeader(tr("discover_albums", "发现专辑")) }
+                            Box(Modifier.weight(1f)) { HomeSectionHeader(tr("discover_albums", "发现专辑")) }
                             IconButton(onClick = { model.refreshQqDiscoverAlbums(force = true) }, modifier = Modifier.size(44.dp)) {
                                 Image(MiuixIcons.Symbol.Refresh.toImageVector(), tr("refresh", "刷新"), Modifier.size(22.dp),
                                     colorFilter = ColorFilter.tint(MiuixTheme.colorScheme.primary))
@@ -555,7 +561,7 @@ private fun ListeningReportCapsuleButton(
 }
 
 @Composable
-internal fun CloudHomeHeader(
+internal fun HomeSectionHeader(
     title: String,
     arrow: Boolean = false,
     accentOverride: Color? = null,
@@ -569,7 +575,7 @@ internal fun CloudHomeHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(title, Modifier.weight(1f), color = Color(palette.text), fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            Text(title, Modifier.weight(1f).semantics { heading() }, color = Color(palette.text), fontSize = 19.sp, fontWeight = FontWeight.Bold)
             trailing?.invoke()
             if (arrow) Image(MiuixIcons.Symbol.ChevronForward.toImageVector(), null, Modifier.size(20.dp), colorFilter = ColorFilter.tint(accentOverride ?: Color(palette.accentDeep)))
         }
@@ -582,7 +588,7 @@ internal fun CloudHomeHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(title, Modifier.weight(1f), color = scheme.onSurface, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text(title, Modifier.weight(1f).semantics { heading() }, color = scheme.onSurface, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             trailing?.invoke()
             if (arrow) Box(
                 modifier = Modifier.size(30.dp).clip(CircleShape).background(scheme.secondaryContainer),
@@ -598,7 +604,7 @@ internal fun CloudHomeHeader(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(title, Modifier.weight(1f), style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
+        Text(title, Modifier.weight(1f).semantics { heading() }, style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
         trailing?.invoke()
         if (arrow) Image(MiuixIcons.Symbol.ChevronForward.toImageVector(), null, Modifier.size(22.dp), colorFilter = ColorFilter.tint(accentOverride ?: MiuixTheme.colorScheme.primary))
     }
@@ -1308,9 +1314,9 @@ internal fun CloudHomeBannerCard(item: CloudHomeItem, modifier: Modifier = Modif
                     shape = { tagShape },
                     effects = {
                         vibrancy()
-                        backdropBlur(14.dp.toPx())
+                        materialBlur(14.dp.toPx(), it)
                     },
-                    onDrawSurface = { drawRect(Color.Black.copy(alpha = 0.22f)) },
+                    onDrawSurface = { drawRect(Color.Black.copy(alpha = it.alpha(.22f))) },
                 )
             } else {
                 Modifier.background(Color.Black.copy(alpha = 0.50f), tagShape)

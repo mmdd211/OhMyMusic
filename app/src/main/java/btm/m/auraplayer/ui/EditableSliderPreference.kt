@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// HyperChanger EditableSliderPreference and its numeric glass dialog.
+// HyperChanger EditableSliderPreference and its numeric editor.
 package btm.m.auraplayer.ui
 
 import androidx.compose.foundation.background
@@ -19,6 +19,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
+import ui.feice.mochi.basic.Text as MochiText
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -195,52 +198,35 @@ private fun SliderValueDialog(
         enteredValue.isFinite() &&
         enteredValue >= valueRange.start &&
         enteredValue <= valueRange.endInclusive
+    fun saveValue() {
+        val valid = enteredValue?.takeIf { canSave } ?: return
+        onSave(normalizeSliderValue(valid, valueRange, steps))
+    }
 
-    WindowDialog(
+    AuraInputSheet(
         show = true,
+        title = tr("数值调整", "数值调整"),
         onDismissRequest = onDismiss,
-        imeBottomSafetyFraction = .175f,
+        onConfirm = ::saveValue,
+        confirmEnabled = canSave,
+        confirmLabel = tr("保存", "保存"),
     ) {
-        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(tr("数值调整", "数值调整"), style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.Bold)
-            Text(sliderTitle, style = MiuixTheme.textStyles.body2)
-            AuraTextField(
-                value = draft,
-                onValueChange = { draft = it },
-                label = sliderTitle,
-                useLabelAsPlaceholder = true,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Decimal,
-                    imeAction = ImeAction.Done,
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        val valid = enteredValue?.takeIf { canSave } ?: return@KeyboardActions
-                        onSave(normalizeSliderValue(valid, valueRange, steps))
-                        onDismiss()
-                    },
-                ),
-                cornerRadius = 999.dp,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            GlassDialogButton(
-                onClick = { draft = formatSliderInput(defaultValue.coerceIn(valueRange.start, valueRange.endInclusive)) },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(tr("恢复默认数值", "恢复默认数值")) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassDialogButton(onDismiss, Modifier.weight(1f)) { Text(tr("取消", "取消")) }
-                GlassDialogButton(
-                    onClick = {
-                        val valid = enteredValue?.takeIf { canSave } ?: return@GlassDialogButton
-                        onSave(normalizeSliderValue(valid, valueRange, steps))
-                    },
-                    enabled = canSave,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) { Text(tr("保存", "保存")) }
-            }
-        }
+        MochiFormField(
+            value = draft,
+            onValueChange = { draft = it },
+            label = sliderTitle,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Decimal,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(onDone = { saveValue() }),
+        )
+        MochiButton(
+            onClick = { draft = formatSliderInput(defaultValue.coerceIn(valueRange.start, valueRange.endInclusive)) },
+            modifier = Modifier.fillMaxWidth(),
+            style = MochiButtonStyle.Tonal,
+        ) { MochiText(tr("恢复默认数值", "恢复默认数值")) }
     }
 }
 

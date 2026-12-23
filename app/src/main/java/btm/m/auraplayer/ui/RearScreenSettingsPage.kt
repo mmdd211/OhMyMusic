@@ -19,7 +19,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.AuraApplication
 import btm.m.auraplayer.RearPlayerActivity
@@ -116,7 +115,7 @@ fun RearScreenSettingsPage(padding: PaddingValues) {
         item {
             SeamlessCard(
                 modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 22.5.dp,
+                cornerRadius = 26.dp,
                 insideMargin = PaddingValues(0.dp),
             ) {
                 Preference(
@@ -421,8 +420,6 @@ private fun RearKeepAwakeConfirmDialog(
             "rear_screen_keep_awake_dialog_summary",
             "「显示歌词时背屏常亮」为实验性功能，开启后在背屏显示歌词期间将保持屏幕常亮，可能会增加功耗并加快电量消耗。",
         ),
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
         onDismissRequest = onDismiss,
     ) {
         Row(

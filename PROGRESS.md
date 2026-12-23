@@ -203,3 +203,23 @@
 
 - 将已在小米 11 验收的 `feature/aggregate-home-discovery` 整体合入 `main`，由 1.0.1 升至 1.0.2。包括 AuraPlayer 同步、洛雪兼容与跨平台换源，以及聚合首页和发现列表。
 - 合入前重跑 456 项 Android 单测，执行 17 项 Issue 脚本测试和 ARM64 Debug 构建。复核签名和已安装包记录，详见 [主线集成验收](TESTING.md#102-主线集成-2026-12-10)。
+
+## 应用内更新接入 GitHub Releases
+
+- `feature/github-release-updater` 将启动更新提醒和「软件更新」页接入 OhMyMusic 仓库，支持当前使用的预发布和 ARM64 签名附件。
+- 本机构建与公开接口回归通过。应用内下载、安装权限及覆盖更新等待安卓设备验收。已安装的旧包需要通过系统先安装包含此改动的版本。 [验收记录](TESTING.md#github-releases-应用内更新)
+- 已将 1.0.2 预发布附件替换为包含应用内更新的 `1020040` 签名包，并从公开下载地址复核。 [GitHub 发布页](https://github.com/mmdd211/OhMyMusic/releases/tag/1.0.2)
+
+## 同步 AuraPlayer ec0b257
+
+- `maintenance/upstream-ec0b257` 同步了 AuraPlayer 1.0.2 之后的 4 个提交，包含 HDR 封面、播放器设置与特效、新版音乐搜索、Aura 工坊、Android 实时歌词通知、蓝牙和 ColorOS 歌词。
+- 新版界面接回聚合首页、独立曲库、LX 换源、网易云歌单管理和 OhMyMusic 的 GitHub Releases 更新。工坊网络功能及实况天气遵循纯本地模式。
+- 465 项 Android 单测、17 项 Issue 自动处理测试和 ARM64 Debug 构建通过。ADB 未发现设备，覆盖安装、登录、播放、工坊音源和歌词输出仍待真机回归。 [验收记录](TESTING.md#同步-auraplayer-ec0b257)
+
+## 工坊显示名称与小米 11 验收准备
+
+- 设置、搜索、页面标题及配置提示统一为「工坊」。英文为 Workshop，日文为「工房」。工坊内的上游仓库名称与地址沿用原配置。
+- Release 构建发现 Mochi 0.3.0 与 MIUIX 依赖不同版本的 MaterialKolor。为维持现有配色，构建时将 Mochi 的两处旧类路径重映射到 MaterialKolor 6.1.0。
+- 小米 11 已完成同签名覆盖安装。网易云会话、独立收藏和最近播放在首次覆盖前后一致。QQ 官方登录后再次覆盖，确认 QQ 会话和临时自建歌单均保留，随后删除临时歌单。
+- 小米 11 在移动数据下通过自动换源验收。网易云脚本线路失败后，播放器自动切到 QQ 同曲线路，保留原曲标识。授权完整音轨总时长 1:07，实播推进到 34.285 秒，超过此前的 30 秒试播点。
+- 合入前复跑 465 项 Android 单测、17 项 Issue 脚本测试和 ARM64 Debug 构建，均通过。 [真机记录](TESTING.md#小米-11-覆盖安装与阶段验收)

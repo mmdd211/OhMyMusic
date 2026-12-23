@@ -43,7 +43,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -278,7 +277,7 @@ internal fun DesktopWidgetSettingsPage(
         item(key = "widget_preview_card") {
             SeamlessCard(
                 modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 22.5.dp,
+                cornerRadius = 26.dp,
                 insideMargin = PaddingValues(14.dp),
             ) {
                 Column(
@@ -606,8 +605,6 @@ internal fun DesktopWidgetSettingsPage(
         show = confirmReset,
         title = tr("widget_reset_confirm_title", "恢复小组件默认设置？"),
         summary = tr("widget_reset_confirm_summary", "将重置小组件的风格、透明度、圆角及显示元素设置"),
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
         onDismissRequest = { confirmReset = false },
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

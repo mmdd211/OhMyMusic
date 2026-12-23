@@ -62,6 +62,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import ui.feice.mochi.basic.Text as MochiText
+import ui.feice.mochi.basic.MochiButton
+import ui.feice.mochi.basic.MochiButtonStyle
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -153,28 +156,29 @@ fun LyricLibraryPage(
     AppPage(
         title = tr("lyric_library", "歌词库"),
         onBack = back,
+        toolbarActionsInset = if (selectionMode) 64.dp else MochiToolbarGroupTitleInset,
         actions = {
             AnimatedVisibility(
                 visible = !selectionMode,
                 enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = .9f),
                 exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = .9f),
             ) {
-                Row {
-                    GlassToolbarIconButton(
+                MochiToolbarActionGroup(
+                    first = ToolbarAction(
                         icon = MiuixIcons.Symbol.Import.toImageVector(),
-                        description = tr("lyric_library_import", "导入"),
+                        label = tr("lyric_library_import", "导入"),
                         onClick = {
                             importer.launch(
                                 arrayOf("application/zip", "application/x-zip-compressed"),
                             )
                         },
-                    )
-                    GlassToolbarIconButton(
+                    ),
+                    second = ToolbarAction(
                         icon = MiuixIcons.Symbol.Add.toImageVector(),
-                        description = tr("add", "添加"),
+                        label = tr("add", "添加"),
                         onClick = { openEditor(null) },
-                    )
-                }
+                    ),
+                )
             }
         },
         floatingToolbarPosition = ToolbarPosition.BottomCenter,
@@ -263,7 +267,7 @@ fun LyricLibraryPage(
                 item(key = "lyric_library_empty") {
                     SeamlessCard(
                         modifier = Modifier.fillMaxWidth(),
-                        cornerRadius = 22.5.dp,
+                        cornerRadius = 26.dp,
                         insideMargin = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
                     ) {
                         Column(
@@ -293,7 +297,7 @@ fun LyricLibraryPage(
             items(entries, key = LocalLyricEntry::id) { entry ->
                 SeamlessCard(
                     modifier = Modifier.fillMaxWidth(),
-                    cornerRadius = 22.5.dp,
+                    cornerRadius = 26.dp,
                     insideMargin = PaddingValues(16.dp),
                     onClick = {
                         if (selectionMode) toggleSelection(entry.id) else openEditor(entry)
@@ -341,43 +345,59 @@ fun LyricLibraryPage(
     if (showEditor) {
         val canSave = title.isNotBlank() && artist.isNotBlank() &&
             (editingId != null || lyricBytes != null)
-        WindowDialog(
-            show = true,
+        AuraInputSheet(
+            show = !confirmDelete,
             title = if (editingId != null) {
                 tr("lyric_library_edit_title", "编辑歌词")
             } else {
                 tr("lyric_library_add_title", "添加歌词")
             },
-            titleTextAlign = TextAlign.Start,
             onDismissRequest = { showEditor = false },
+            onConfirm = {
+                runCatching {
+                    store.save(editingId, title, artist, aliases, lyricBytes)
+                    app.lyricsRepository.clear()
+                }.onSuccess {
+                    showEditor = false
+                }.onFailure {
+                    Toast.makeText(
+                        context,
+                        tr("lyric_library_save_failed", "歌词保存失败"),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+            confirmEnabled = canSave,
+            confirmLabel = tr("save", "保存"),
         ) {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                AuraTextField(
+                MochiFormField(
                     value = title,
                     onValueChange = { title = it.take(256) },
                     label = tr("lyric_library_song_title", "歌曲标题"),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                AuraTextField(
+                MochiFormField(
                     value = artist,
                     onValueChange = { artist = it.take(256) },
                     label = tr("lyric_library_song_artist", "歌曲艺术家"),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                AuraTextField(
+                MochiFormField(
                     value = aliases,
                     onValueChange = { aliases = it.take(1024) },
                     label = tr("lyric_library_song_aliases", "歌曲别名（使用逗号分隔）"),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                GlassDialogButton(
+                MochiButton(
+                    style = MochiButtonStyle.Tonal,
                     onClick = { picker.launch(arrayOf("*/*")) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text(
+                    MochiText(
                         if (editingId != null || lyricBytes != null) {
                             tr("lyric_library_file_imported", "歌词文件 · 已导入")
                         } else {
@@ -386,37 +406,13 @@ fun LyricLibraryPage(
                     )
                 }
                 if (editingId != null) {
-                    GlassDialogButton(
+                    MochiButton(
+                        style = MochiButtonStyle.Tonal,
                         onClick = { confirmDelete = true },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(tr("delete", "删除"), color = Color(0xFFD32F2F))
+                        MochiText(tr("delete", "删除"), color = ui.feice.mochi.theme.MochiTheme.colorScheme.error)
                     }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassDialogButton(
-                        onClick = { showEditor = false },
-                        modifier = Modifier.weight(1f),
-                    ) { Text(tr("cancel", "取消")) }
-                    GlassDialogButton(
-                        onClick = {
-                            runCatching {
-                                store.save(editingId, title, artist, aliases, lyricBytes)
-                                app.lyricsRepository.clear()
-                            }.onSuccess {
-                                showEditor = false
-                            }.onFailure {
-                                Toast.makeText(
-                                    context,
-                                    tr("lyric_library_save_failed", "歌词保存失败"),
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        enabled = canSave,
-                        colors = ButtonDefaults.buttonColorsPrimary(),
-                    ) { Text(tr("save", "保存")) }
                 }
             }
         }
@@ -426,7 +422,6 @@ fun LyricLibraryPage(
         WindowDialog(
             show = true,
             title = tr("lyric_library_delete_confirm", "删除这首歌？"),
-            titleTextAlign = TextAlign.Start,
             onDismissRequest = { confirmDelete = false },
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -451,7 +446,6 @@ fun LyricLibraryPage(
         WindowDialog(
             show = true,
             title = tr("lyric_library_batch_delete_confirm", "删除所选歌词？"),
-            titleTextAlign = TextAlign.Start,
             onDismissRequest = { confirmBatchDelete = false },
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

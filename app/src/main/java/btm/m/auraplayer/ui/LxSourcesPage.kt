@@ -19,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import btm.m.auraplayer.AuraViewModel
 import btm.m.auraplayer.catalog.MusicPlatform
@@ -171,7 +170,6 @@ internal fun LxSourcesPage(model: AuraViewModel, padding: PaddingValues) {
     WindowDialog(
         show = source != null && authorization == null && removing == null && independentConfirmation == null,
         title = source?.metadata?.name.orEmpty(),
-        titleTextAlign = TextAlign.Start,
         onDismissRequest = { details = null },
     ) {
         source?.let { entry ->
@@ -283,7 +281,7 @@ private fun ImportSourceDialog(
     onConfirm: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    WindowDialog(show = show, title = title, titleTextAlign = TextAlign.Start, onDismissRequest = onDismiss) {
+    WindowDialog(show = show, title = title, onDismissRequest = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             content()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -1,5 +1,6 @@
 package btm.m.auraplayer.ui
 
+import ui.feice.mochi.basic.MochiActivityIndicator
 import android.widget.Toast
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -1125,73 +1126,52 @@ private fun CatalogArtworkDownloadDialog(
         }
     }
 
-    WindowDialog(
-        visible,
-        title = title,
-        titleTextAlign = androidx.compose.ui.text.style.TextAlign.Start,
-        summary = summary,
-        summaryTextAlign = androidx.compose.ui.text.style.TextAlign.Start,
-        onDismissRequest = { if (!saving) onDismiss() },
-    ) {
-        if (videoPath != null) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                GlassDialogButton(
-                    onClick = {
-                        runSave {
-                            MotionPhotoExporter.saveMotionPhoto(
-                                context = context,
-                                artworkSource = artworkUrl,
-                                motionVideoPath = videoPath,
-                                baseName = fileBaseName,
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !saving,
-                    colors = ButtonDefaults.buttonColorsPrimary(),
-                ) {
-                    Text(tr("save_motion_photo", "动态图片"))
+    if (videoPath != null) {
+        AuraActionSheet(
+            show = visible,
+            title = title,
+            showCloseButton = true,
+            dismissEnabled = !saving,
+            onDismissRequest = onDismiss,
+        ) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Artwork(
+                    artworkUrl,
+                    Modifier.align(Alignment.CenterHorizontally).size(144.dp),
+                    cornerRadius = 18.dp,
+                )
+                AuraSheetListCard {
+                    MochiSheetListRow(
+                        title = tr("save_motion_photo", "动态图片"),
+                        enabled = !saving,
+                        onClick = {
+                            runSave { MotionPhotoExporter.saveMotionPhoto(context, artworkUrl, videoPath, fileBaseName) }
+                        },
+                    )
+                    MochiSheetListRow(
+                        title = tr("save_video", "视频"),
+                        enabled = !saving,
+                        onClick = { runSave { MotionPhotoExporter.saveVideo(context, videoPath, fileBaseName) } },
+                    )
+                    MochiSheetListRow(
+                        title = tr("save_static_image", "静态图片"),
+                        enabled = !saving,
+                        onClick = {
+                            runSave { MotionPhotoExporter.saveStaticImage(context, artworkUrl, videoPath, fileBaseName) }
+                        },
+                    )
                 }
-                GlassDialogButton(
-                    onClick = {
-                        runSave {
-                            MotionPhotoExporter.saveVideo(
-                                context = context,
-                                motionVideoPath = videoPath,
-                                baseName = fileBaseName,
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !saving,
-                ) {
-                    Text(tr("save_video", "视频"))
-                }
-                GlassDialogButton(
-                    onClick = {
-                        runSave {
-                            MotionPhotoExporter.saveStaticImage(
-                                context = context,
-                                artworkSource = artworkUrl,
-                                motionVideoPath = videoPath,
-                                baseName = fileBaseName,
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !saving,
-                ) {
-                    Text(tr("save_static_image", "静态图片"))
-                }
-                GlassDialogButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !saving,
-                ) {
-                    Text(tr("cancel", "取消"))
-                }
+                if (saving) MochiActivityIndicator(Modifier.align(Alignment.CenterHorizontally))
             }
-        } else {
+        }
+    } else {
+        WindowDialog(
+            show = visible,
+            title = title,
+            summary = summary,
+            dismissEnabled = !saving,
+            onDismissRequest = onDismiss,
+        ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 GlassDialogButton(onDismiss, Modifier.weight(1f), enabled = !saving) { Text(tr("cancel", "取消")) }
                 GlassDialogButton(

@@ -1,8 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 package btm.m.auraplayer.ui.player
 
+import androidx.compose.animation.core.spring
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+
+internal const val PLAYER_MORPH_STIFFNESS = 300f
+internal val playerMorphSpring = spring<Float>(.88f, PLAYER_MORPH_STIFFNESS, visibilityThreshold = .0005f)
+internal val playerMorphReleaseSpring = spring<Float>(.88f, 320f, visibilityThreshold = .0005f)
+
+/** Ease the start of the drag and reach the collapsed state at the end of the gesture. */
+internal fun morphBackProgress(gestureProgress: Float, maxProgress: Float): Float {
+    val progress = gestureProgress.coerceIn(0f, 1f)
+    val initialSlope = maxProgress.coerceIn(.1f, 1f) / 1.35f
+    return progress - (1f - initialSlope) * progress * (1f - progress * progress)
+}
 
 /** Compute once for both the cover position and the controls' additional inset. */
 internal fun playerCoverInset(width: Dp, coverSize: Dp, outerMargin: Dp): Dp =

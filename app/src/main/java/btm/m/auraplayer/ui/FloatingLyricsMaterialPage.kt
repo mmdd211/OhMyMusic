@@ -33,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import btm.m.auraplayer.AuraApplication
@@ -282,8 +281,6 @@ internal fun FloatingLyricsMaterialPage(
         show = confirmReset,
         title = tr("nav_material_reset", "恢复默认参数"),
         summary = tr("nav_material_reset_confirm", "确定恢复当前样式的默认材质参数吗？"),
-        titleTextAlign = TextAlign.Start,
-        summaryTextAlign = TextAlign.Start,
         onDismissRequest = { confirmReset = false },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -375,14 +372,14 @@ private fun FloatingLyricsMaterialPreviewCard(
     val line2 = tr("floating_lyrics_preview_line2", "轻触可展开控制条，上下拖动调整显示位置")
     SeamlessCard(
         modifier = Modifier.fillMaxWidth(),
-        cornerRadius = 22.5.dp,
+        cornerRadius = 26.dp,
         insideMargin = PaddingValues(0.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(196.dp)
-                .clip(RoundedCornerShape(22.5.dp)),
+                .clip(RoundedCornerShape(26.dp)),
         ) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),

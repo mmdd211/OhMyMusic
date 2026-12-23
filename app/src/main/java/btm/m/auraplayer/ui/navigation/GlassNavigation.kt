@@ -4,6 +4,7 @@ package btm.m.auraplayer.ui.navigation
 
 import android.content.res.Configuration
 import android.view.HapticFeedbackConstants
+import btm.m.auraplayer.ui.performAuraHapticFeedback
 import android.view.View
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -45,7 +47,6 @@ import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -56,7 +57,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -71,8 +71,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.path
@@ -91,12 +90,15 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
+import btm.m.auraplayer.ui.AuraMochiTheme
 import btm.m.auraplayer.ui.MaterialExpressiveNavigationBar
 import btm.m.auraplayer.ui.navigation.LabelMode
 import btm.m.auraplayer.ui.navigation.NavigationStyle
@@ -110,7 +112,10 @@ import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop as rememberKyantLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import btm.m.auraplayer.ui.drawLiquidGlassBackdrop
-import btm.m.auraplayer.ui.NavigationBlurredBackdrop
+import btm.m.auraplayer.ui.hdrGlassHighlight
+import btm.m.auraplayer.ui.liquidNavigationSurfaceTint
+import btm.m.auraplayer.ui.materialElevationShadow
+import btm.m.auraplayer.ui.rememberMochiNavigationBackdrop
 import btm.m.auraplayer.ui.softGlassSurface
 import btm.m.auraplayer.ui.usesMochiGlass
 import com.kyant.backdrop.effects.blur
@@ -120,8 +125,9 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
-import kotlinx.coroutines.delay
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarDisplayMode
@@ -132,6 +138,11 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
+import ui.feice.mochi.basic.MochiTabBar
+import ui.feice.mochi.basic.MochiTabBarDefaults
+import ui.feice.mochi.basic.MochiTabItem
+import ui.feice.mochi.shape.MochiCapsule
+import ui.feice.mochi.theme.MochiGlassDefaults
 import kotlin.math.abs
 import kotlin.math.sign
 
@@ -206,6 +217,7 @@ internal fun CustomNavigation(
     redrawNativeText: Boolean = false,
     onHostPreDraw: () -> Unit,
     backdropOverride: Backdrop? = null,
+    mochiTabsEnabled: Boolean = true,
     recordBackdropChildren: Boolean = false,
     tabImageVector: ((Int) -> ImageVector)? = null,
     tabIconContent: (@Composable (Int, Color) -> Unit)? = null,
@@ -318,6 +330,24 @@ internal fun CustomNavigation(
         return@CompositionLocalProvider
     }
     val view = LocalView.current
+    val tabBarHeight = 64.dp * scale.heightFactor
+    val mochiTabBar: (@Composable (Modifier) -> Unit)? =
+        if (advancedMaterial && usesMochiGlass(followAppGlassMaterial = false)) {
+            { modifier ->
+                MochiLiquidBottomTabs(
+                    tabs = tabs,
+                    selectedIndex = selectedIndex.intValue,
+                    backdrop = backdrop,
+                    labelMode = effectiveMode,
+                    accentColor = accentColorOverride,
+                    height = tabBarHeight,
+                    modifier = modifier,
+                    enabled = mochiTabsEnabled,
+                    tabImageVector = tabImageVector,
+                    tabIconContent = tabIconContent,
+                )
+            }
+        } else null
 
     Box(Modifier.fillMaxSize()) {
         if (concealHostBottomBar) {
@@ -333,10 +363,18 @@ internal fun CustomNavigation(
                 bottom = liquidBottomSpacingDp.dp
             )
         if (trailingAction == null) Box(liquidModifier) {
-            LiquidBottomTabs(
+            val tabBarModifier = Modifier
+                .align(liquidBarAlignment)
+                .floatingNavigationWidth(
+                    if (adaptiveLiquidWidth) liquidBarWidthFraction.coerceIn(0.5f, 1f)
+                    else 0.53f * 0.82f * 1.10f,
+                    scale.widthFactor,
+                )
+                .height(tabBarHeight)
+            if (mochiTabBar != null) mochiTabBar(tabBarModifier) else LiquidBottomTabs(
                 selectedTabIndex = { selectedIndex.intValue.coerceIn(0, tabs.lastIndex) },
                 onTabSelected = { index ->
-                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                     tabs[index].onClick()
                 },
                 backdrop = backdrop,
@@ -353,21 +391,12 @@ internal fun CustomNavigation(
                 isDarkTheme = hostIsDarkTheme,
                 accentColorOverride = accentColorOverride,
                 heightScale = scale.heightFactor,
-                modifier = Modifier
-                    .align(liquidBarAlignment)
-                    .floatingNavigationWidth(
-                        if (adaptiveLiquidWidth) {
-                            liquidBarWidthFraction.coerceIn(0.5f, 1f)
-                        } else {
-                            0.53f * 0.82f * 1.10f
-                        }, scale.widthFactor
-                    )
-                    .height(64.dp * scale.heightFactor)
+                modifier = tabBarModifier,
             ) {
                 tabs.forEachIndexed { index, tab ->
                     LiquidBottomTab(
                         onClick = {
-                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                             tab.onClick()
                         }
                     ) {
@@ -410,10 +439,11 @@ internal fun CustomNavigation(
             horizontalArrangement = Arrangement.spacedBy(8.dp * scale.widthFactor),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            LiquidBottomTabs(
+            val tabBarModifier = Modifier.weight(1f).height(tabBarHeight)
+            if (mochiTabBar != null) mochiTabBar(tabBarModifier) else LiquidBottomTabs(
                 selectedTabIndex = { selectedIndex.intValue.coerceIn(0, tabs.lastIndex) },
                 onTabSelected = { index ->
-                    view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                     tabs[index].onClick()
                 },
                 backdrop = backdrop,
@@ -428,12 +458,12 @@ internal fun CustomNavigation(
                 isDarkTheme = hostIsDarkTheme,
                 accentColorOverride = accentColorOverride,
                 heightScale = scale.heightFactor,
-                modifier = Modifier.weight(1f).height(64.dp * scale.heightFactor)
+                modifier = tabBarModifier,
             ) {
                 tabs.forEachIndexed { index, tab ->
                     LiquidBottomTab(
                         onClick = {
-                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                             tab.onClick()
                         }
                     ) {
@@ -579,6 +609,7 @@ private fun TrailingActionButton(
             backdrop = backdrop,
             followAppGlassMaterial = false,
             useMochi = style.followsLiquidGlassVersion,
+            shadowMaterial = material,
             shape = { CircleShape },
             effects = {
                 vibrancy()
@@ -619,12 +650,11 @@ private fun TrailingActionButton(
     }
     val floatingShadowModifier = if (floating && (!softBackdropShadow || !useEffects)) {
         val shadowColor = Color.Black.copy(alpha = if (softBackdropShadow) 0.1f else 0.35f)
-        Modifier.shadow(
-            elevation = if (softBackdropShadow) 2.dp else 6.dp,
+        Modifier.materialElevationShadow(
             shape = CircleShape,
-            clip = false,
-            ambientColor = shadowColor,
-            spotColor = shadowColor,
+            elevation = if (softBackdropShadow) 2.dp else 6.dp,
+            color = shadowColor,
+            material = material,
         )
     } else Modifier
     Box(
@@ -636,7 +666,7 @@ private fun TrailingActionButton(
                 interactionSource = actionInteractionSource,
                 indication = null,
             ) {
-                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                 action.onClick()
             },
         contentAlignment = Alignment.Center
@@ -721,7 +751,7 @@ private fun HyperNavigation(
                     tabImageVector = tabImageVector,
                     tabIconContent = tabIconContent,
                     onTabSelected = { index ->
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                        view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                         tabs[index].onClick()
                     }
                 )
@@ -759,7 +789,7 @@ private fun HyperNavigation(
                         modifier = Modifier.weight(1f),
                         fillAvailableWidth = true,
                         onTabSelected = { index ->
-                            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
                             tabs[index].onClick()
                         }
                     )
@@ -786,6 +816,7 @@ private fun HyperNavigation(
                         followAppGlassMaterial = false,
                         shape = { standardBarShape },
                         useMochi = dockedLiquidGlass,
+                        shadowMaterial = recipe,
                         effects = {
                             vibrancy()
                             blur(materialBlurRadius * if (dockedLiquidGlass) recipe.blur / 100f else 1f)
@@ -832,7 +863,7 @@ private fun HyperNavigation(
                         if (textOnly && !tab.iconOnly) {
                             FontNavigationItem(
                                 selected = selectedIndex.intValue == index,
-                                onClick = { view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); tab.onClick() },
+                                onClick = { view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); tab.onClick() },
                                 label = tab.label,
                                 modifier = Modifier.weight(1f),
                                 textOnly = true,
@@ -842,7 +873,7 @@ private fun HyperNavigation(
                         } else if (tabIconContent != null) {
                             FontNavigationItem(
                                 selected = selectedIndex.intValue == index,
-                                onClick = { view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); tab.onClick() },
+                                onClick = { view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); tab.onClick() },
                                 label = if (showLabels && !tab.iconOnly) tab.label else "",
                                 modifier = Modifier.weight(1f),
                                 selectedColor = accentColorOverride,
@@ -858,7 +889,7 @@ private fun HyperNavigation(
                         } else if (accentColorOverride != null) {
                             FontNavigationItem(
                                 selected = selectedIndex.intValue == index,
-                                onClick = { view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); tab.onClick() },
+                                onClick = { view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); tab.onClick() },
                                 label = if (showLabels && !tab.iconOnly) tab.label else "",
                                 modifier = Modifier.weight(1f), selectedColor = accentColorOverride,
                                 icon = { color ->
@@ -870,7 +901,7 @@ private fun HyperNavigation(
                         } else {
                             NavigationBarItem(
                                 selected = selectedIndex.intValue == index,
-                                onClick = { view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); tab.onClick() },
+                                onClick = { view.performAuraHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); tab.onClick() },
                                 icon = if (showIcons || tab.iconOnly) {
                                     tab.icon ?: tabImageVector?.invoke(index) ?: hyperIcon(tab.label)
                                 } else {
@@ -1051,12 +1082,11 @@ private fun HyperFloatingNavigationBar(
                         scaleY = deformation
                     }
                 }
-                .then(if (suppressShadow || (softBackdropShadow && advancedMaterial)) Modifier else Modifier.shadow(
-                    elevation = if (softBackdropShadow) 2.dp else 6.dp,
+                .then(if (suppressShadow || (softBackdropShadow && advancedMaterial)) Modifier else Modifier.materialElevationShadow(
                     shape = capsule,
-                    clip = false,
-                    ambientColor = if (softBackdropShadow) Color.Black.copy(alpha = 0.1f) else shadowColor,
-                    spotColor = if (softBackdropShadow) Color.Black.copy(alpha = 0.1f) else shadowColor,
+                    elevation = if (softBackdropShadow) 2.dp else 6.dp,
+                    color = if (softBackdropShadow) Color.Black.copy(alpha = 0.1f) else shadowColor,
+                    material = material,
                 ))
                 .then(
                     if (advancedMaterial && softGlass) {
@@ -1072,6 +1102,7 @@ private fun HyperFloatingNavigationBar(
                             backdrop = backdrop,
                             followAppGlassMaterial = false,
                             useMochi = false,
+                            shadowMaterial = material,
                             shape = { capsule },
                             effects = {
                                 vibrancy()
@@ -1549,6 +1580,93 @@ private fun RowScope.LiquidBottomTab(
 }
 
 @Composable
+private fun MochiLiquidBottomTabs(
+    tabs: List<HostTab>,
+    selectedIndex: Int,
+    backdrop: Backdrop,
+    labelMode: LabelMode,
+    accentColor: Color?,
+    height: Dp,
+    modifier: Modifier,
+    enabled: Boolean,
+    tabImageVector: ((Int) -> ImageVector)?,
+    tabIconContent: (@Composable (Int, Color) -> Unit)?,
+) {
+    val material = LocalNavigationMaterial.current
+    val dark = MiuixTheme.colorScheme.surface.luminance() < .5f
+    val baseTint = liquidNavigationSurfaceTint(dark)
+    val glass = MochiGlassDefaults.Regular.copy(adaptive = false, tint = baseTint.copy(alpha = material.alpha(baseTint.alpha)))
+    val selectedPill = Color.Black.copy(alpha = ((if (dark) .30f else .10f) * material.selectionOpacity / 100f).coerceIn(0f, 1f))
+    BoxWithConstraints(modifier) {
+        val mochiBackdrop = rememberMochiNavigationBackdrop(
+            backdrop, material.blur, maxWidth, height, Modifier.matchParentSize(),
+        )
+        val itemWidth = maxWidth / tabs.size
+        val labelWidth = (maxWidth - 8.dp).coerceAtLeast(0.dp) / tabs.size
+        // Mochi places cells in physical left-to-right order.
+        val tabOrder = if (LocalLayoutDirection.current == LayoutDirection.Rtl) tabs.indices.reversed() else tabs.indices
+        val items = remember(tabs, tabOrder, labelMode, labelWidth, tabImageVector, tabIconContent) {
+            tabOrder.map { index ->
+                val tab = tabs[index]
+                MochiTabItem(
+                    label = tab.label,
+                    badge = if (tab.badge) "" else null,
+                    icon = { tint ->
+                        when {
+                            labelMode == LabelMode.TEXT_ONLY && !tab.iconOnly -> BasicText(
+                                text = tab.label,
+                                // Mochi measures the icon slot at 26dp. Text can use the full tab width.
+                                modifier = Modifier.requiredWidth(labelWidth),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(
+                                    color = tint,
+                                    fontSize = 15.75.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    textAlign = TextAlign.Center,
+                                ),
+                            )
+                            tabImageVector != null -> Image(
+                                imageVector = tabImageVector(index),
+                                contentDescription = null,
+                                colorFilter = ColorFilter.tint(tint),
+                                modifier = Modifier.requiredSize(28.dp),
+                            )
+                            tabIconContent != null -> tabIconContent(index, tint)
+                            else -> TabIcon(tab.label, tint)
+                        }
+                    },
+                )
+            }.toImmutableList()
+        }
+        AuraMochiTheme {
+            val selectTab: (Int) -> Unit = { tabs[tabOrder.elementAt(it)].onClick() }
+            MochiTabBar(
+                selectedIndex = tabOrder.indexOf(selectedIndex),
+                onSelect = selectTab,
+                onReselect = selectTab,
+                items = items,
+                modifier = Modifier.hdrGlassHighlight({ MochiCapsule }) { material.light(Highlight.Default.alpha) },
+                enabled = enabled,
+                behavior = MochiTabBarDefaults.behavior(
+                    height = height,
+                    itemWidth = itemWidth,
+                    showLabels = labelMode == LabelMode.ICON_AND_TEXT,
+                ),
+                colors = MochiTabBarDefaults.colors(
+                    indicator = selectedPill,
+                    selectedContent = accentColor ?: MiuixTheme.colorScheme.primary,
+                    content = MiuixTheme.colorScheme.onSurface,
+                ),
+                windowInsets = WindowInsets(0, 0, 0, 0),
+                material = glass,
+                backdrop = mochiBackdrop,
+            )
+        }
+    }
+}
+
+@Composable
 private fun LiquidBottomTabs(
     selectedTabIndex: () -> Int,
     onTabSelected: (Int) -> Unit,
@@ -1579,27 +1697,18 @@ private fun LiquidBottomTabs(
         Color(0xFF121212).copy(alpha = 0.4f)
     }
     val tabsBackdrop = rememberKyantLayerBackdrop()
-    val mochi = advancedMaterial && usesMochiGlass(followAppGlassMaterial = false)
-    val mochiLayer = if (mochi) rememberGraphicsLayer() else null
-    val materialBackdrop = if (mochiLayer == null) rememberKyantLayerBackdrop() else {
-        rememberKyantLayerBackdrop { drawLayer(mochiLayer) }
-    }
+    val materialBackdrop = rememberKyantLayerBackdrop()
 
     BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
-        val glassBackdrop = if (mochi) {
-            NavigationBlurredBackdrop(backdrop, material.blur, maxWidth, maxHeight, Modifier.matchParentSize())
-        } else backdrop
         val density = LocalDensity.current
         val tabWidth = with(density) {
             (constraints.maxWidth.toFloat() - 8.dp.toPx()).coerceAtLeast(1f) / tabsCount
         }
         val offsetAnimation = remember { Animatable(0f) }
-        var directOffset by remember { mutableFloatStateOf(0f) }
         val offsetSpring = remember { spring(1f, 300f, 0.5f) }
-        val panelOffset by remember(density, constraints.maxWidth, mochi) {
+        val panelOffset by remember(density, constraints.maxWidth) {
             derivedStateOf {
-                val dragOffset = if (mochi) directOffset else offsetAnimation.value
-                val fraction = (dragOffset / constraints.maxWidth.coerceAtLeast(1))
+                val fraction = (offsetAnimation.value / constraints.maxWidth.coerceAtLeast(1))
                     .fastCoerceIn(-1f, 1f)
                 with(density) {
                     4.dp.toPx() * fraction.sign * EaseOut.transform(abs(fraction))
@@ -1611,19 +1720,8 @@ private fun LiquidBottomTabs(
         val selectedIndex = selectedTabIndex()
         val currentOnTabSelected by rememberUpdatedState(onTabSelected)
         val currentSelectedIndex by rememberUpdatedState(selectedTabIndex)
-        val dragAnimation = remember(animationScope, tabsCount, tabWidth, isLtr, mochi) {
+        val dragAnimation = remember(animationScope, tabsCount, tabWidth, isLtr) {
             var offsetRelease: Job? = null
-            fun releasePanel() {
-                offsetRelease?.cancel()
-                offsetRelease = animationScope.launch {
-                    if (mochi) {
-                        offsetAnimation.snapTo(directOffset)
-                        offsetAnimation.animateTo(0f, offsetSpring) { directOffset = value }
-                    } else {
-                        offsetAnimation.animateTo(0f, offsetSpring)
-                    }
-                }
-            }
             DampedDragAnimation(
                 animationScope = animationScope,
                 initialValue = selectedTabIndex().toFloat(),
@@ -1635,30 +1733,18 @@ private fun LiquidBottomTabs(
                     val target = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
                     if (target != currentSelectedIndex()) currentOnTabSelected(target)
                     animateToValue(target.toFloat())
-                    releasePanel()
+                    offsetRelease?.cancel()
+                    offsetRelease = animationScope.launch { offsetAnimation.animateTo(0f, offsetSpring) }
                 },
                 onDrag = { _, amount ->
                     updateValue(
                         (targetValue + amount.x / tabWidth * if (isLtr) 1f else -1f)
                             .fastCoerceIn(0f, (tabsCount - 1).toFloat())
                     )
-                    if (mochi) {
-                        directOffset += amount.x
-                    } else animationScope.launch {
+                    animationScope.launch {
                         offsetAnimation.snapTo(offsetAnimation.value + amount.x)
                     }
                 },
-                followFingerImmediately = mochi,
-                trackDirectVelocity = mochi,
-                onDragStarted = if (mochi) ({ _, _ -> offsetRelease?.cancel() }) else null,
-                onTap = if (mochi) ({ _, _ ->
-                    animateToValue(currentSelectedIndex().toFloat())
-                    releasePanel()
-                }) else null,
-                onDragCancelled = if (mochi) ({
-                    animateToValue(currentSelectedIndex().toFloat())
-                    releasePanel()
-                }) else null,
             )
         }
         LaunchedEffect(dragAnimation, selectedIndex) {
@@ -1684,11 +1770,12 @@ private fun LiquidBottomTabs(
                     .then(
                         if (advancedMaterial) {
                             Modifier.drawLiquidGlassBackdrop(
-                                backdrop = glassBackdrop,
+                                backdrop = backdrop,
                                 followAppGlassMaterial = false,
+                                useMochi = false,
+                                shadowMaterial = material,
                                 shape = { cornerShape },
                                 exportedBackdrop = materialBackdrop,
-                                exportedMochiLayer = mochiLayer,
                                 effects = {
                                     vibrancy()
                                     blur(blurRadius.toPx() * material.blur / 100f)
@@ -1705,7 +1792,7 @@ private fun LiquidBottomTabs(
                                 onDrawSurface = { drawRect(containerColor.copy(alpha = material.alpha(containerColor.alpha))) }
                             )
                         } else {
-                            (if (suppressShadow) Modifier else Modifier.shadow(6.dp, cornerShape, clip = false))
+                            (if (suppressShadow) Modifier else Modifier.materialElevationShadow(cornerShape, 6.dp, Color.Black, material))
                                 .clip(cornerShape)
                                 .background(solidContainer, cornerShape)
                         }
@@ -1758,10 +1845,11 @@ private fun LiquidBottomTabs(
                 .then(
                     if (advancedMaterial) {
                         Modifier.drawLiquidGlassBackdrop(
-                            backdrop = if (mochi) materialBackdrop else rememberCombinedBackdrop(materialBackdrop, tabsBackdrop),
+                            backdrop = rememberCombinedBackdrop(materialBackdrop, tabsBackdrop),
                             followAppGlassMaterial = false,
+                            useMochi = false,
+                            shadowMaterial = material,
                             shape = { cornerShape },
-                            foregroundBackdrop = if (mochi) tabsBackdrop else null,
                             effects = {
                                 val progress = dragAnimation.pressProgress
                                 lens(
