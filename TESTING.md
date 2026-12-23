@@ -494,3 +494,9 @@ Playback 597 · wy
 - 重连后用现有 CC BY 3.0 录音夹具测试网易云《Fluffing a Duck》（Byte Revolution）。指定夹具时，原平台脚本按预期失败，QQ 同曲匹配及 128k 取链成功。设备将 `upload.wikimedia.org` 解析到 `198.18.0.147`，媒体地址被现有网络策略拒绝，诊断记录 `MEDIA_URL_REJECTED` 和 `ADDRESS_BLOCKED`。
 - 恢复按播放策略后，Media3 进入 `PLAYING`，最终线路为同曲的网易云 30 秒试播。完整录音的自动回退实播待在能解析到公网地址的网络复测。已移除临时 QA 音源和下载文件，并恢复手机原输入法。
 - 用户完成 QQ 音乐官方登录后，建立临时空歌单并用同一 SHA-256 的 APK 再次覆盖。覆盖后首次安装时间和版本号一致，云端仍显示 QQ 账号，QQ 设置仍提供重新登录及退出登录。独立库保留临时歌单，验收后已删除该歌单并确认列表中不再显示。录音域名仍解析到 `198.18.0.147`。
+
+### 移动数据下的自动换源复测
+
+- 小米 11 切到移动数据时仍解析到 `198.18.0.147`。用户暂停手机代理后，`upload.wikimedia.org` 解析到公网地址。在已安装的原签名包中重新导入并核对录音夹具 SHA-256，将夹具移到首位，保留自定义音源优先策略，冷启动后从最近播放点播网易云《Fluffing a Duck》（Byte Revolution）。
+- `Playback 51` 记录网易云脚本 `JS_EXCEPTION`，随后自动匹配 QQ 同曲条目，依次出现 `CATALOG_MATCHED`、`URL_RESOLVED`、`MEDIA_OPENED`、`AUDIO_FORMAT` 和 `PLAYING`。QQ 线路在 4.963 秒进入播放。播放器总时长为 1:07，ADB 确认原曲身份保留且播放推进到 34.285 秒，超过此前 30 秒试播。夹具请求 128k，Media3 报实际音频为 MP3、48 kHz、320 kb/s。
+- 复测结束后移除临时夹具和下载文件，核对原有音源仍在。合入前以 PowerShell 7、JDK 23 和 Gradle Wrapper 复跑 465 项 Android 单测及 ARM64 Debug 构建。`node --test .github/scripts/issue-triage.test.cjs` 共通过 17 项。
