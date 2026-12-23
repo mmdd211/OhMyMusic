@@ -510,3 +510,4 @@ Playback 597 · wy
 - 使用 PowerShell 7、JDK 23 和 Gradle Wrapper 执行 `:app:testDebugUnitTest :app:assembleDebug :app:assembleRelease`，465 项 Android 单测、Debug 和 Release 构建通过。17 项 Issue 脚本测试通过。
 - `OhMyMusic-1.0.3-arm64.apk` 为 ARM64、最低 API 33、包名 `btm.m.ohmymusic`、`versionCode 1030041`。发行证书与 1.0.2 一致，v2 签名和 ZIP 16 KiB 对齐通过。SHA-256 为 `A1763A33E2368A9A2810C7EDA2972E83CF6E765DD64C97991AE8719F2A01FEAD`。
 - 小米 11 从已验收的 1.0.2 覆盖安装 1.0.3，设备与本机 APK 哈希相同，首次安装时间一致。覆盖前后网易云和 QQ 均在登录状态，独立库均有 6 首收藏、69 首最近播放，自建歌单区均为空。
+- 发布标签 `1.0.3` 对应 `b1b4749`。从公众下载地址读取 APK，重新计算的 SHA-256 与本机和小米 11 一致。用编译后的应用更新解析器读取公开 Releases 响应，能为 1.0.2 选出 1.0.3，并判断已安装的 1.0.3 为同版本。小米 11 的 1.0.3「软件更新」页显示「已是最新版本」。1.0.2 客户端内下载并调起安装器的全过程仍待复验。 [GitHub 预发布](https://github.com/mmdd211/OhMyMusic/releases/tag/1.0.3)
