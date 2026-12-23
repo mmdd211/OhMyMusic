@@ -485,4 +485,11 @@ Playback 597 · wy
 - 核对简中模板及 APK 中的英文 Workshop 和日文「工房」。上游仓库名与地址仍由原仓库配置提供。
 - 465 项 Android 单测、ARM64 Debug 和 Release 构建通过。Release 构建中的 Mochi 0.3.0 已改用 MaterialKolor 6.1.0 的两处类路径，核对了六个调色方案构造函数及改写后的方法引用。
 - 签名包为 `app/build/outputs/apk/release/app-release.apk`，包名 `btm.m.ohmymusic`，版本 `1.0.2`（`1020040`）。已与历史发行证书指纹核对，v2 签名、ARM64 和 ZIP 16 KiB 对齐通过。SHA-256 为 `3B31A0EB06F38D3B3119A8DA0F098B68F32FCE6BBAFE9B9FCE3AFDB99D5EC148`。
-- ADB 尚未列出小米 11，覆盖安装、账号、独立曲库和自动换源待真机核对。
+
+### 小米 11 覆盖安装与阶段验收
+
+- Android 主用户从 1.0.2（1020040）执行同签名覆盖安装。设备上的 APK SHA-256 与上节签名包一致，首次安装时间、应用数据目录及版本号一致。
+- 安装前后均看到网易云登录状态及同一歌单的 482 首计数。QQ 两次均提示登录，QQ 会话保留暂无可验证的已登录基线。
+- 独立库安装前后均显示 6 首收藏及 67 首最近播放。自建歌单区复核只有「新建歌单」入口，缺少可对照的既有歌单。
+- 重连后用现有 CC BY 3.0 录音夹具测试网易云《Fluffing a Duck》（Byte Revolution）。指定夹具时，原平台脚本按预期失败，QQ 同曲匹配及 128k 取链成功。设备将 `upload.wikimedia.org` 解析到 `198.18.0.147`，媒体地址被现有网络策略拒绝，诊断记录 `MEDIA_URL_REJECTED` 和 `ADDRESS_BLOCKED`。
+- 恢复按播放策略后，Media3 进入 `PLAYING`，最终线路为同曲的网易云 30 秒试播。完整录音的自动回退实播待在能解析到公网地址的网络复测。已移除临时 QA 音源和下载文件，并恢复手机原输入法。
