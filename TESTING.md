@@ -517,4 +517,5 @@ Playback 597 · wy
 - 检查全部 24 张 PNG。圆角方形和圆形资源覆盖五个密度，四角透明，两个音符头镂空，浅色和深色轮廓一致。固定浅色、固定深色和设置预览使用相同的对应图案。
 - 执行 `--offline --continue :app:testDebugUnitTest :app:assembleDebug`，465 项单测通过，含系统、浅色和深色选择逻辑。核对 APK 中昼夜资源、桌面入口的图标引用和 24 张 PNG 的逐像素一致性。
 - `app/build/outputs/apk/debug/app-debug.apk` 为 `btm.m.ohmymusic`、ARM64、最低 API 33，通过 v2 签名和 ZIP 16 KiB 对齐检查。SHA-256 为 `43771C436AF1CAE8265F99BBAE31C54CA950F2BBE2BC7EFF003BE029D01D8CC3`。
+- 执行 `--no-daemon --offline :app:assembleRelease`，签名包 `app/build/outputs/apk/release/app-release.apk` 为 `btm.m.ohmymusic`、版本 `1.0.3`（`1030041`）、ARM64、最低 API 33。发行证书 SHA-256 与已发布 1.0.3 一致，v2 签名和 ZIP 16 KiB 对齐通过。包内 24 张启动图标与工作区资源逐像素一致，浅色和深色桌面入口分别引用对应的普通与圆形资源。APK SHA-256 为 `C959128945B1DFD782384C73BB58870CCDF42521B54ADBDEA5F9A8EAAE0FE6C7`。未发布或安装该包。
 - ADB 未发现设备。小米桌面的图标裁切、系统主题切换时的桌面刷新和应用内预览待真机复验。
