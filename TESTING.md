@@ -511,3 +511,10 @@ Playback 597 · wy
 - `OhMyMusic-1.0.3-arm64.apk` 为 ARM64、最低 API 33、包名 `btm.m.ohmymusic`、`versionCode 1030041`。发行证书与 1.0.2 一致，v2 签名和 ZIP 16 KiB 对齐通过。SHA-256 为 `A1763A33E2368A9A2810C7EDA2972E83CF6E765DD64C97991AE8719F2A01FEAD`。
 - 小米 11 从已验收的 1.0.2 覆盖安装 1.0.3，设备与本机 APK 哈希相同，首次安装时间一致。覆盖前后网易云和 QQ 均在登录状态，独立库均有 6 首收藏、69 首最近播放，自建歌单区均为空。
 - 发布标签 `1.0.3` 对应 `b1b4749`。从公众下载地址读取 APK，重新计算的 SHA-256 与本机和小米 11 一致。用编译后的应用更新解析器读取公开 Releases 响应，能为 1.0.2 选出 1.0.3，并判断已安装的 1.0.3 为同版本。小米 11 的 1.0.3「软件更新」页显示「已是最新版本」。1.0.2 客户端内下载并调起安装器的全过程仍待复验。 [GitHub 预发布](https://github.com/mmdd211/OhMyMusic/releases/tag/1.0.3)
+
+## M 形桌面图标
+
+- 检查全部 24 张 PNG。圆角方形和圆形资源覆盖五个密度，四角透明，两个音符头镂空，浅色和深色轮廓一致。固定浅色、固定深色和设置预览使用相同的对应图案。
+- 执行 `--offline --continue :app:testDebugUnitTest :app:assembleDebug`，465 项单测通过，含系统、浅色和深色选择逻辑。核对 APK 中昼夜资源、桌面入口的图标引用和 24 张 PNG 的逐像素一致性。
+- `app/build/outputs/apk/debug/app-debug.apk` 为 `btm.m.ohmymusic`、ARM64、最低 API 33，通过 v2 签名和 ZIP 16 KiB 对齐检查。SHA-256 为 `43771C436AF1CAE8265F99BBAE31C54CA950F2BBE2BC7EFF003BE029D01D8CC3`。
+- ADB 未发现设备。小米桌面的图标裁切、系统主题切换时的桌面刷新和应用内预览待真机复验。
