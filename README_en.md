@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="OhMyMusic Icon" width="128">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="app/src/main/res/mipmap-xxxhdpi/ic_launcher_dark.png">
+    <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher_light.png" alt="OhMyMusic Icon" width="128">
+  </picture>
 </p>
 
 <h1 align="center"><strong>OhMyMusic</strong></h1>
 
-<p align="center">An open-source Android player for offline music, NetEase Cloud Music, and QQ Music.</p>
+<p align="center">An open-source Android music player with local playback, multi-platform discovery, an independent library, and automatic source switching.</p>
 
 <p align="center">
   <a href="README.md">简体中文</a> |
@@ -18,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/github/v/release/mmdd211/OhMyMusic?style=flat-square" alt="Release">
+  <img src="https://img.shields.io/github/v/release/mmdd211/OhMyMusic?include_prereleases&style=flat-square" alt="Release">
   <img src="https://img.shields.io/badge/Platform-Android-green?style=flat-square&logo=android" alt="Platform">
   <img src="https://img.shields.io/badge/minSdk-33-blue?style=flat-square" alt="Minimum SDK">
   <img src="https://img.shields.io/badge/targetSdk-37-blue?style=flat-square" alt="Target SDK">
@@ -29,17 +32,24 @@
 
 OhMyMusic is an open-source Android music player based on [AuraPlayer](https://github.com/ColdP/AuraPlayer). It uses the application ID `btm.m.ohmymusic` and runs on ARM64 devices with Android 13 or later. It combines MIUIX, Backdrop, and Media3 with local playback, NetEase Cloud Music and QQ Music sign-in, anonymous multi-platform search, an independent library, LX-compatible sources, and playback source switching.
 
-Published builds are listed under [Releases](https://github.com/mmdd211/OhMyMusic/releases). See [app/build.gradle.kts](app/build.gradle.kts) for the source version, [AGENTS.md](AGENTS.md) for repository conventions, and [TESTING.md](TESTING.md) and [PROGRESS.md](PROGRESS.md) for build and verification notes.
+The current prerelease is `1.0.3` (build `1030042`). The updater supports subsequent revisions that keep the same version name and publish a higher build code. See the published builds, repository conventions, and verification notes in [Releases](https://github.com/mmdd211/OhMyMusic/releases), [AGENTS.md](AGENTS.md), [TESTING.md](TESTING.md), and [PROGRESS.md](PROGRESS.md).
 
 The [AuraPlayer 1.0.1 release notes](RELEASE_NOTES_1.0.1.md) document the upstream features in Simplified Chinese.
 
 ## Installation and updates
 
-Expand **Assets** on the release page and download the file ending in `-arm64.apk`. If you have 1.0.1 or the original 1.0.2 build, install the current APK from the release page over your existing installation once. [OhMyMusic Releases](https://github.com/mmdd211/OhMyMusic/releases)
+Expand **Assets** on the release page and download `OhMyMusic-1.0.3-arm64.apk`. The current prerelease, `1.0.3` (build `1030042`), uses the existing release signing certificate and supports installation over previous releases. Build `1030041` checks version names only and requires one manual download and installation for this same-version revision. [OhMyMusic Releases](https://github.com/mmdd211/OhMyMusic/releases/tag/1.0.3)
 
-Once you have a build that uses the OhMyMusic update feed, go to **Settings → Software Update** to check for and download later versions. Follow the Android prompt to install the update.
+After installing build `1030042`, use **Settings → Software Update** to check for later versions, including same-version revisions with published build-code metadata. Follow the Android prompt to install the update.
 
 ## Features
+
+### Multi-platform Discovery, Independent Library, and Source Switching
+
+- Discovery, Local, NetEase, and QQ Music home modes share the player and queue. The discovery home offers featured playlists, charts, new releases, recent listening, anonymous cross-platform search, and detail pages.
+- The independent library stores cross-platform favorites, mixed playlists, and listening history. It supports ordering, batch editing, JSON backup and restore, LX `.lxmc` import, and copying official playlists. Favorites can target the independent library, the official account, or both.
+- LX-compatible JavaScript sources support local and HTTPS import, priorities, per-source authorization, and diagnostics. Choose original-platform, account-entitlement, custom-source, or manual routing. Recording matching enables automatic fallback across available routes. Playback availability depends on source authorization, account entitlements, service interfaces, and network conditions.
+- Workshop provides upstream plugin repository browsing and source details. Lyrics, covers, interface materials, and playback controls build on AuraPlayer components. See the current verification scope in [TESTING.md](TESTING.md).
 
 ### Local Library and Home
 
@@ -90,6 +100,7 @@ Once you have a build that uses the OhMyMusic update feed, go to **Settings → 
 
 ### Visual Customization and Localization
 
+- The M-shaped double-note launcher icon has a white light-mode background and a near-black dark-mode background, with rounded-square and circular variants. Choose system, light, or dark mode in **Settings → Appearance → App icon color mode**.
 - Three interface styles (**Hyper**, **Material**, and **One**) built across MIUIX 0.9.5-rc03, Material 3 Expressive, and OneUI_Kit; light, dark, and system themes, Monet color generation (Classic 2021 / Expressive 2025 specs, Monet curve theming, app-wide Oklab color mode, per-theme player color themes, One UI CIELAB semantic tones, multiple palettes, and custom colors), animated OOBE onboarding cards, and a global **Disable advanced materials** solid-color fallback switch.
 - Bottom navigation styles include the HyperOS bottom bar, floating HyperOS, Soft Glass, floating HarmonyOS, Liquid Glass, Material, and One UI. The Soft Glass navigation bar uses the floating HyperOS layout and interactions with a SoftGlass capsule background. Choose Hyper Glass, Liquid Glass, or Soft Glass as the global material in **Settings → Appearance → Theme & material**. Liquid Glass offers versions 26 (Backdrop, default) and 27 (Mochi Compose). With version 26, floating HyperOS, floating HarmonyOS, and Liquid Glass offer adjustable blur, opacity, refraction, highlight, and dispersion. Version 27 uses Mochi's optical presets and supports adjusting background opacity.
 - Adjust translucency separately for each glass navigation style. The Liquid Glass 27 tab bar, mini player, and search button share blur and background opacity settings. Advanced mode also lets you adjust the selected capsule opacity and highlight intensity when HDR highlights are enabled.
@@ -145,7 +156,7 @@ OhMyMusic/
 |-- app/
 |   |-- src/main/java/       Kotlin / Java app, player, lyrics, DSP, and UI sources
 |   |-- src/main/assets/     Language packs, trilingual legal docs, licenses, and NOTICE
-|   |-- src/main/res/        Android resources and adaptive launcher icons
+|   |-- src/main/res/        Android resources and light/dark launcher icons
 |   |-- src/main/cpp/        Native USB exclusive output driver and CMake configuration
 |   `-- src/test/java/       Local unit tests
 |-- languages/example.json   Language-pack template

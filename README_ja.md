@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="OhMyMusic アイコン" width="128">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="app/src/main/res/mipmap-xxxhdpi/ic_launcher_dark.png">
+    <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher_light.png" alt="OhMyMusic アイコン" width="128">
+  </picture>
 </p>
 
 <h1 align="center"><strong>OhMyMusic</strong></h1>
 
-<p align="center">オフライン再生、NetEase Cloud Music、QQ Music に対応するオープンソースの Android プレイヤー。</p>
+<p align="center">ローカル再生、横断検索、独立したライブラリ、自動ソース切り替えを備えたオープンソースの Android 音楽プレイヤー。</p>
 
 <p align="center">
   <a href="README.md">简体中文</a> |
@@ -18,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/github/v/release/mmdd211/OhMyMusic?style=flat-square" alt="リリース">
+  <img src="https://img.shields.io/github/v/release/mmdd211/OhMyMusic?include_prereleases&style=flat-square" alt="リリース">
   <img src="https://img.shields.io/badge/Platform-Android-green?style=flat-square&logo=android" alt="プラットフォーム">
   <img src="https://img.shields.io/badge/minSdk-33-blue?style=flat-square" alt="最小 SDK">
   <img src="https://img.shields.io/badge/targetSdk-37-blue?style=flat-square" alt="ターゲット SDK">
@@ -29,17 +32,24 @@
 
 OhMyMusic は [AuraPlayer](https://github.com/ColdP/AuraPlayer) をベースにしたオープンソースの Android 音楽プレイヤーです。アプリ ID は `btm.m.ohmymusic` で、Android 13 以降の ARM64 端末に対応します。MIUIX、Backdrop、Media3 を使用し、ローカル再生、NetEase Cloud Music と QQ Music のログイン、匿名の横断検索、独立したライブラリ、LX 互換の音源、再生ソースの切り替えを利用できます。
 
-公開ビルドは [Releases](https://github.com/mmdd211/OhMyMusic/releases) に掲載されます。ソースのバージョンは [app/build.gradle.kts](app/build.gradle.kts)、開発ルールは [AGENTS.md](AGENTS.md)、ビルドと検証の記録は [TESTING.md](TESTING.md) と [PROGRESS.md](PROGRESS.md) を参照してください。
+現在のプレリリースは `1.0.3`（ビルド `1030042`）です。更新機能は、同じバージョン名でビルド番号を上げた後続リビジョンにも対応しています。公開ビルド、開発ルール、検証記録は [Releases](https://github.com/mmdd211/OhMyMusic/releases)、[AGENTS.md](AGENTS.md)、[TESTING.md](TESTING.md)、[PROGRESS.md](PROGRESS.md) を参照してください。
 
 引き継いだ機能については、[上流 AuraPlayer 1.0.1 のリリースノート](RELEASE_NOTES_1.0.1.md)（簡体字中国語）を参照してください。
 
 ## インストールと更新
 
-リリースページで **Assets** を開き、ファイル名が `-arm64.apk` で終わる APK をダウンロードしてください。1.0.1 または最初に公開された 1.0.2 をお使いの場合は、リリースページにある新しい APK で一度上書きインストールしてください。 [OhMyMusic のリリース](https://github.com/mmdd211/OhMyMusic/releases)
+リリースページで **Assets** を開き、`OhMyMusic-1.0.3-arm64.apk` をダウンロードしてください。現在のプレリリース `1.0.3`（ビルド `1030042`）は従来のリリースと同じ署名を使用し、上書きインストールできます。旧ビルド `1030041` はバージョン名のみで更新を判定するため、今回の同バージョン更新には一度手動でダウンロードし、上書きインストールしてください。 [OhMyMusic のリリース](https://github.com/mmdd211/OhMyMusic/releases/tag/1.0.3)
 
-OhMyMusic の更新情報に対応したバージョンをインストールすると、「設定 → ソフトウェア更新」から新しいバージョンの確認とダウンロードができます。インストールは Android の画面で確認してください。
+ビルド `1030042` のインストール後は、「設定 → ソフトウェア更新」で後続バージョンや、ビルド番号の情報が公開された同バージョンの更新を確認できます。インストールは Android の画面で確認してください。
 
 ## 機能
+
+### 集約ホーム、独立ライブラリ、ソース切り替え
+
+- 集約、ローカル、NetEase、QQ Music のホームでプレイヤーとキューを共有します。集約ホームではおすすめプレイリスト、ランキング、新作、最近の再生、匿名の横断検索、詳細ページを利用できます。
+- 独立ライブラリはサービスをまたぐお気に入り、混合プレイリスト、再生履歴を保存します。並べ替え、一括編集、JSON バックアップと復元、LX `.lxmc` のインポート、公式プレイリストのコピーに対応します。お気に入りの保存先は独立ライブラリ、公式アカウント、両方から選べます。
+- LX 互換の JavaScript 音源をローカルファイルや HTTPS から取り込み、優先順位、音源ごとの利用許可、診断を管理できます。元のサービス、アカウントの再生権限、カスタム音源の優先や手動選択に対応し、同一録音を照合して別の経路を自動で試します。実際の再生可否は音源の利用許可、アカウント、サービスの API、通信状態に依存します。
+- 「工房」では上流のプラグインリポジトリや音源の詳細を閲覧できます。歌詞、カバー、マテリアル、再生操作には AuraPlayer のコンポーネントを使用します。検証範囲は [TESTING.md](TESTING.md) を参照してください。
 
 ### ローカルライブラリとホーム
 
@@ -90,6 +100,7 @@ OhMyMusic の更新情報に対応したバージョンをインストールす�
 
 ### 外観カスタマイズと多言語
 
+- M 字型の二重音符アイコンはライト用の白い背景とダーク用の黒に近い背景を備え、角丸四角形と円形に対応します。「設定 → 外観 → アプリアイコンのカラーモード」でシステム連動、ライト固定、ダーク固定を選べます。
 - MIUIX 0.9.5-rc03、Material 3 Expressive、OneUI_Kit に基づく **Hyper / Material / One** の 3 つのインターフェーススタイルと、ライト・ダーク・システム連動テーマ、Monet 動的配色（2021 / 2025 仕様、Monet カーブテーマ、アプリ全体の Oklab カラーモード、再生テーマごとの独立カラー設定、One UI CIELAB セマンティック配色、各種パレット、カスタムカラー）、アニメーション付き OOBE オンボーディング、およびすべての高度マテリアルを単色へフォールバックする**高度なマテリアルを無効化**設定に対応しています。
 - HyperOS 下部ナビゲーションバー、HyperOS フローティング、ソフトガラス、HarmonyOS フローティング、Liquid Glass、Material、One UI を選択できます。ソフトガラスナビゲーションバーは HyperOS フローティングのレイアウトと操作を引き継ぎ、カプセルの背景に SoftGlass を使います。「設定 → 外観 → テーマとマテリアル」では、アプリ全体のマテリアルを Hyper Glass、Liquid Glass、ソフトガラスから選べます。Liquid Glass には 26（Backdrop、既定）と 27（Mochi Compose）があります。26 では HyperOS フローティング、HarmonyOS フローティング、Liquid Glass のぼかし、不透明度、屈折、ハイライト、色分散を調整できます。27 では Mochi の光学設定を使用し、背景の不透明度を調整できます。
 - ガラス系ナビゲーションはスタイルごとに透明感を調整できます。Liquid Glass 27 のタブバー、ミニプレーヤー、検索ボタンには、ぼかしと背景の不透明度の設定が共通で適用されます。高度なパラメーターモードでは、選択カプセルの不透明度と、HDR ハイライトが有効な場合のハイライト強度も調整できます。
@@ -145,7 +156,7 @@ OhMyMusic/
 |-- app/
 |   |-- src/main/java/       Kotlin / Java のアプリ、再生、歌詞、DSP、UI ソース
 |   |-- src/main/assets/     言語パック、三言語の法的文書、ライセンス、NOTICE
-|   |-- src/main/res/        Android リソースとアダプティブアイコン
+|   |-- src/main/res/        Android リソースとライト／ダーク用アイコン
 |   |-- src/main/cpp/        USB 独占出力のネイティブドライバーと CMake 設定
 |   `-- src/test/java/       ローカル単体テスト
 |-- languages/example.json   言語パックテンプレート

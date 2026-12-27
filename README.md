@@ -1,10 +1,13 @@
 <p align="center">
-  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" alt="OhMyMusic 图标" width="128">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="app/src/main/res/mipmap-xxxhdpi/ic_launcher_dark.png">
+    <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher_light.png" alt="OhMyMusic 图标" width="128">
+  </picture>
 </p>
 
 <h1 align="center"><strong>OhMyMusic</strong></h1>
 
-<p align="center">支持离线播放、网易云音乐和 QQ 音乐的开源 Android 播放器。</p>
+<p align="center">集本地播放、多平台聚合、独立曲库与自动换源于一体的开源 Android 音乐播放器。</p>
 
 <p align="center">
   <strong>简体中文</strong> |
@@ -18,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/github/v/release/mmdd211/OhMyMusic?style=flat-square" alt="发布版本">
+  <img src="https://img.shields.io/github/v/release/mmdd211/OhMyMusic?include_prereleases&style=flat-square" alt="发布版本">
   <img src="https://img.shields.io/badge/Platform-Android-green?style=flat-square&logo=android" alt="平台">
   <img src="https://img.shields.io/badge/minSdk-33-blue?style=flat-square" alt="最低 SDK">
   <img src="https://img.shields.io/badge/targetSdk-37-blue?style=flat-square" alt="目标 SDK">
@@ -27,20 +30,27 @@
 
 ## 项目简介
 
-OhMyMusic 是基于 [AuraPlayer](https://github.com/ColdP/AuraPlayer) 的开源 Android 音乐播放器，包名为 `btm.m.ohmymusic`，支持 Android 13+ 和 ARM64。它沿用 MIUIX、Backdrop 和 Media3，提供本地播放、网易云音乐和 QQ 音乐账号登录、匿名聚合搜索、独立曲库、洛雪兼容音源和全局换源。
+OhMyMusic 是基于 [AuraPlayer](https://github.com/ColdP/AuraPlayer) 持续开发的开源 Android 音乐播放器，包名为 `btm.m.ohmymusic`，支持 Android 13+ 和 ARM64。它沿用 MIUIX、Backdrop 和 Media3，提供本地播放、网易云音乐和 QQ 音乐账号、多平台聚合搜索、独立曲库、洛雪兼容音源、自动与手动换源，以及歌词和动态播放界面。M 形双音符桌面图标提供浅色和深色模式，可跟随系统切换。
 
-已发布版本可在 [Releases](https://github.com/mmdd211/OhMyMusic/releases) 查看。源码版本见 [app/build.gradle.kts](app/build.gradle.kts)，开发约定、构建和验收记录见 [AGENTS.md](AGENTS.md)、[TESTING.md](TESTING.md) 和 [PROGRESS.md](PROGRESS.md)。
+当前发布为预发布版 `1.0.3`（构建号 `1030042`）。版本名保持不变，应用更新器会按构建号识别后续修订。发布包、开发约定和验收记录见 [Releases](https://github.com/mmdd211/OhMyMusic/releases)、[AGENTS.md](AGENTS.md)、[TESTING.md](TESTING.md) 和 [PROGRESS.md](PROGRESS.md)。
 
 上游 AuraPlayer 的 [1.0.1 发布说明](RELEASE_NOTES_1.0.1.md) 记录了继承的功能。
 上游更新详见 [AuraPlayer 1.0.2 发布说明](RELEASE_NOTES_1.0.2.md)。
 
 ## 安装与更新
 
-在发布页展开 **Assets**，下载文件名以 `-arm64.apk` 结尾的安装包。从 1.0.1 或最初发布的 1.0.2 升级时，请用发布页上的新版 APK 覆盖安装一次。 [OhMyMusic 发布页](https://github.com/mmdd211/OhMyMusic/releases)
+在发布页展开 **Assets**，下载 `OhMyMusic-1.0.3-arm64.apk`。当前 `1.0.3`（`1030042`）是预发布版本，使用与此前发行包相同的签名，可覆盖安装。旧 `1.0.3`（`1030041`）仅按版本名检查更新，需要手动下载覆盖一次。 [OhMyMusic 发布页](https://github.com/mmdd211/OhMyMusic/releases/tag/1.0.3)
 
-安装接入 OhMyMusic 更新源的版本后，可在「设置 → 软件更新」检查并下载后续版本，按系统提示确认安装。
+安装 `1030042` 后，可在「设置 → 软件更新」检查并下载后续版本，包括带有构建号标记的同版本修订，按系统提示确认安装。
 
 ## 功能
+
+### 聚合首页、独立曲库与换源
+
+- 聚合、本地、网易云音乐和 QQ 音乐四种首页共用播放器与队列。聚合首页提供精选歌单、排行榜、新发行和最近播放，支持匿名跨平台搜索及详情浏览。
+- 独立音乐库保存跨平台收藏、自建混合歌单和播放历史，支持排序、批量编辑、JSON 备份及恢复、洛雪 `.lxmc` 导入和官方歌单复制。收藏行为可选独立库、官方账号或两者。
+- 洛雪兼容 JS 音源支持本地及 HTTPS 导入、优先级管理、逐源授权和诊断。支持原平台优先、账号权益优先、自定义音源优先及手动选源，同曲匹配后可自动尝试其他线路。实际可播性取决于音源授权、账号权益、接口及网络状态。
+- 「工坊」提供上游插件仓库浏览与音源详情。歌词、封面、界面材质和播放控制继续使用 AuraPlayer 的组件，当前验证范围见 [TESTING.md](TESTING.md)。
 
 ### 本地媒体库与首页
 
@@ -91,6 +101,7 @@ OhMyMusic 是基于 [AuraPlayer](https://github.com/ColdP/AuraPlayer) 的开源 
 
 ### 外观定制与多语言
 
+- M 形双音符桌面图标采用浅色白底黑符和深色近黑底白符，支持圆角方形与圆形资源。在「设置 → 外观 → 应用图标颜色模式」选择跟随系统、固定浅色或固定深色。
 - 支持 **Hyper / Material / One** 三套界面风格，基于 MIUIX 0.9.5-rc03、Material 3 Expressive 规范及 OneUI_Kit 构建；支持浅色、深色、跟随系统、Monet 动态取色（经典 2021 / 表现力 2025 规范、Monet 曲线、全局 Oklab 色彩模式、按播放页主题独立配色、One UI CIELAB 语义色、多种调色板及自定义颜色）、带动态功能卡片的 OOBE 首次启动引导与全局“停用高级材质”纯色回退开关。
 - 支持 HyperOS 底部导航栏、HyperOS 悬浮、柔光玻璃、HarmonyOS 悬浮、液态玻璃、Material 与 One UI 导航样式。柔光玻璃导航栏沿用 HyperOS 悬浮导航栏的布局与交互，外层胶囊使用 SoftGlass。在「设置 → 外观 → 主题与材质」可全局切换 Hyper Glass、Liquid Glass 和柔光玻璃。选择 Liquid Glass 后，可切换 26（Backdrop，默认）和 27（Mochi Compose）。使用 26 时，HyperOS 悬浮、HarmonyOS 悬浮和液态玻璃支持调节模糊、不透明度、折射、高光与色散。27 采用 Mochi 的光学配方，支持调节背景不透明度。
 - 可以按玻璃导航样式分别调节通透度。Liquid Glass 27 的标签栏、迷你播放器和搜索按钮共用模糊度与背景不透明度设置。高级参数模式还支持调整选中胶囊的不透明度，以及 HDR 高光启用时的高光强度。
@@ -146,7 +157,7 @@ OhMyMusic/
 |-- app/
 |   |-- src/main/java/       Kotlin / Java 应用、播放器、歌词、音效与界面源码
 |   |-- src/main/assets/     多语言包、中英日法律文档、开源许可证与声明
-|   |-- src/main/res/        Android 资源与自适应图标
+|   |-- src/main/res/        Android 资源与深浅色桌面图标
 |   |-- src/main/cpp/        USB 独占输出的原生驱动与 CMake 配置
 |   `-- src/test/java/       本地单元测试
 |-- languages/example.json   语言包模板
