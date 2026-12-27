@@ -20,6 +20,7 @@ class GitHubReleaseUpdateTest {
         assertEquals("OhMyMusic-1.0.2-arm64.apk", latest.apkName)
         assertEquals("已在安卓17验证成功。", latest.releaseNotes)
         assertEquals(HASH, latest.sha256)
+        assertNull(latest.versionCode)
         assertTrue(latest.prerelease)
         assertTrue(latest.isNewerThan("1.0.1"))
         assertFalse(latest.isNewerThan("1.0.2"))
@@ -55,9 +56,36 @@ class GitHubReleaseUpdateTest {
         assertEquals("1.0.2", parseGitHubReleases(JSONArray(invalid + release("1.0.2")).toString())?.versionName)
     }
 
-    private fun release(tag: String, prerelease: Boolean = false): JSONObject {
+    @Test
+    fun detectsHigherBuildForTheSameVersionName() {
+        val latest = checkNotNull(parseGitHubReleases(JSONArray(listOf(
+            release("1.0.3", prerelease = true, versionCode = 1030042),
+        )).toString()))
+
+        assertEquals(1030042L, latest.versionCode)
+        assertFalse(latest.releaseNotes.contains("OhMyMusic-versionCode"))
+        assertTrue(latest.isNewerThan("1.0.3", 1030041L))
+        assertFalse(latest.isNewerThan("1.0.3", 1030042L))
+        assertFalse(latest.isNewerThan("1.0.3"))
+    }
+
+    @Test
+    fun selectsTheNewestBuildWhenSameVersionReleasesHaveDifferentBuildCodes() {
+        val releases = JSONArray(listOf(
+            release("1.0.3", prerelease = true),
+            release("1.0.3", prerelease = true, versionCode = 1030042),
+        ))
+
+        assertEquals(1030042L, parseGitHubReleases(releases.toString())?.versionCode)
+    }
+
+    private fun release(tag: String, prerelease: Boolean = false, versionCode: Long? = null): JSONObject {
         val version = tag.removePrefix("v").substringBefore('-')
         val name = "OhMyMusic-$version-arm64.apk"
+        val releaseNotes = buildString {
+            append("已在安卓17验证成功。")
+            versionCode?.let { append("\n<!-- OhMyMusic-versionCode: $it -->") }
+        }
         val asset = JSONObject()
             .put("name", name)
             .put("state", "uploaded")
@@ -65,7 +93,7 @@ class GitHubReleaseUpdateTest {
             .put("size", 15352398)
             .put("digest", "sha256:$HASH")
         return JSONObject().put("tag_name", tag).put("prerelease", prerelease)
-            .put("body", "已在安卓17验证成功。").put("assets", JSONArray().put(asset))
+            .put("body", releaseNotes).put("assets", JSONArray().put(asset))
     }
 
     companion object {

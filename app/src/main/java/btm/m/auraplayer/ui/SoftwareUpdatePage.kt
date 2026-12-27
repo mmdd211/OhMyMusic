@@ -77,7 +77,9 @@ private sealed interface UpdateState {
 internal fun UpdateAvailableDialog(
     show: Boolean,
     currentVersion: String,
+    currentVersionCode: Long,
     latestVersion: String,
+    latestVersionCode: Long?,
     onDismiss: () -> Unit,
     onViewUpdate: () -> Unit,
 ) {
@@ -88,12 +90,12 @@ internal fun UpdateAvailableDialog(
     ) {
         Column(Modifier.fillMaxWidth()) {
             Text(
-                text = "${tr("update_current_version", "当前版本")}：$currentVersion",
+                text = "${tr("update_current_version", "当前版本")}：$currentVersion ($currentVersionCode)",
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Text(
-                text = "${tr("update_latest_version", "最新版本")}：$latestVersion",
+                text = "${tr("update_latest_version", "最新版本")}：$latestVersion ($latestVersionCode)",
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(top = 4.dp),
@@ -124,7 +126,9 @@ fun SoftwareUpdatePage(padding: PaddingValues, cloudEnabled: Boolean, open: (Str
     var state by remember(cloudEnabled) { mutableStateOf<UpdateState>(UpdateState.Checking) }
     var refresh by remember { mutableIntStateOf(0) }
     val latest = (state as? UpdateState.Ready)?.info
-    val update = latest?.takeIf { it.isNewerThan(BuildConfig.VERSION_NAME) }
+    val update = latest?.takeIf {
+        it.isNewerThan(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong())
+    }
     var downloadId by remember(update) { mutableStateOf<Long?>(null) }
     var downloaded by remember(update) { mutableStateOf(false) }
     var progress by remember(update) { mutableIntStateOf(0) }

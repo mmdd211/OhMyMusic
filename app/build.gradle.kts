@@ -54,7 +54,7 @@ android {
         applicationId = "btm.m.ohmymusic"
         minSdk = 33
         targetSdk = 37
-        versionCode = 1030041
+        versionCode = 1030042
         versionName = "1.0.3"
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         ndk {

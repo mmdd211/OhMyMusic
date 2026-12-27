@@ -272,7 +272,9 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
         }
         if (result.isFailure) return@LaunchedEffect
         AppUpdateManager.startupUpdateChecked = true
-        val update = result.getOrNull()?.takeIf { it.isNewerThan(BuildConfig.VERSION_NAME) }
+        val update = result.getOrNull()?.takeIf {
+            it.isNewerThan(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong())
+        }
         AppUpdateManager.startupUpdatePending = update
         pendingUpdate = update
     }
@@ -976,7 +978,9 @@ private fun AuraShell(model: AuraViewModel, onEnterOobe: () -> Unit = {}) {
                 UpdateAvailableDialog(
                     show = !settings.cloudDisabled && pendingUpdate != null,
                     currentVersion = BuildConfig.VERSION_NAME,
+                    currentVersionCode = BuildConfig.VERSION_CODE.toLong(),
                     latestVersion = pendingUpdate?.versionName.orEmpty(),
+                    latestVersionCode = pendingUpdate?.versionCode,
                     onDismiss = {
                         pendingUpdate = null
                         AppUpdateManager.startupUpdatePending = null

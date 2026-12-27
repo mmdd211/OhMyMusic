@@ -19,6 +19,7 @@ private const val REPOSITORY_URL = "https://github.com/mmdd211/OhMyMusic"
 private const val RELEASES_API = "https://api.github.com/repos/mmdd211/OhMyMusic/releases?per_page=100"
 private val releaseTag = Regex("""v?(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?""")
 private val sha256Digest = Regex("sha256:([a-fA-F0-9]{64})")
+private val releaseVersionCode = Regex("""<!--\s*OhMyMusic-versionCode:\s*(\d+)\s*-->""")
 
 internal data class ReleaseVersion(val major: Int, val minor: Int, val patch: Int) : Comparable<ReleaseVersion> {
     override fun compareTo(other: ReleaseVersion): Int =
@@ -46,10 +47,16 @@ internal data class UpdateInfo(
     val apkSize: Long,
     val sha256: String?,
     val prerelease: Boolean,
+    val versionCode: Long?,
 ) {
     val versionName: String get() = version.toString()
 
-    fun isNewerThan(installed: String): Boolean = ReleaseVersion.parse(installed)?.let { version > it } == true
+    fun isNewerThan(installed: String, installedVersionCode: Long? = null): Boolean {
+        val installedVersion = ReleaseVersion.parse(installed) ?: return false
+        return version > installedVersion ||
+            (version == installedVersion && versionCode != null && installedVersionCode != null &&
+                versionCode > installedVersionCode)
+    }
 }
 
 internal fun parseGitHubReleases(raw: String): UpdateInfo? {
@@ -72,13 +79,26 @@ internal fun parseGitHubReleases(raw: String): UpdateInfo? {
             val digest = asset.optString("digest").takeUnless { asset.isNull("digest") }.orEmpty()
             val sha256 = sha256Digest.matchEntire(digest)?.groupValues?.get(1)
             if (digest.isNotEmpty() && sha256 == null) continue
+            val rawReleaseNotes = if (release.isNull("body")) "" else release.optString("body")
+            val versionCode = releaseVersionCode.find(rawReleaseNotes)?.groupValues?.get(1)?.toLongOrNull()
+            val releaseNotes = rawReleaseNotes.replace(releaseVersionCode, "").trimEnd()
             val candidate = UpdateInfo(
-                version, if (release.isNull("body")) "" else release.optString("body"),
-                name, url, size, sha256, release.optBoolean("prerelease"),
+                version,
+                releaseNotes,
+                name,
+                url,
+                size,
+                sha256,
+                release.optBoolean("prerelease"),
+                versionCode,
             )
             val previous = latest
             if (previous == null || candidate.version > previous.version ||
-                (candidate.version == previous.version && previous.prerelease && !candidate.prerelease)
+                (candidate.version == previous.version &&
+                    (previous.prerelease && !candidate.prerelease ||
+                        previous.prerelease == candidate.prerelease &&
+                        candidate.versionCode != null &&
+                        (previous.versionCode == null || candidate.versionCode > previous.versionCode)))
             ) latest = candidate
             break
         }
