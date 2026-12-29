@@ -69,3 +69,9 @@
 
 - 维护分支基于 `origin/main` 的 `613957f`，先合入已用于 OhMyMusic 1.0.2 安装包的 GitHub Releases 应用内更新，再合入上游 `ec0b257`。调试包继续使用应用版本 `1.0.2`、versionCode `1020040` 和 `btm.m.ohmymusic`。
 - 超级岛歌词延续系统通知方案，接入 Android 实时通知和 Lyricon。启动图标的浅色与深色预览使用 OhMyMusic 本身的图片。
+
+## AuraPlayer v1.0.3 暂缓同步
+
+- 2026-12-29 核对 `upstream/main` 至 `8b3804f`（`v1.0.3`），比已同步的 `ec0b257` 多 11 个提交。该版本增加原生音频引擎、AuraMix v3、工坊插件扩展、AI 逐字歌词及曲库附加功能，但没有 QuickJS 或洛雪 `musicUrl` 运行时；工坊的 `WorkshopSourceProtocol` 仅覆盖固定协议和内置源，不能替代本项目的洛雪兼容目标。
+- 当前周期不合并 `v1.0.3`，保留 `ec0b257` 底座、Media3/DataSource 和现有换源管线，避免 25 个文本冲突及默认播放引擎变更打断洛雪验收。
+- 仅在上游修复命中当前 Media3/DataSource、洛雪脚本、Android 兼容或安全构建问题，或洛雪主线完成正式发布并决定获取上游新功能时重新评估同步。届时从最新 `origin/main` 建立 `maintenance/*` 分支，以发布标签合并，保留 OhMyMusic 包名、版本、图标、独立曲库与洛雪运行时，默认保留 Media3，工坊与洛雪并列，并为新增联网功能补上关闭云端控制。

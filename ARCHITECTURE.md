@@ -21,6 +21,7 @@
 - **官方账号**负责真实登录、退出、权益和授权的数据读写。向播放协调器返回可播性、音质和候选结果，账号凭证由官方客户端持有。
 - **独立曲库**使用私有 SQLite，包含曲目、歌单、有序成员、我喜欢、收藏、历史和同曲关联。原始平台 ID 保持稳定，文件有效性和播放链接是独立状态。
 - **音源运行**使用权限受限的隔离 Service，只接受 LX 脚本和允许传输的曲目信息。宿主按音源授权代理 HTTP，输入、输出和资源有上限。
+- **工坊与洛雪音源**保持两套独立体系。上游工坊负责插件仓库、固定协议和结构化音源；洛雪兼容由 `LxSourceStore`、QuickJS 隔离 Service 和 `SourceRoutingDataSource` 实现，两者不互相替代。
 - **匹配与取链**从原曲关联一个候选录音，再决定真实线路和音质。播放器只替换流或当前条目的内部解析定位，保留原曲库身份和队列。
 - **界面**沿用现有路由、面板及播放器，四种模式共享曲库、播放会话、音源和策略。关闭云端功能时本机和备份路径独立可用。
 
@@ -29,7 +30,7 @@
 - 应用包名为 **btm.m.ohmymusic**。Kotlin namespace 保持原值。小组件动作和通知入口绑定实际 applicationId，FileProvider 和 Shizuku authority 使用 manifest 的 applicationId。
 - 目录入口为 PublicCatalog。聚合浏览使用匿名网易云及 QQ 客户端和独立元数据缓存。QQ 桌面歌曲搜索返回空列表时改读 QQ 网页曲库，沿用分页参数。MusicPlatform、TrackRef 和 Recording 分别表示平台、曲目标识与匹配数据。匹配比较歌名、歌手、专辑、时长、版本及可用 ISRC。
 - LxSourceStore 用 AtomicFile 提交脚本及元数据索引。LxSandboxClient 通过 Binder Messenger 和只读 SharedMemory 将脚本传给 LxSandboxService。Service 在独立 UID 运行。按音源、内容摘要和权限复用 QuickJS，每个实例串行执行，最多绑定两个实例，空闲 60 秒后关闭。绑定实例名使用无连字符的随机 UUID，符合 Android 的实例名字符约束。
-- SourceNetwork 负责 LX 请求和外部音频 URL，验证 URL、每次重定向、DNS 与实际路由地址。应用侧保留 Cookie 无关的 HTTP 客户端，官方授权 URL 及凭证留在原官方 API。
+- SourceNetwork 负责 LX 请求和外部音频 URL，验证 URL、每次重定向、DNS 与实际路由地址。脚本请求支持 JSON、表单和带二进制分段的 multipart，主机端限制请求体和字段数量；应用侧保留 Cookie 无关的 HTTP 客户端，官方授权 URL 及凭证留在原官方 API。
 - SourceRoutingDataSource 包装原 Media3 DataSource。确认独立授权的音源以用户所选音质为上限，取链时可直接向音源请求。其他脚本使用原平台已确认的完整流音质约束。已识别为试听的原平台流可在独立线路失败后继续沿用。也可用其他平台自己的官方接口尝试同曲。播放器服务用新的内部媒体 URI 重新开流，再按时间恢复位置。同一 DataSource 的续读固定使用已打开的流。界面按当前媒体 URI 匹配实际线路和故障原因，歌词、曲目原始 ID、收藏和队列仍按原曲维护。
 - 自动换源同时查询已接入的其他目录，每个平台只自动尝试一条无歧义的高可信录音，或用户确认的候选。匹配后可用候选平台的官方线路或 LX 脚本。脚本拿到的是候选平台自己的曲目 ID 及元数据，播放源同时保留实际平台和脚本名称。
 - PlaybackService 在 Media3 报告终止性错误后先尝试剩余的同曲线路，再沿当前队列和随机播放顺序跳过失败曲目。PlaybackFailureSkips 在当前队列按位置记录连续失败的条目，在正常自动切歌或暂停后清除记录。单曲循环遇到失败时沿顺序向后找一首，列表循环则最多尝试一轮。播放服务负责短提示和后台推进。

@@ -61,9 +61,9 @@
 | 能力 | 已验证 | 余项 |
 | --- | --- | --- |
 | inited、request、updateAlert 与 musicUrl | QuickJS 主机单测 | Android 真机导入与第三方授权脚本 |
-| HTTP JSON 回调、请求 method | 模拟网络 QuickJS 单测 | 实网回调、取消、multipart 和二进制响应 |
+| HTTP JSON、二进制、form 和 multipart 回调、请求 method、取消 | QuickJS 与 SourceNetwork 主机单测 | 实网回调及 DNS/重定向端到端 |
 | 缓冲区视图、TypedArray、base64url、ASCII、UTF-16LE 和移动端 binary | QuickJS 单测验证字节结果及 128 KiB 限额 | Android 隔离进程及经授权的外部音源 |
-| 定时器、UTF-8、hex、MD5、随机数、AES CBC、zlib | QuickJS 主机单测 | RSA、桌面脚本差异及其他编码 |
+| 定时器、UTF-8、hex、MD5、随机数、AES CBC/ECB、RSA、zlib | QuickJS 主机单测 | 桌面脚本差异及其他编码 |
 | 新版 meta、旧版 songmid、QQ MID、音质降级 | DTO 单测 | 用授权曲库验证实际音质和版本 |
 | 按主机和地址限制私网 | 网络策略单测 | Android DNS、重定向及连接的端到端测试 |
 | 崩溃和资源限制 | 已接入限额和进程隔离 | 真机执行边界和恢复 |
@@ -522,3 +522,12 @@ Playback 597 · wy
 - 2026-12-27 保持 `versionName` 为 `1.0.3`，将 `versionCode` 从 `1030041` 提高至 `1030042`。更新器及设置预览按版本名与构建号比较，从 Release 说明中的隐藏标记读取同版本构建号，并从用户可见更新说明中清除该标记。467 项 Android 单测全部通过，Debug 和 Release 构建成功。发行证书、ARM64、最低 API 33、v2 签名及 ZIP 16 KiB 对齐均核对通过。
 - 新 Release APK 替换至同一个 `1.0.3` GitHub 预发布附件，大小为 16,749,112 字节，SHA-256 为 `1886E25C71465AE8EBAB5606A713716E53C0BD241223A45395F28B119B6A9680`。新更新器的单测确认可识别 `1030041 → 1030042`，旧 `1030041` 客户端仍只比较版本名，需要手动覆盖一次。安装校验要求 APK 构建号高于已安装版本。真机安装和应用内更新实测待验收。
 - ADB 未发现设备。小米桌面的图标裁切、系统主题切换时的桌面刷新和应用内预览待真机复验。
+
+## 洛雪兼容加固 2026-12-29
+
+- 核对 `upstream/main` 为 AuraPlayer `v1.0.3`（`8b3804f`），比 `ec0b257` 多 11 个提交。上游工坊协议不包含 QuickJS 或洛雪 `musicUrl`，当前周期按 [DECISIONS.md](DECISIONS.md) 暂缓合并，继续保留 Media3 和现有洛雪管线。
+- 洛雪运行时增加 `body` 与 `formData` 二进制值的主机编码，SourceNetwork 解码并保留原始字节；JSON、表单和 multipart 请求统一受 128 KiB 请求体、64 个表单字段及单段大小限制。脚本取消请求会调用宿主 abort 并丢弃迟到回调。
+- 新增 Host/运行时测试覆盖二进制 body/formData、multipart 文件名与内容类型、超限拒绝、非法 base64、取消、关云拒绝、带凭证 URL 拒绝、DNS 私网过滤、重定向到私网、跨源 307 请求体拒绝、跨源凭证剥离、二进制响应和脚本改版后的独立播放授权重置。
+- 执行 `.\gradlew.bat --no-daemon --offline --continue :app:testDebugUnitTest :app:assembleDebug`：477 项单测全部通过，0 失败、0 错误、0 跳过；Debug 构建成功。执行 `node --test .github/scripts/issue-triage.test.cjs`：17 项全部通过。
+- 构建产物 `app/build/outputs/apk/debug/app-debug.apk` 通过 APK v2 签名和 ZIP 16 KiB 对齐核验。包名 `btm.m.ohmymusic`、版本名 `1.0.3`、versionCode `1030042`、最低 API 33、仅 `arm64-v8a`。SHA-256 为 `5E2F28AC2AF228F8CF97CF213C3EABDE9DBF8FEC1F9C1C48295F90FC36357DAE`。
+- ADB 当前未列出设备。小米 11 上的本地/HTTPS 授权脚本导入、初始化、排序、启停、更新回滚、删除、四模式共享、真实授权录音直取及跨平台换源、播放中失败恢复、后台续播、关云后取消和账号/曲库保留仍待真机验收；本分支不因主机测试通过而合入 `main` 或发布。
