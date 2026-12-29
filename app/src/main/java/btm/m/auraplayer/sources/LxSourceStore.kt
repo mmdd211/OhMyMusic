@@ -58,6 +58,9 @@ internal data class LxSource(
     }
 }
 
+internal fun carriedIndependentPlayback(replacing: LxSource?, sha256: String): Boolean =
+    replacing?.sha256 == sha256 && replacing.independentPlayback
+
 internal class LxSourceStore(context: Context) {
     private val folder = File(context.filesDir, "lx-sources")
     private val index = AtomicFile(File(folder, "index.json"))
@@ -82,7 +85,7 @@ internal class LxSourceStore(context: Context) {
         if (replacing == null && old.size >= 24) throw IOException("Too many installed sources")
         val replacement = LxSource(replacing?.id ?: UUID.randomUUID().toString(), script.metadata, script.sha256,
             remoteUrl, replacing?.enabled ?: false, permission, capabilities,
-            independentPlayback = replacing?.sha256 == script.sha256 && replacing.independentPlayback)
+            independentPlayback = carriedIndependentPlayback(replacing, script.sha256))
         if (!folder.isDirectory && !folder.mkdirs()) throw IOException("Cannot create source directory")
         val scriptData = scriptFile(script.sha256)
         if (!scriptData.isFile) writeAtomically(AtomicFile(scriptData), script.text.toByteArray(Charsets.UTF_8))

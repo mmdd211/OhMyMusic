@@ -305,4 +305,58 @@ class LxEngineTest {
         }
     }
 
+    @Test fun binaryBodyAndFormDataAreEncodedBeforeHostDispatch() = runBlocking {
+        val calls = mutableListOf<JSONObject>()
+        val reply = """{"response":{"statusCode":200,"statusMessage":"OK","headers":{},"content":"{\"url\":\"https://example.org/ok.wav\"}","binary":false}}"""
+        LxEngine(request = { raw -> calls += JSONObject(raw); reply }, abort = {}).use { engine ->
+            engine.initialize(bootstrap(), """
+                lx.on(lx.EVENT_NAMES.request, () => new Promise((resolve, reject) => {
+                    lx.request('https://example.org/upload', {
+                        method: 'POST',
+                        body: new Uint8Array([1, 2, 3]),
+                        formData: {
+                            file: {filename: 'a.bin', contentType: 'application/octet-stream', data: new Uint8Array([4, 5])},
+                            note: 'ok'
+                        }
+                    }, (error, response, body) => {
+                        if (error || response.statusCode !== 200) reject(error || new Error('bad response'));
+                        else resolve(body.url);
+                    });
+                }));
+                lx.send(lx.EVENT_NAMES.inited, {sources:{wy:{type:'music',actions:['musicUrl'],qualitys:['128k']}}});
+            """.trimIndent(), metadata)
+            assertEquals("https://example.org/ok.wav", engine.resolve("{}"))
+        }
+        val options = calls.single().getJSONObject("options")
+        val body = options.getJSONObject("body")
+        assertTrue(body.getBoolean("__ohmyBinary"))
+        assertEquals("AQID", body.getString("data"))
+        val form = options.getJSONObject("formData")
+        val file = form.getJSONObject("file")
+        assertEquals("a.bin", file.getString("filename"))
+        assertEquals("application/octet-stream", file.getString("contentType"))
+        assertTrue(file.getBoolean("__ohmyBinary"))
+        assertEquals("BAU=", file.getString("data"))
+        assertEquals("ok", form.getString("note"))
+    }
+
+    @Test fun cancellingARequestCallsHostAbortAndDropsTheCallback() = runBlocking {
+        val calls = mutableListOf<JSONObject>()
+        val aborted = mutableListOf<String>()
+        val reply = """{"response":{"statusCode":200,"headers":{},"content":"{\"url\":\"https://example.org/ok.wav\"}"}}"""
+        LxEngine(request = { raw -> calls += JSONObject(raw); reply }, abort = { aborted += it }).use { engine ->
+            engine.initialize(bootstrap(), """
+                lx.on(lx.EVENT_NAMES.request, () => new Promise(resolve => {
+                    const cancel = lx.request('https://example.org/cancelled',
+                        () => resolve('https://example.org/wrong.wav'));
+                    cancel();
+                    resolve('https://example.org/right.wav');
+                }));
+                lx.send(lx.EVENT_NAMES.inited, {sources:{wy:{type:'music',actions:['musicUrl'],qualitys:['128k']}}});
+            """.trimIndent(), metadata)
+            assertEquals("https://example.org/right.wav", engine.resolve("{}"))
+        }
+        assertEquals(calls.single().getString("id"), aborted.single())
+    }
+
 }

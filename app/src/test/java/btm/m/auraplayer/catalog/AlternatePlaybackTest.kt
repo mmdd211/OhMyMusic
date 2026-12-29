@@ -8,6 +8,7 @@ import btm.m.auraplayer.playback.lxTrack
 import btm.m.auraplayer.playback.storedSourceForPlayback
 import btm.m.auraplayer.playback.nextPlaybackRouteExclusions
 import btm.m.auraplayer.playback.StreamQuality
+import btm.m.auraplayer.catalog.confirmedTrack
 import btm.m.auraplayer.sources.LxCapabilities
 import btm.m.auraplayer.sources.LxQuality
 import btm.m.auraplayer.sources.PlaybackSourceOrder
@@ -199,5 +200,21 @@ class AlternatePlaybackTest {
         assertTrue(listOf(best, close).automaticAlternates(null).isEmpty())
         assertEquals(listOf(best), listOf(close.copy(score = 100), best).automaticAlternates(null))
         assertEquals(listOf(close), listOf(best, close).automaticAlternates(close.choice))
+    }
+
+    @Test fun confirmedAlternateRequiresAKnownNonLocalPlatformAndNativeId() {
+        assertEquals(TrackRef(MusicPlatform.KUGOU, "hash"), confirmedTrack("alternate:kg:hash"))
+        assertNull(confirmedTrack("alternate:local:content"))
+        assertNull(confirmedTrack("alternate:kg:"))
+        assertNull(confirmedTrack("alternate:unknown:1"))
+        assertNull(confirmedTrack("original"))
+    }
+
+    @Test fun everyRoutingOrderKeepsStoredSelectionExceptCustomSearchPoint() {
+        assertEquals("original", storedSourceForPlayback("original", PlaybackSourceOrder.ORIGINAL_FIRST, true))
+        assertEquals("account", storedSourceForPlayback("account", PlaybackSourceOrder.ACCOUNT_FIRST, true))
+        assertEquals("source-a", storedSourceForPlayback("source-a", PlaybackSourceOrder.CUSTOM_FIRST, false))
+        assertNull(storedSourceForPlayback("source-a", PlaybackSourceOrder.CUSTOM_FIRST, true))
+        assertEquals("source-a", storedSourceForPlayback("source-a", PlaybackSourceOrder.MANUAL, true))
     }
 }

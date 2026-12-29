@@ -153,6 +153,46 @@
         return base64Encode(typeof value === "string" ? from(value) : value);
     }
 
+    function isBinary(value) {
+        return value instanceof ArrayBuffer || ArrayBuffer.isView(value);
+    }
+
+    function binaryPayload(value) {
+        return { __ohmyBinary: true, data: base64Encode(bufferBytes(value)) };
+    }
+
+    function serializeOptions(options) {
+        const input = options && typeof options === "object" ? options : {};
+        const result = {};
+        for (const name of Object.keys(input)) {
+            const value = input[name];
+            if (name === "body" && isBinary(value)) {
+                result.body = binaryPayload(value);
+            } else if (name === "formData" && value && typeof value === "object") {
+                const form = {};
+                for (const field of Object.keys(value)) {
+                    const part = value[field];
+                    if (isBinary(part)) {
+                        form[field] = binaryPayload(part);
+                    } else if (part && typeof part === "object" && isBinary(part.data)) {
+                        const copy = {};
+                        for (const key of Object.keys(part)) {
+                            copy[key] = key === "data" ? base64Encode(bufferBytes(part.data)) : part[key];
+                        }
+                        copy.__ohmyBinary = true;
+                        form[field] = copy;
+                    } else {
+                        form[field] = part;
+                    }
+                }
+                result.formData = form;
+            } else {
+                result[name] = value;
+            }
+        }
+        return result;
+    }
+
     const utils = Object.freeze({
         buffer: Object.freeze({ from, bufToString }),
         crypto: Object.freeze({
@@ -178,7 +218,7 @@
         if (requests.size >= 4 || operationRequests >= 24) throw new Error("Source HTTP request limit reached");
         operationRequests++;
         const id = String(++nextRequest);
-        const payload = stringify({ id, url, options: options || {} });
+        const payload = stringify({ id, url, options: serializeOptions(options) });
         requests.set(id, callback);
         http(payload).then(raw => {
             if (!requests.delete(id)) return;

@@ -132,4 +132,27 @@ class LxContractTest {
             SourceNetwork({ true }).checkedUrl("http://media.test/sample", SourceNetworkPermission())
         }
     }
+
+    @Test fun permissionAndIndependentConfirmationSurviveOnlyTheSameScript() {
+        val permission = SourceNetworkPermission(
+            publicHttp = true,
+            privateHttps = PrivateSourceOrigin("media.test", 8443, setOf("10.7.0.5")),
+        )
+        val confirmed = LxSource(
+            id = "test",
+            metadata = LxMetadata("Synthetic", "Test", "1", "", ""),
+            sha256 = "a".repeat(64),
+            remoteUrl = "https://example.org/source.js",
+            enabled = true,
+            permission = permission,
+            capabilities = LxCapabilities(mapOf(MusicPlatform.NETEASE to setOf(LxQuality.STANDARD))),
+            independentPlayback = true,
+        )
+        val restored = LxSource.fromJson(confirmed.toJson())
+        assertEquals(confirmed, restored)
+        assertEquals(permission, restored.permission)
+        assertTrue(carriedIndependentPlayback(confirmed, confirmed.sha256))
+        assertFalse(carriedIndependentPlayback(confirmed, "b".repeat(64)))
+        assertFalse(carriedIndependentPlayback(confirmed.copy(independentPlayback = false), confirmed.sha256))
+    }
 }

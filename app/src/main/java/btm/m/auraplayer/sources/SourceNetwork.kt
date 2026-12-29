@@ -27,10 +27,13 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.Proxy
+import java.util.Base64
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 private const val LX_HTTP_DEFAULT_TIMEOUT_MS = 13_000L
+private const val MAX_HTTP_BODY_BYTES = 131_072
+private const val MAX_FORM_FIELDS = 64
 
 internal fun lxHttpTimeoutMillis(options: JSONObject): Long =
     options.optLong("timeout", LX_HTTP_DEFAULT_TIMEOUT_MS).coerceIn(1, LX_RESOLVE_TIMEOUT_MS)
@@ -204,28 +207,70 @@ internal class SourceNetwork(
     private fun requestBody(options: JSONObject, contentType: String?): RequestBody? {
         val json = options.opt("body")
         if (json != null && json != JSONObject.NULL) {
-            val content = if (json is String) json else json.toString()
-            if (content.toByteArray(Charsets.UTF_8).size > 131_072) throw IOException("HTTP request body is too large")
-            val type = contentType?.toMediaTypeOrNull()
-                ?: (if (json is String) "text/plain" else "application/json").toMediaTypeOrNull()
-            return content.toRequestBody(type)
+            val bytes = if (json is JSONObject && json.optBoolean("__ohmyBinary")) {
+                decodeBodyBytes(json.getString("data"))
+            } else {
+                (if (json is String) json else json.toString()).toByteArray(Charsets.UTF_8)
+            }
+            if (bytes.size > MAX_HTTP_BODY_BYTES) throw IOException("HTTP request body is too large")
+            val type = contentType?.toMediaTypeOrNull() ?: when {
+                json is JSONObject && json.optBoolean("__ohmyBinary") -> "application/octet-stream".toMediaTypeOrNull()
+                json is String -> "text/plain".toMediaTypeOrNull()
+                else -> "application/json".toMediaTypeOrNull()
+            }
+            return bytes.toRequestBody(type)
         }
         options.optJSONObject("form")?.let { form ->
-            return FormBody.Builder().apply { form.keys().forEach { add(it, form.get(it).toString()) } }.build()
+            if (form.length() > MAX_FORM_FIELDS) throw IOException("Too many HTTP form fields")
+            val body = FormBody.Builder().apply {
+                form.keys().forEach { add(it, form.get(it).toString()) }
+            }.build()
+            checkBodySize(body)
+            return body
         }
         options.optJSONObject("formData")?.let { form ->
-            return MultipartBody.Builder().setType(MultipartBody.FORM).apply {
+            if (form.length() > MAX_FORM_FIELDS) throw IOException("Too many HTTP form fields")
+            val body = MultipartBody.Builder().setType(MultipartBody.FORM).apply {
                 form.keys().forEach { name ->
                     val part = form.get(name)
                     if (part is JSONObject) {
                         val filename = part.optString("filename").ifBlank { null }
-                        val content = part.optString("data").toRequestBody(part.optString("contentType").toMediaTypeOrNull())
+                        val bytes = if (part.optBoolean("__ohmyBinary")) {
+                            decodeBodyBytes(part.getString("data"))
+                        } else {
+                            part.optString("data").toByteArray(Charsets.UTF_8)
+                        }
+                        if (bytes.size > MAX_HTTP_BODY_BYTES) throw IOException("HTTP request part is too large")
+                        val content = bytes.toRequestBody(part.optString("contentType").toMediaTypeOrNull())
                         addFormDataPart(name, filename, content)
-                    } else addFormDataPart(name, part.toString())
+                    } else {
+                        val value = part.toString()
+                        if (value.toByteArray(Charsets.UTF_8).size > MAX_HTTP_BODY_BYTES) {
+                            throw IOException("HTTP request part is too large")
+                        }
+                        addFormDataPart(name, value)
+                    }
                 }
-            }.build().takeIf { it.size > 0 }
+            }.build()
+            if (body.size == 0) return null
+            checkBodySize(body)
+            return body
         }
         return null
+    }
+
+    private fun decodeBodyBytes(data: String): ByteArray {
+        if (data.length > ((MAX_HTTP_BODY_BYTES + 2) / 3) * 4 + 4) {
+            throw IOException("HTTP request body is too large")
+        }
+        val bytes = runCatching { Base64.getDecoder().decode(data) }
+            .getOrElse { throw IOException("Invalid base64 request body", it) }
+        if (bytes.size > MAX_HTTP_BODY_BYTES) throw IOException("HTTP request body is too large")
+        return bytes
+    }
+
+    private fun checkBodySize(body: RequestBody) {
+        if (body.contentLength() > MAX_HTTP_BODY_BYTES) throw IOException("HTTP request body is too large")
     }
 
     private suspend fun <T> Call.withResponse(timeoutMs: Long, block: (Response) -> T): T =
