@@ -527,7 +527,7 @@ Playback 597 · wy
 
 - 核对 `upstream/main` 为 AuraPlayer `v1.0.3`（`8b3804f`），比 `ec0b257` 多 11 个提交。上游工坊协议不包含 QuickJS 或洛雪 `musicUrl`，当前周期按 [DECISIONS.md](DECISIONS.md) 暂缓合并，继续保留 Media3 和现有洛雪管线。
 - 洛雪运行时增加 `body` 与 `formData` 二进制值的主机编码，SourceNetwork 解码并保留原始字节；JSON、表单和 multipart 请求统一受 128 KiB 请求体、64 个表单字段及单段大小限制。脚本取消请求会调用宿主 abort 并丢弃迟到回调。
-- 新增 Host/运行时测试覆盖二进制 body/formData、multipart 文件名与内容类型、超限拒绝、非法 base64、取消、关云拒绝、带凭证 URL 拒绝、DNS 私网过滤、重定向到私网、跨源 307 请求体拒绝、跨源凭证剥离、二进制响应和脚本改版后的独立播放授权重置。
-- 执行 `.\gradlew.bat --no-daemon --offline --continue :app:testDebugUnitTest :app:assembleDebug`：477 项单测全部通过，0 失败、0 错误、0 跳过；Debug 构建成功。执行 `node --test .github/scripts/issue-triage.test.cjs`：17 项全部通过。
-- 构建产物 `app/build/outputs/apk/debug/app-debug.apk` 通过 APK v2 签名和 ZIP 16 KiB 对齐核验。包名 `btm.m.ohmymusic`、版本名 `1.0.3`、versionCode `1030042`、最低 API 33、仅 `arm64-v8a`。SHA-256 为 `5E2F28AC2AF228F8CF97CF213C3EABDE9DBF8FEC1F9C1C48295F90FC36357DAE`。
+- 新增 Host/运行时测试覆盖二进制 body/formData、multipart 文件名与内容类型、超限拒绝、非法 base64、取消、关云拒绝、带凭证 URL 拒绝、DNS 私网过滤、重定向到私网、跨源 307 请求体拒绝、跨源凭证剥离、二进制响应、Cookie/系统代理隔离、脚本更新失败保留上一版、改版清除独立播放授权、重复候选去重和单曲循环失败时关闭循环。
+- 执行 `.\gradlew.bat --no-daemon --offline --continue :app:testDebugUnitTest :app:assembleDebug`：482 项单测全部通过，0 失败、0 错误、0 跳过；Debug 构建成功。执行 `node --test .github/scripts/issue-triage.test.cjs`：17 项全部通过。
+- 构建产物 `app/build/outputs/apk/debug/app-debug.apk` 通过 APK v2 签名和 ZIP 16 KiB 对齐核验。包名 `btm.m.ohmymusic`、版本名 `1.0.3`、versionCode `1030042`、最低 API 33、仅 `arm64-v8a`。SHA-256 为 `9471CF67FE5DF29C4199AE5B341708A3F476CF50A2C0253214955FF34907B7B2`。
 - ADB 当前未列出设备。小米 11 上的本地/HTTPS 授权脚本导入、初始化、排序、启停、更新回滚、删除、四模式共享、真实授权录音直取及跨平台换源、播放中失败恢复、后台续播、关云后取消和账号/曲库保留仍待真机验收；本分支不因主机测试通过而合入 `main` 或发布。

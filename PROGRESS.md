@@ -245,5 +245,5 @@
 
 - 将 `maintenance/readme-refresh` 的单个 README 提交快进合入本地 `main`（`1190d67`）。从最新 `main` 建立 `feature/lx-compat-hardening`，当前周期继续保持 `ec0b257` 底座和 Media3 管线。
 - 核对 AuraPlayer `v1.0.3`（`8b3804f`）后确认其工坊不改写为洛雪脚本运行时，按 [DECISIONS.md](DECISIONS.md) 暂缓同步。当前目标仍是完成洛雪兼容、同曲换源、独立曲库和安全边界，不追上游新界面与原生引擎。
-- `feature/lx-compat-hardening` 扩展洛雪 HTTP 二进制 `body`/multipart `formData` 编码和 128 KiB 上限，补充取消、重定向、DNS、凭证、关云和授权重置回归；更新兼容矩阵、架构边界与三语 README。
-- 本机全量 477 项 Android 单测、17 项 Issue 自动处理测试及 ARM64 Debug 构建通过。ADB 未列出设备，真机脚本与播放验收待完成；在设备门槛通过前不将本分支合入 `main`，也不发布 1.0.4。
+- `feature/lx-compat-hardening` 扩展洛雪 HTTP 二进制 `body`/multipart `formData` 编码和 128 KiB 上限，补充取消、重定向、DNS、凭证、Cookie/代理隔离、关云、脚本更新回滚和授权重置回归；更新兼容矩阵、架构边界与三语 README。
+- 本机全量 482 项 Android 单测、17 项 Issue 自动处理测试及 ARM64 Debug 构建通过。ADB 未列出设备，真机脚本与播放验收待完成；在设备门槛通过前不将本分支合入 `main`，也不发布 1.0.4。
