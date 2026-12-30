@@ -61,9 +61,14 @@ internal data class LxSource(
 internal fun carriedIndependentPlayback(replacing: LxSource?, sha256: String): Boolean =
     replacing?.sha256 == sha256 && replacing.independentPlayback
 
-internal class LxSourceStore(context: Context) {
-    private val folder = File(context.filesDir, "lx-sources")
-    private val index = AtomicFile(File(folder, "index.json"))
+internal class LxSourceStore(
+    private val folder: File,
+    private val readFile: (File) -> ByteArray? = ::readAtomicFile,
+    private val writeFile: (File, ByteArray) -> Unit = ::writeAtomicFile,
+) {
+    constructor(context: Context) : this(File(context.filesDir, "lx-sources"))
+
+    private val index = File(folder, "index.json")
     var storageError: String? = null
         private set
     private val mutableSources = MutableStateFlow(readIndex())
@@ -88,7 +93,7 @@ internal class LxSourceStore(context: Context) {
             independentPlayback = carriedIndependentPlayback(replacing, script.sha256))
         if (!folder.isDirectory && !folder.mkdirs()) throw IOException("Cannot create source directory")
         val scriptData = scriptFile(script.sha256)
-        if (!scriptData.isFile) writeAtomically(AtomicFile(scriptData), script.text.toByteArray(Charsets.UTF_8))
+        if (!scriptData.isFile) writeFile(scriptData, script.text.toByteArray(Charsets.UTF_8))
         val next = if (replacing == null) old + replacement else old.map { if (it.id == replacing.id) replacement else it }
         save(next)
         replacing?.sha256?.let { cleanScript(it, next) }
@@ -133,9 +138,12 @@ internal class LxSourceStore(context: Context) {
     }
 
     private fun readIndex(): List<LxSource> {
-        if (!index.baseFile.isFile) return emptyList()
+        val bytes = runCatching { readFile(index) }.getOrElse {
+            storageError = "Cannot read installed source metadata"
+            return emptyList()
+        } ?: return emptyList()
         return runCatching {
-            val bytes = index.openRead().use { it.readLimited(524_288) }
+            require(bytes.size <= 524_288) { "Source metadata is too large" }
             val rows = JSONArray(bytes.toString(Charsets.UTF_8))
             (0 until rows.length()).map { LxSource.fromJson(rows.getJSONObject(it)) }
         }.getOrElse {
@@ -147,18 +155,25 @@ internal class LxSourceStore(context: Context) {
     private fun save(next: List<LxSource>) {
         storageError?.let { throw IOException(it) }
         val data = JSONArray(next.map(LxSource::toJson)).toString().toByteArray(Charsets.UTF_8)
-        writeAtomically(index, data)
+        writeFile(index, data)
         mutableSources.value = next
     }
+}
 
-    private fun writeAtomically(file: AtomicFile, bytes: ByteArray) {
-        val stream = file.startWrite()
-        try {
-            stream.write(bytes)
-            file.finishWrite(stream)
-        } catch (failure: IOException) {
-            file.failWrite(stream)
-            throw failure
-        }
+private fun readAtomicFile(file: File): ByteArray? {
+    val atomic = AtomicFile(file)
+    if (!atomic.baseFile.isFile) return null
+    return atomic.openRead().use { it.readLimited(524_288) }
+}
+
+private fun writeAtomicFile(file: File, bytes: ByteArray) {
+    val atomic = AtomicFile(file)
+    val stream = atomic.startWrite()
+    try {
+        stream.write(bytes)
+        atomic.finishWrite(stream)
+    } catch (failure: IOException) {
+        atomic.failWrite(stream)
+        throw failure
     }
 }

@@ -1,5 +1,6 @@
 package btm.m.auraplayer.playback
 
+import androidx.media3.common.Player
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -44,5 +45,12 @@ class PlaybackFailureSkipsTest {
         skips.reset()
         assertEquals(0, skips.nextUnfailedIndex(queue, 1, next))
         assertEquals(1, skips.nextUnfailedIndex(listOf("netease-c", "local-b"), 0, next))
+    }
+
+    @Test
+    fun repeatOneIsConvertedToOffWhileOtherRepeatModesRemain() {
+        assertEquals(Player.REPEAT_MODE_OFF, failureSkipRepeatMode(Player.REPEAT_MODE_ONE))
+        assertEquals(Player.REPEAT_MODE_ALL, failureSkipRepeatMode(Player.REPEAT_MODE_ALL))
+        assertEquals(Player.REPEAT_MODE_OFF, failureSkipRepeatMode(Player.REPEAT_MODE_OFF))
     }
 }

@@ -383,7 +383,7 @@ class PlaybackService : MediaSessionService() {
                     }
                     val timeline = player.currentTimeline
                     // A broken track must not repeat itself, even when repeat-one is active.
-                    val repeatMode = if (player.repeatMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else player.repeatMode
+                    val repeatMode = failureSkipRepeatMode(player.repeatMode)
                     val mediaIds = List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId }
                     val next = failureSkips.nextUnfailedIndex(mediaIds, index) {
                         timeline.getNextWindowIndex(it, repeatMode, player.shuffleModeEnabled)

@@ -1,5 +1,10 @@
 package btm.m.auraplayer.playback
 
+import androidx.media3.common.Player
+
+internal fun failureSkipRepeatMode(repeatMode: Int): Int =
+    if (repeatMode == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else repeatMode
+
 internal class PlaybackFailureSkips {
     private var queue = emptyList<String>()
     private val failed = mutableSetOf<Int>()

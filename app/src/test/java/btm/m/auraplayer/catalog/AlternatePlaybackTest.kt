@@ -217,4 +217,10 @@ class AlternatePlaybackTest {
         assertNull(storedSourceForPlayback("source-a", PlaybackSourceOrder.CUSTOM_FIRST, true))
         assertEquals("source-a", storedSourceForPlayback("source-a", PlaybackSourceOrder.MANUAL, true))
     }
+
+    @Test fun mergedCandidatesDeduplicateByNativeRefAndPreferRemoteMetadata() {
+        val remote = match(MusicPlatform.KUGOU, "hash").copy(score = 110)
+        val saved = remote.copy(song = null, picture = "", score = 20)
+        assertEquals(listOf(remote), mergeCatalogMatches(listOf(saved), listOf(remote)))
+    }
 }

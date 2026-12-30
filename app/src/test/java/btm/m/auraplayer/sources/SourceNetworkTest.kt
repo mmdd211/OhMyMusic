@@ -1,6 +1,7 @@
 package btm.m.auraplayer.sources
 
 import btm.m.auraplayer.playback.RouteReason
+import okhttp3.CookieJar
 import okhttp3.Dns
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -20,6 +21,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 import java.net.InetAddress
+import java.net.Proxy
 import java.util.Base64
 
 class SourceNetworkTest {
@@ -180,6 +182,15 @@ class SourceNetworkTest {
                 SourceNetworkPermission())
         }
         assertEquals(RouteReason.URL_CREDENTIALS, credentials.reason)
+    }
+
+    @Test fun sandboxClientNeverSharesCookieJarOrSystemProxy() {
+        val client = SourceNetwork({ true }).client(SourceNetworkPermission())
+        assertEquals(CookieJar.NO_COOKIES, client.cookieJar)
+        assertEquals(Proxy.NO_PROXY, client.proxy)
+        assertFalse(client.followRedirects)
+        assertFalse(client.followSslRedirects)
+        assertFalse(client.retryOnConnectionFailure)
     }
 
     @Test fun dnsAndRedirectsBlockPrivateTargetsAndCrossOriginBodies() {
